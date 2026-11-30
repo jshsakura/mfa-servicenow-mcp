@@ -630,7 +630,7 @@ class TestScopeForChanges:
         r = _call(
             s, cfg, action="update", kind="group", record_id=GROUP_ID, fields={"active": False}
         )
-        assert r["_align"].call_args.kwargs == {"scope": SCOPE}
+        assert r["_align"].call_args.kwargs == {"scope": SCOPE, "update_set": None}
 
     def test_delete_across_scopes_is_refused(self, cfg):
         s = FakeServer(
@@ -657,3 +657,201 @@ class TestScopeForChanges:
         s = FakeServer(rows=[("sn_ex_sp_action_group", {"sys_id": GROUP_ID, "name": "G"})])
         r = _preview(s, cfg, kind="group", record_id=GROUP_ID)
         r["_align"].assert_not_called()
+
+
+TODO_ID = "dddd4444eeee5555ffff6666aaaa7777"
+COND_ID = "eeee5555ffff6666aaaa7777bbbb8888"
+FILTER_ID = "ffff6666aaaa7777bbbb8888cccc9999"
+TLINK_ID = "aaaa7777bbbb8888cccc9999dddd0000"
+ACTIVITY_ID = "bbbb8888cccc9999dddd0000eeee1111"
+DETAIL_ID = "cccc9999dddd0000eeee1111ffff2222"
+TEXT_ID = "dddd0000eeee1111ffff2222aaaa3333"
+
+
+def _todo_set():
+    return [
+        ("sn_hr_sp_todos_config", {"sys_id": TODO_ID, "name": "Sample to-do", "table": "incident"}),
+        (
+            "sn_hr_sp_todo_filter_condition",
+            {"sys_id": COND_ID, "name": "Sample condition", "todo_config": TODO_ID},
+        ),
+        ("sn_hr_sp_todo_filter", {"sys_id": FILTER_ID, "name": "Sample filter"}),
+        (
+            "sn_hr_sp_todo_filter_m2m_condition",
+            {"sys_id": TLINK_ID, "todo_filter": FILTER_ID, "todos_filter_condition": COND_ID},
+        ),
+    ]
+
+
+_TODO_ALL = [
+    {"kind": "todo", "record_id": TODO_ID},
+    {"kind": "todo_condition", "record_id": COND_ID},
+    {"kind": "todo_filter", "record_id": FILTER_ID},
+    {"kind": "todo_filter_link", "record_id": TLINK_ID},
+]
+
+
+class TestTodos:
+    def test_todo_created_active_and_verified(self, cfg):
+        s = FakeServer()
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="todo",
+            scope=SCOPE,
+            fields={"name": "Sample to-do", "table": "incident", "condition": "active=true"},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert s.writes[0][1].endswith("/sn_hr_sp_todos_config")
+        assert s.writes[0][2]["active"] == "true"
+
+    def test_condition_resolves_config_by_name(self, cfg):
+        s = FakeServer(rows=_todo_set()[:1])
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="todo_condition",
+            scope=SCOPE,
+            fields={"name": "Another", "todo_config": "Sample to-do"},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert s.writes[0][2]["todo_config"] == TODO_ID
+
+    def test_ambiguous_condition_name_is_refused(self, cfg):
+        rows = _todo_set()[:3] + [
+            (
+                "sn_hr_sp_todo_filter_condition",
+                {"sys_id": DETAIL_ID, "name": "Sample condition", "todo_config": TODO_ID},
+            )
+        ]
+        s = FakeServer(rows=rows)
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="todo_filter_link",
+            scope=SCOPE,
+            fields={"todo_filter": "Sample filter", "todos_filter_condition": "Sample condition"},
+        )
+        assert r["success"] is False and "pass the sys_id" in r["message"] and s.writes == []
+
+    def test_duplicate_link_is_refused(self, cfg):
+        s = FakeServer(rows=_todo_set())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="todo_filter_link",
+            scope=SCOPE,
+            fields={"todo_filter": FILTER_ID, "todos_filter_condition": COND_ID},
+        )
+        assert r["success"] is False and r["existing_sys_ids"] == [TLINK_ID]
+
+    def test_unknown_field_is_refused(self):
+        with pytest.raises(ValueError, match="unknown field"):
+            ManagePortalActionParams(
+                action="create", kind="todo_filter", scope=SCOPE, fields={"label": "x"}
+            )
+
+    def test_config_with_a_condition_cannot_be_deleted_alone(self, cfg):
+        s = FakeServer(rows=_todo_set())
+        r = _preview(s, cfg, kind="todo", record_id=TODO_ID)
+        assert r["success"] is False and s.writes == []
+        assert [d["record_id"] for d in r["dependents"]] == [COND_ID]
+
+    def test_whole_todo_set_deletes_links_first(self, cfg):
+        s = FakeServer(rows=_todo_set())
+        _audit_rows(s, [TODO_ID, COND_ID, FILTER_ID, TLINK_ID])
+        r = _approved_delete(s, cfg, records=_TODO_ALL)
+        assert r["complete"] is True, r["missing"]
+        assert _deleted_ids(s) == [TLINK_ID, COND_ID, FILTER_ID, TODO_ID]
+
+
+class TestActivityCounters:
+    def _rows(self):
+        return [
+            (
+                "sn_ex_sp_activity_configuration",
+                {
+                    "sys_id": ACTIVITY_ID,
+                    "activity_name": "Sample counter",
+                    "advanced": "false",
+                    "items_count_script": "",
+                    "sys_mod_count": "3",
+                },
+            ),
+            (
+                "sn_ex_sp_activity_config_detail",
+                {"sys_id": DETAIL_ID, "activity_configuration": ACTIVITY_ID, "table": "incident"},
+            ),
+        ]
+
+    def test_update_shows_the_counter_name_and_captures_into_the_named_set(self, cfg):
+        s = FakeServer(rows=self._rows())
+        script = "new global.SampleCounter().count();"
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            kind="activity",
+            record_id=ACTIVITY_ID,
+            update_set="Sprint 12 fixes",
+            fields={"advanced": True, "items_count_script": script},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert r["changes"][0]["name"] == "Sample counter"
+        assert r["_align"].call_args.kwargs == {"scope": SCOPE, "update_set": "Sprint 12 fixes"}
+        assert s.writes[0][2] == {"advanced": "true", "items_count_script": script}
+
+    def test_counter_with_details_cannot_be_deleted_alone(self, cfg):
+        s = FakeServer(rows=self._rows())
+        r = _preview(s, cfg, kind="activity", record_id=ACTIVITY_ID)
+        assert r["success"] is False
+        assert r["dependents"][0]["record_id"] == DETAIL_ID
+        assert r["dependents"][0]["name"] == "incident"
+
+
+class TestTranslation:
+    _FIELDS = {
+        "tablename": "sn_hr_sp_todo_filter",
+        "fieldname": "name",
+        "documentkey": FILTER_ID,
+        "language": "ko",
+        "value": "샘플 필터",
+    }
+
+    def test_created_in_global_without_a_scope_check(self, cfg):
+        """sys_translated_text has no sys_scope; the read-back must not demand one."""
+        s = FakeServer()
+        s.scope_lands = ""
+        r = _call(s, cfg, action="create", kind="translation", scope="global", fields=self._FIELDS)
+        assert r["complete"] is True, r["missing"]
+        assert r["_align"].call_args.kwargs["scope"] == "global"
+
+    def test_existing_language_row_is_refused(self, cfg):
+        s = FakeServer(rows=[("sys_translated_text", {"sys_id": TEXT_ID, **self._FIELDS})])
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="translation",
+            scope="global",
+            fields={**self._FIELDS, "value": "다른 값"},
+        )
+        assert r["success"] is False and r["existing_sys_ids"] == [TEXT_ID]
+
+    def test_update_aligns_to_global(self, cfg):
+        s = FakeServer(rows=[("sys_translated_text", {"sys_id": TEXT_ID, **self._FIELDS})])
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            kind="translation",
+            record_id=TEXT_ID,
+            fields={"value": "새 값"},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert r["_align"].call_args.kwargs["scope"] == "global"
+        assert r["changes"][0]["name"] == "샘플 필터"

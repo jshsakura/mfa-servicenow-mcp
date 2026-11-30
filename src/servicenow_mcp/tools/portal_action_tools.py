@@ -1,4 +1,8 @@
-"""manage_portal_action — Employee Center actions (the OOTB action-widget's data).
+"""manage_portal_action — Employee Center configuration records.
+
+Actions (the OOTB action-widget's data), To-dos (config, filter, filter
+condition, filter↔condition link), My Items counters (activity configuration
+and its card details) and translated_text values (sys_translated_text).
 
 The action widget renders buttons from five records: an action TYPE (server /
 client script and the parameter names it reads), an ACTION (label, icon, table,
@@ -41,8 +45,12 @@ class _Kind:
         required: Tuple[str, ...],
         refs: Dict[str, Tuple[str, str]],
         unique: Tuple[str, ...],
+        label: str = "name",
+        scoped: bool = True,
     ):
         self.table = table
+        self.label = label  # column shown in plans; "" when the table has none
+        self.scoped = scoped  # False: the table has no sys_scope to verify
         self.fields = frozenset(fields)
         self.required = required
         self.refs = refs  # field -> (referenced table, column a non-sys_id value names)
@@ -101,7 +109,147 @@ KINDS: Dict[str, _Kind] = {
         },
         ("group", "action"),
     ),
+    # Employee Center To-dos: a config (which task rows count as a to-do), a
+    # filter (the chip on the To-dos page), filter conditions (config inside a
+    # filter) and the m2m rows placing a condition in a filter.
+    "todo": _Kind(
+        "sn_hr_sp_todos_config",
+        (
+            "name",
+            "active",
+            "table",
+            "condition",
+            "tab",
+            "applies_to",
+            "display_priority",
+            "title_type",
+            "title_field",
+            "custom_title",
+            "detail_type",
+            "detail_fields",
+            "custom_detail",
+            "description",
+            "link_to_task",
+            "link_to_parent",
+            "parent_table",
+            "parent_fields",
+        ),
+        ("name", "table", "condition"),
+        {},
+        ("name", "table"),
+    ),
+    "todo_filter": _Kind(
+        "sn_hr_sp_todo_filter",
+        ("name", "active", "is_filter_group", "available_for", "not_available_for", "description"),
+        ("name",),
+        {},
+        ("name",),
+    ),
+    "todo_condition": _Kind(
+        "sn_hr_sp_todo_filter_condition",
+        (
+            "name",
+            "todo_config",
+            "active",
+            "condition",
+            "add_additional_condition",
+            "additional_condition",
+        ),
+        ("name", "todo_config"),
+        {"todo_config": ("sn_hr_sp_todos_config", "name")},
+        ("name", "todo_config"),
+    ),
+    "todo_filter_link": _Kind(
+        "sn_hr_sp_todo_filter_m2m_condition",
+        ("todo_filter", "todos_filter_condition"),
+        ("todo_filter", "todos_filter_condition"),
+        {
+            "todo_filter": ("sn_hr_sp_todo_filter", "name"),
+            "todos_filter_condition": ("sn_hr_sp_todo_filter_condition", "name"),
+        },
+        ("todo_filter", "todos_filter_condition"),
+        label="",
+    ),
+    # My Items counters (activity) and the card rows under each one.
+    "activity": _Kind(
+        "sn_ex_sp_activity_configuration",
+        (
+            "activity_name",
+            "active",
+            "order",
+            "icon",
+            "primary",
+            "advanced",
+            "items_count_script",
+            "list_view_script",
+            "internal_link",
+            "external_link",
+            "target_page",
+            "sort_by",
+            "sort_order",
+        ),
+        ("activity_name", "order"),
+        {"internal_link": ("sp_page", "id")},
+        ("activity_name",),
+        label="activity_name",
+    ),
+    "activity_detail": _Kind(
+        "sn_ex_sp_activity_config_detail",
+        (
+            "activity_configuration",
+            "active",
+            "table",
+            "conditions",
+            "order",
+            "title",
+            "description",
+            "field_1",
+            "field_2",
+            "image",
+            "badge",
+            "badge_color",
+            "list_view_mapping",
+            "card_mapping_script",
+            "action_group_record",
+            "internal_link",
+            "external_link",
+            "target_page",
+        ),
+        ("activity_configuration", "table", "conditions", "order"),
+        {
+            "activity_configuration": ("sn_ex_sp_activity_configuration", "activity_name"),
+            "action_group_record": ("sn_ex_sp_action_group", "name"),
+            "internal_link": ("sp_page", "id"),
+        },
+        ("activity_configuration", "table", "conditions"),
+        label="table",
+    ),
+    # A translated_text field's value in one language (e.g. a filter's ko name).
+    # No sys_scope column; it is captured in the session's current update set.
+    "translation": _Kind(
+        "sys_translated_text",
+        ("tablename", "fieldname", "documentkey", "language", "value"),
+        ("tablename", "fieldname", "documentkey", "language", "value"),
+        {},
+        ("tablename", "fieldname", "documentkey", "language"),
+        label="value",
+        scoped=False,
+    ),
 }
+
+# Kinds created active unless the caller says otherwise.
+_ACTIVE_BY_DEFAULT = frozenset(
+    {
+        "type",
+        "action",
+        "group",
+        "todo",
+        "todo_filter",
+        "todo_condition",
+        "activity",
+        "activity_detail",
+    }
+)
 
 
 class ManagePortalActionParams(BaseModel):
@@ -114,8 +262,24 @@ class ManagePortalActionParams(BaseModel):
             "then run with its token"
         ),
     )
-    kind: Optional[Literal["type", "action", "parameter", "group", "link"]] = Field(
-        default=None, description="type | action | parameter | group | link (action in a group)"
+    kind: Optional[
+        Literal[
+            "type",
+            "action",
+            "parameter",
+            "group",
+            "link",
+            "todo",
+            "todo_filter",
+            "todo_condition",
+            "todo_filter_link",
+            "activity",
+            "activity_detail",
+            "translation",
+        ]
+    ] = Field(
+        default=None,
+        description="Record kind; link = action in a group, activity = My Items counter",
     )
     fields: Dict[str, Any] = Field(
         default_factory=dict,
@@ -143,7 +307,7 @@ class ManagePortalActionParams(BaseModel):
         default=None, description="create: sys_scope sys_id the record must land in"
     )
     update_set: Optional[str] = Field(
-        default=None, description="create: update set name or sys_id to capture into"
+        default=None, description="Update set name or sys_id to capture the write into"
     )
     dry_run: bool = Field(default=False, description="create / update one: show, write nothing")
 
@@ -157,12 +321,15 @@ class ManagePortalActionParams(BaseModel):
                 "record_ids",
                 "preview_token",
                 "confirm_count",
+                "update_set",
                 "dry_run",
             }
         ),
         "preview_update": frozenset({"kind", "fields", "record_ids"}),
         "preview_delete": frozenset({"kind", "record_id", "records"}),
-        "delete": frozenset({"kind", "record_id", "records", "preview_token", "confirm_count"}),
+        "delete": frozenset(
+            {"kind", "record_id", "records", "preview_token", "confirm_count", "update_set"}
+        ),
     }
 
     @model_validator(mode="after")
@@ -320,6 +487,25 @@ def _verify(config, auth_manager, table: str, sys_id: str, expected: Dict[str, A
     return problems
 
 
+def _meta_cols(kind: _Kind, *extra: str) -> set:
+    """sys_id + the kind's label + sys_scope (when it has one) + *extra*."""
+    cols = {"sys_id", *extra}
+    if kind.label:
+        cols.add(kind.label)
+    if kind.scoped:
+        cols.add("sys_scope")
+    return cols
+
+
+def _label(kind: _Kind, row: Dict[str, Any]) -> str:
+    return _raw(row.get(kind.label)) if kind.label else ""
+
+
+def _scope_of(kind: _Kind, row: Dict[str, Any]) -> str:
+    # sys_translated_text has no sys_scope; it is a global table, written from Global.
+    return _raw(row.get("sys_scope")) if kind.scoped else "global"
+
+
 def _body(values: Dict[str, Any]) -> Dict[str, str]:
     return {k: _raw(v) for k, v in values.items()}
 
@@ -333,7 +519,9 @@ def _patch(config, auth_manager, table: str, sys_id: str, body: Dict[str, str]) 
     invalidate_query_cache(table=table)
 
 
-def _align_to_scope(config, auth_manager, scopes: Dict[str, str]) -> Dict[str, Any]:
+def _align_to_scope(
+    config, auth_manager, scopes: Dict[str, str], update_set: Optional[str] = None
+) -> Dict[str, Any]:
     """Point the session at the one scope the records live in before changing them.
 
     A record in a scoped app answers a write from another current app with 403
@@ -353,7 +541,7 @@ def _align_to_scope(config, auth_manager, scopes: Dict[str, str]) -> Dict[str, A
                 "scopes": scopes,
             }
         }
-    return align_session_for_create(config, auth_manager, scope=distinct[0])
+    return align_session_for_create(config, auth_manager, scope=distinct[0], update_set=update_set)
 
 
 def _insert(config, auth_manager, table: str, body: Dict[str, str]) -> Dict[str, Any]:
@@ -375,7 +563,7 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     assert params.kind  # validator guarantees it for create
     kind = KINDS[params.kind]
     values = dict(params.fields)
-    if params.kind in ("type", "action", "group") and "active" not in values:
+    if params.kind in _ACTIVE_BY_DEFAULT and "active" not in values:
         values["active"] = True
     try:
         values = _resolve_refs(config, auth_manager, kind, values)
@@ -412,9 +600,8 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         return {"success": False, "message": f"Error creating {kind.table}: {e}", **extras}
     # The scope comes from the session's current app, not the body: a record
     # that landed in another scope must not report as done.
-    problems = _verify(
-        config, auth_manager, kind.table, sys_id, {**body, "sys_scope": params.scope}
-    )
+    expected = {**body, "sys_scope": params.scope} if kind.scoped else body
+    problems = _verify(config, auth_manager, kind.table, sys_id, expected)
     created = [{"table": kind.table, "sys_id": sys_id}]
 
     p_table = KINDS["parameter"].table
@@ -531,7 +718,7 @@ def _update_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
     ids = [params.record_id] if params.record_id else list(params.record_ids or [])
     try:
         values = _resolve_refs(config, auth_manager, kind, params.fields)
-        cols = ",".join(sorted(set(values) | {"sys_id", "sys_scope", "sys_mod_count", "name"}))
+        cols = ",".join(sorted(set(values) | _meta_cols(kind, "sys_mod_count")))
         before: Dict[str, Dict[str, Any]] = {}
         for rid in ids:
             rows = _read(config, auth_manager, kind.table, f"sys_id={rid}", cols, 1)
@@ -580,7 +767,7 @@ def _update(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         "table": kind.table,
         "count": len(changes),
         "changes": [
-            {"record_id": rid, "name": _raw(p["before"][rid].get("name")), "changes": ch}
+            {"record_id": rid, "name": _label(kind, p["before"][rid]), "changes": ch}
             for rid, ch in changes.items()
         ],
     }
@@ -609,7 +796,10 @@ def _update(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         if refused:
             return refused
     aligned = _align_to_scope(
-        config, auth_manager, {rid: _raw(p["before"][rid].get("sys_scope")) for rid in changes}
+        config,
+        auth_manager,
+        {rid: _scope_of(kind, p["before"][rid]) for rid in changes},
+        params.update_set,
     )
     if aligned.get("error"):
         return aligned["error"]
@@ -650,9 +840,29 @@ _DEPENDENTS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "group": (("link", "group"), ("group", "sys_overrides")),
     "parameter": (),
     "link": (("link", "sys_overrides"),),
+    "todo": (("todo_condition", "todo_config"),),
+    "todo_filter": (("todo_filter_link", "todo_filter"),),
+    "todo_condition": (("todo_filter_link", "todos_filter_condition"),),
+    "todo_filter_link": (),
+    "activity": (("activity_detail", "activity_configuration"), ("activity", "sys_overrides")),
+    "activity_detail": (),
+    "translation": (),
 }
-# Children before parents, so a whole button set can go in one plan.
-_DELETE_ORDER = ("link", "parameter", "action", "group", "type")
+# Children before parents, so a whole set of records can go in one plan.
+_DELETE_ORDER = (
+    "link",
+    "parameter",
+    "todo_filter_link",
+    "translation",
+    "activity_detail",
+    "todo_condition",
+    "action",
+    "group",
+    "type",
+    "todo_filter",
+    "todo",
+    "activity",
+)
 _DEPENDENT_CAP = 50
 
 
@@ -660,16 +870,15 @@ def _dependents(config, auth_manager, kind_name: str, sys_id: str) -> List[Dict[
     """Every row still pointing at the record. Raises when a table cannot be read."""
     found: List[Dict[str, Any]] = []
     for dep_kind, column in _DEPENDENTS[kind_name]:
-        table = KINDS[dep_kind].table
-        rows = _read(
-            config, auth_manager, table, f"{column}={sys_id}", "sys_id,name", _DEPENDENT_CAP
-        )
+        dep = KINDS[dep_kind]
+        cols = ",".join(sorted({"sys_id", dep.label} - {""}))
+        rows = _read(config, auth_manager, dep.table, f"{column}={sys_id}", cols, _DEPENDENT_CAP)
         for r in rows:
             found.append(
                 {
                     "kind": dep_kind,
                     "record_id": _raw(r.get("sys_id")),
-                    "name": _raw(r.get("name")),
+                    "name": _label(dep, r),
                     "points_at": sys_id,
                     "via": column,
                 }
@@ -692,13 +901,16 @@ def _delete_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
     scopes: Dict[str, str] = {}
     try:
         for kind_name, rid in targets:
-            table = KINDS[kind_name].table
+            kind = KINDS[kind_name]
+            table = kind.table
             rows = _read(
                 config,
                 auth_manager,
                 table,
                 f"sys_id={rid}",
-                "sys_id,name,sys_scope,sys_mod_count,sys_updated_on,sys_updated_by",
+                ",".join(
+                    sorted(_meta_cols(kind, "sys_mod_count", "sys_updated_on", "sys_updated_by"))
+                ),
                 1,
             )
             if not rows:
@@ -707,13 +919,13 @@ def _delete_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
                     "message": f"No {table} {rid} (kind='{kind_name}'); nothing was deleted.",
                 }
             row = rows[0]
-            scopes[rid] = _raw(row.get("sys_scope"))
+            scopes[rid] = _scope_of(kind, row)
             plan.append(
                 {
                     "kind": kind_name,
                     "table": table,
                     "record_id": rid,
-                    "name": _raw(row.get("name")),
+                    "name": _label(kind, row),
                     "last_updated": f"{_raw(row.get('sys_updated_on'))} by "
                     f"{_raw(row.get('sys_updated_by'))}",
                     "_mod": _raw(row.get("sys_mod_count")),
@@ -794,7 +1006,7 @@ def _delete(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     )
     if refused:
         return refused
-    aligned = _align_to_scope(config, auth_manager, p["scopes"])
+    aligned = _align_to_scope(config, auth_manager, p["scopes"], params.update_set)
     if aligned.get("error"):
         return aligned["error"]
 
@@ -851,8 +1063,8 @@ def _delete(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     name="manage_portal_action",
     params=ManagePortalActionParams,
     description=(
-        "Employee Center action-widget buttons: create/update/delete action types, actions "
-        "(+parameters), groups, links. Delete and bulk update: preview first."
+        "Employee Center config: action buttons, To-dos configs/filters, My Items counters, "
+        "translations. Create/update/delete; delete and bulk update preview first."
     ),
     serialization="raw_dict",
     return_type=Dict[str, Any],

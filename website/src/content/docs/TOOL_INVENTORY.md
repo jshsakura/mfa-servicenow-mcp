@@ -195,7 +195,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_portal_action` | R/W | Employee Center action-widget buttons: create/update/delete action types, actions (+parameters), groups, links. Delet... | portal_developer, portal_design, full |
+| `manage_portal_action` | R/W | Employee Center config: action buttons, To-dos configs/filters, My Items counters, translations. Create/update/delete... | portal_developer, portal_design, full |
 
 ### Portal CRUD (2)
 
