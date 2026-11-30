@@ -300,7 +300,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_session_context` | R/W | Get/switch current application + update set (browser auth). set_* verifies via read-back. | portal_developer, platform_developer, itsm_developer, scripting, full |
+| `manage_session_context` | R/W | Get/switch current application + update set (browser auth). To create an update set use manage_changeset action=create. | portal_developer, platform_developer, itsm_developer, scripting, full |
 
 ### Sn Api (7)
 

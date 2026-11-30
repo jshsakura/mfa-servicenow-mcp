@@ -975,7 +975,10 @@ def ensure_current_update_set(
 @register_tool(
     name="manage_session_context",
     params=ManageSessionContextParams,
-    description="Get/switch current application + update set (browser auth). set_* verifies via read-back.",
+    description=(
+        "Get/switch current application + update set (browser auth). "
+        "To create an update set use manage_changeset action=create."
+    ),
     serialization="raw_dict",
     return_type=Dict[str, Any],
 )
