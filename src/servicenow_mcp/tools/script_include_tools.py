@@ -28,6 +28,7 @@ _SI_UPDATE_FIELDS = (
     "description",
     "api_name",
     "client_callable",
+    "sandbox_callable",
     "active",
     "access",
 )
@@ -62,6 +63,10 @@ class ManageScriptIncludeParams(BaseModel):
     api_name: Optional[str] = Field(default=None)
     active: Optional[bool] = Field(default=None)
     access: Optional[str] = Field(default=None)
+    sandbox_callable: Optional[bool] = Field(
+        default=None,
+        description="update: Sandbox enabled — callable from condition/filter javascript:",
+    )
 
     # Execute-specific
     method: Optional[str] = Field(default=None, description="Method to invoke (execute)")
@@ -95,6 +100,7 @@ class ManageScriptIncludeParams(BaseModel):
                 "description",
                 "api_name",
                 "client_callable",
+                "sandbox_callable",
                 "active",
                 "access",
                 "dry_run",

@@ -225,7 +225,8 @@ KINDS: Dict[str, _Kind] = {
         label="table",
     ),
     # A translated_text field's value in one language (e.g. a filter's ko name).
-    # No sys_scope column; it is captured in the session's current update set.
+    # No sys_scope column and no update_synch attribute (measured): a translation is
+    # NOT captured in any update set, so it has to travel by XML export.
     "translation": _Kind(
         "sys_translated_text",
         ("tablename", "fieldname", "documentkey", "language", "value"),
@@ -682,6 +683,16 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         ),
         "missing": problems,
         "undo": undo,
+        **(
+            {
+                "not_in_update_set": (
+                    "sys_translated_text is not captured in update sets; move it to another "
+                    f"instance with export_record_xml table='{kind.table}' sys_ids=['{sys_id}']."
+                )
+            }
+            if params.kind == "translation"
+            else {}
+        ),
         **extras,
     }
 

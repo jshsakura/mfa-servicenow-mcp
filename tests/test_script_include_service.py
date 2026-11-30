@@ -123,6 +123,17 @@ class TestUpdate:
         assert kwargs["json"]["active"] == "false"
 
     @patch("servicenow_mcp.services.script_include.sn_query_page")
+    def test_sandbox_callable_is_sent(self, mock_qp, config, auth):
+        mock_qp.return_value = ([_SI], 1)
+        auth.make_request.return_value = _op_resp(
+            {"result": {"sys_id": "si_001", "name": "MyUtil"}}
+        )
+        result = update(config, auth, script_include_id="si_001", sandbox_callable=True)
+        assert result.success is True
+        _, kwargs = auth.make_request.call_args
+        assert kwargs["json"] == {"sandbox_callable": "true"}
+
+    @patch("servicenow_mcp.services.script_include.sn_query_page")
     def test_not_found(self, mock_qp, config, auth):
         mock_qp.return_value = ([], None)
         result = update(config, auth, script_include_id="missing", script="x")

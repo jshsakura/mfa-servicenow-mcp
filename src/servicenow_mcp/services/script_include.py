@@ -177,6 +177,7 @@ def update(
     description: Optional[str] = None,
     api_name: Optional[str] = None,
     client_callable: Optional[bool] = None,
+    sandbox_callable: Optional[bool] = None,
     active: Optional[bool] = None,
     access: Optional[str] = None,
     dry_run: bool = False,
@@ -202,6 +203,8 @@ def update(
         body["api_name"] = api_name
     if client_callable is not None:
         body["client_callable"] = str(client_callable).lower()
+    if sandbox_callable is not None:
+        body["sandbox_callable"] = str(sandbox_callable).lower()
     if active is not None:
         body["active"] = str(active).lower()
     if access is not None:
