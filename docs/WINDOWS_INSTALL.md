@@ -365,7 +365,7 @@ Set `MCP_TOOL_PACKAGE` to choose a tool set. Default: `standard` (read-only).
 | `service_desk` | 34 | standard + incident and change operational writes |
 | `portal_developer` | 52 | standard + portal, changeset, script include, and local-sync delivery workflows |
 | `platform_developer` | 47 | standard + workflow, Flow Designer, UI policy, incident/change, and script writes |
-| `full` | 72 | Broadest packaged surface: all `manage_*` workflows plus advanced operations |
+| `full` | 75 | Broadest packaged surface: all `manage_*` workflows plus advanced operations |
 
 To change, update the `MCP_TOOL_PACKAGE` value:
 

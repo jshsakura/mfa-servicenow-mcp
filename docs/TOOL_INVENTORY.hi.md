@@ -3,7 +3,7 @@
 पंक्ति-दर-पंक्ति अनुवादित इन्वेंटरी बनाए रखने की लागत से बचने के लिए यह फ़ाइल वर्तमान सार्वजनिक टूल सतह का **सारांश** है। इसके आँकड़े `scripts/regenerate_doc_counts.py` स्वतः अपडेट करता है।
 
 लाइव रजिस्ट्री में पंजीकृत टूल: **79**
-`full` में पैकेज किए गए टूल की संख्या: **72**
+`full` में पैकेज किए गए टूल की संख्या: **75**
 पंजीकृत परंतु वर्तमान में अनपैकेज्ड टूल: **4**
 
 - टूल-दर-टूल पूरी सूची: [अंग्रेज़ी TOOL_INVENTORY.md](./TOOL_INVENTORY.md)
@@ -23,7 +23,7 @@
 | `service_desk` | 34 | परिचालन समर्थन के लिए standard के साथ incident और change write workflows। |
 | `portal_developer` | 52 | standard के साथ portal, changeset, script include, और local-sync delivery workflows। |
 | `platform_developer` | 47 | standard के साथ workflow, Flow Designer, UI policy, incident/change, और script writes। |
-| `full` | 72 | सबसे व्यापक पैकेज सतह: सभी manage_* workflows के साथ उन्नत संचालन। |
+| `full` | 75 | सबसे व्यापक पैकेज सतह: सभी manage_* workflows के साथ उन्नत संचालन। |
 
 ## रनटाइम-इंजेक्टेड सहायक (Helpers)
 

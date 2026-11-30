@@ -14,7 +14,7 @@
 #   debug_window       — Add-on: the shared browser.
 #   source_sync        — Add-on: download/diff/push of server-side sources.
 #   portal_design      — Add-on: portal pages, widget instances and widget copies.
-#   full               — Broadest packaged surface, including bundled manage_* flows.
+#   full               — Every packaged tool, add-ons included (manage_* flows, debug window).
 #
 # Specialised packages (asset_manager, itsm_developer) hold only what that job needs; their domain
 # knowledge lives in config/<package>.rules.md and in skills, not in tools. Add-ons
@@ -378,6 +378,11 @@ full:
     - manage_flow_designer
     # Portal debugging (specialized read — moved out of standard)
     - detect_angular_implicit_globals
+    # Shared debug window. `full` is every packaged tool; this add-on was the only
+    # one missing, so a `full` session could not drive the browser at all.
+    - open_debug_window
+    - inspect_debug_window
+    - act_in_debug_window
     # Portal writes
     - preview_portal_component_update
     # Local Sync writes

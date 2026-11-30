@@ -500,7 +500,7 @@ Read-only (सुरक्षित डिफ़ॉल्ट):
 | `service_desk` | 34 | ~8.3K | ~9.3K | ⚠️ standard + incident और change ऑपरेशनल writes |
 | `portal_developer` | 52 | ~16.8K | ~18.6K | ⚠️ standard + portal, changeset, script include, और local-sync डिलीवरी writes |
 | `platform_developer` | 47 | ~13.7K | ~15.3K | ⚠️ standard + workflow, Flow Designer, UI policy, incident/change, और script writes |
-| `full` | 72 | ~21.8K | ~24.2K | ⚠️ **सबसे उन्नत** — सभी डोमेन में सभी write टूल एक साथ |
+| `full` | 75 | ~21.8K | ~24.2K | ⚠️ **सबसे उन्नत** — सभी डोमेन में सभी write टूल एक साथ |
 | `itsm_developer` | 37 | ~11.3K | ~12.7K | ⚠️ स्वतंत्र ITSM: record का निदान, table automation का नक्शा, catalog/policy/notification config, approval और test order, assignment/approval rule और choice list, portal theme, update set या XML से ship. |
 | `asset_manager` | 9 | ~1.2K | ~1.6K | ⚠️ सामग्री, asset और ITOM कार्य के लिए न्यूनतम सतह: query, और इंस्टेंस पर पहले जाँचे गए asset write (`manage_asset`)। Add-on comma से जोड़ें: `scripting`, `office_files`, `debug_window`, `source_sync` (`MCP_TOOL_PACKAGE=asset_manager,office_files`) |
 

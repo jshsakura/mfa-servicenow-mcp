@@ -8,7 +8,7 @@ slug: ko/TOOL_INVENTORY
 
 - 전체 등록 도구: **79**
 - 기본 패키지 `standard`: **31**개 읽기 전용 도구
-- 가장 넓은 개발 패키지 `full`: **72**개 패키지 정의 도구
+- 가장 넓은 개발 패키지 `full`: **75**개 패키지 정의 도구
 - 현재 어떤 패키지에도 묶이지 않은 등록 도구: **4**개
 - 정확한 행 단위 전체 인벤토리: [영문 기준 문서](../../TOOL_INVENTORY/)
 
@@ -24,7 +24,7 @@ slug: ko/TOOL_INVENTORY
 | `service_desk` | 34 | standard + 인시던트/변경 운영 쓰기 |
 | `portal_developer` | 52 | standard + 포털/체인지셋/Script Include/로컬 동기화 개발 |
 | `platform_developer` | 47 | standard + 워크플로우/플로우/스크립트/ITSM 쓰기 |
-| `full` | 72 | 가장 넓은 패키지 표면 (번들 `manage_*` + 고급 운영 도구) |
+| `full` | 75 | 가장 넓은 패키지 표면 (번들 `manage_*` + 고급 운영 도구) |
 
 ## 런타임 주입 헬퍼
 
