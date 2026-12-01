@@ -8,13 +8,49 @@ from servicenow_mcp.tools import mobile_config_tools as mc
 from servicenow_mcp.tools import portal_action_tools as pa
 from servicenow_mcp.tools.mobile_config_tools import ManageMobileConfigParams, manage_mobile_config
 from servicenow_mcp.utils.config import ServerConfig
-from tests.test_portal_action_tools import FakeServer
 
 OOTB_ID = "aaaa1111bbbb2222cccc3333dddd4444"
 MINE_ID = "bbbb2222cccc3333dddd4444eeee5555"
 SEGMENT_ID = "cccc3333dddd4444eeee5555ffff6666"
 COLUMNS = {"sys_id", "name", "table", "condition", "segment", "item_stream", "order"}
 WORK_SET = {"sys_id": "dddd4444eeee5555ffff6666aaaa7777", "name": "Sprint 12 fixes"}
+
+
+class FakeServer:
+    """Tables of rows behind sn_query_page; POST/PATCH write into them."""
+
+    def __init__(self, rows=None, drop_on_write=()):
+        self.tables = {}
+        for table, row in rows or []:
+            self.tables.setdefault(table, []).append(dict(row))
+        self.drop = set(drop_on_write)
+        self.writes = []
+        self._n = 0
+
+    def query(self, config, auth, *, table, query, fields, **kw):
+        conds = [c.partition("=") for c in query.split("^") if c and not c.startswith("ORDERBY")]
+        rows = [
+            r
+            for r in self.tables.get(table, [])
+            if all(str(r.get(k, "")) == v for k, _, v in conds)
+        ]
+        return [dict(r) for r in rows], len(rows)
+
+    def request(self, method, url, json=None, **kw):
+        self.writes.append((method, url, json))
+        body = {k: v for k, v in (json or {}).items() if k not in self.drop}
+        table, *rest = url.split("/api/now/table/")[1].split("/")
+        if method == "POST":
+            self._n += 1
+            row = {"sys_id": (f"{self._n:x}" * 32)[:32], **body}
+            self.tables.setdefault(table, []).append(row)
+        else:
+            row = next(r for r in self.tables[table] if r["sys_id"] == rest[0])
+            row.update(body)
+        resp = MagicMock()
+        resp.raise_for_status.return_value = None
+        resp.json.return_value = {"result": row}
+        return resp
 
 
 @pytest.fixture
@@ -51,8 +87,6 @@ def _rows():
 
 
 def _call(server, cfg, *, current_set=WORK_SET, refs=None, columns=COLUMNS, **kw):
-    for row in server.tables.get("sys_update_xml", []):
-        row.setdefault("sys_id", "x")
     auth = MagicMock()
     auth.get_headers.return_value = {}
 
