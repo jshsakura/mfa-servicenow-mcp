@@ -13,6 +13,7 @@ does not match says so instead of confirming.
 
 import json
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from unittest.mock import MagicMock
 from xml.sax.saxutils import escape
 
@@ -23,6 +24,7 @@ from servicenow_mcp.tools.deploy_verify_tools import (
     LIVE_NEWER,
     MATCH,
     MISSING,
+    SUPERSEDED,
     UNKNOWN,
     VerifyDeploymentXmlParams,
     verify_deployment_xml,
@@ -433,6 +435,69 @@ def test_partial_landing_keeps_nagging(config, tmp_path, live):
     assert (res["applied"], res["not_applied"]) == (1, 1)
     assert not is_confirmed_applied(read_origin(path))
     assert pending_exports()["unconfirmed_exports"] == 1
+
+
+def _set_exported_at(path, at):
+    side = Path(str(path) + ".meta.json")
+    doc = json.loads(side.read_text())
+    doc["exported_at"] = at
+    side.write_text(json.dumps(doc))
+
+
+def _old_and_new(tmp_path, old_body, new_body, *, new_at="2026-11-30T00:00:00+00:00"):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    old = _certify(
+        _write_unload(tmp_path / "a" / "d.xml", _block("sys_script", SID, script=old_body))
+    )
+    new = _certify(
+        _write_unload(
+            tmp_path / "b" / "d.xml",
+            _block("sys_script", SID, updated_on=LIVE_VERSION, script=new_body),
+        )
+    )
+    _set_exported_at(old, "2026-11-20T00:00:00+00:00")
+    _set_exported_at(new, new_at)
+    record_xml_dir(tmp_path / "a")
+    record_xml_dir(tmp_path / "b")
+    return old, new
+
+
+def test_postflight_settles_a_file_replaced_by_a_later_live_export(config, tmp_path, live):
+    """The same record shipped twice: the older file must stop nagging once the newer is live."""
+    old, new = _old_and_new(tmp_path, "V1", "V2")
+    live["sys_script"] = [{"sys_id": SID, "script": "V2", "sys_updated_on": LIVE_VERSION}]
+
+    res = _verify(config, old, mode="postflight")
+
+    assert (res["applied"], res["not_applied"], res["superseded"]) == (0, 0, 1)
+    assert res["records"][0]["verdict"] == SUPERSEDED
+    assert res["records"][0]["superseded_by"] == str(new.resolve())
+    assert is_confirmed_applied(read_origin(old))
+    assert "Settled" in res["message"]
+
+
+def test_postflight_never_supersedes_with_an_older_export(config, tmp_path, live):
+    """Live equal to an EARLIER file means this one never landed (or was reverted)."""
+    old, new = _old_and_new(tmp_path, "V1", "V2")
+    live["sys_script"] = [{"sys_id": SID, "script": "V1", "sys_updated_on": XML_VERSION}]
+
+    res = _verify(config, new, mode="postflight")
+
+    assert res["not_applied"] == 1 and "superseded" not in res
+    assert not is_confirmed_applied(read_origin(new))
+
+
+def test_postflight_does_not_supersede_when_the_later_export_is_not_live(config, tmp_path, live):
+    old, _ = _old_and_new(tmp_path, "V1", "V2")
+    live["sys_script"] = [
+        {"sys_id": SID, "script": "EDITED IN PLACE", "sys_updated_on": LIVE_VERSION}
+    ]
+
+    res = _verify(config, old, mode="postflight")
+
+    assert res["not_applied"] == 1
+    assert not is_confirmed_applied(read_origin(old))
 
 
 # --- input handling -------------------------------------------------------

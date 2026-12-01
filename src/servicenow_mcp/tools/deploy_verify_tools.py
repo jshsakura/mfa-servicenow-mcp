@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.utils.config import ServerConfig
-from servicenow_mcp.utils.deploy_ledger import read_origin, record_applied
+from servicenow_mcp.utils.deploy_ledger import later_exports, read_origin, record_applied
 from servicenow_mcp.utils.registry import register_tool
 from servicenow_mcp.utils.sync_anchor import normalize_for_hash
 
@@ -86,6 +86,9 @@ LIVE_NEWER = "live_newer"  # differs AND live moved after the export -> import r
 DIFFERS = "differs"  # differs, live not provably newer
 MISSING = "missing"  # no such record on this instance
 UNKNOWN = "unknown"  # could not be compared (unparseable block)
+# postflight only: live differs from this file but equals a LATER certified
+# export of the same record, so this file's change was replaced, not lost.
+SUPERSEDED = "superseded"
 
 _BOOL_TRUE = frozenset({"true", "1"})
 _BOOL_FALSE = frozenset({"false", "0"})
@@ -286,6 +289,46 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
     return result
 
 
+def _mark_superseded(
+    path: Path,
+    exported_at: str,
+    records: List[Dict[str, Any]],
+    results: List[Dict[str, Any]],
+    live_by_table: Dict[str, Dict[str, Dict[str, Any]]],
+) -> None:
+    """Re-verdict a non-matching record as SUPERSEDED when live equals a later export.
+
+    Proven by content, not by stamps: the later file's block for the same record
+    is compared field by field against the same live row. Only a strictly later
+    export counts, and any doubt (unreadable file, field not fetched) leaves the
+    record not_applied.
+    """
+    pending = [
+        i
+        for i, r in enumerate(results)
+        if r["verdict"] in (LIVE_NEWER, DIFFERS) and records[i]["sys_id"]
+    ]
+    if not pending:
+        return
+    for later in later_exports(path, exported_at):
+        later_records, err = _parse_unload(later)
+        if err:
+            continue
+        by_key = {(r["table"], r["sys_id"]): r for r in later_records if not r.get("directive")}
+        for i in list(pending):
+            rec = records[i]
+            block = by_key.get((rec["table"], rec["sys_id"]))
+            live = live_by_table.get(rec["table"], {}).get(rec["sys_id"])
+            if block is None or live is None:
+                continue
+            if _compare(block, live, False)["verdict"] == MATCH:
+                results[i]["verdict"] = SUPERSEDED
+                results[i]["superseded_by"] = str(later)
+                pending.remove(i)
+        if not pending:
+            return
+
+
 @register_tool(
     "verify_deployment_xml",
     params=VerifyDeploymentXmlParams,
@@ -362,6 +405,11 @@ def verify_deployment_xml(
         for record in records
     ]
 
+    if params.mode == "postflight" and origin:
+        _mark_superseded(
+            path, str(origin.get("exported_at") or ""), records, results, live_by_table
+        )
+
     counts: Dict[str, int] = {}
     for item in results:
         counts[item["verdict"]] = counts.get(item["verdict"], 0) + 1
@@ -437,14 +485,23 @@ def verify_deployment_xml(
         else:
             out["message"] = f"All {matched} record(s) match the live server on '{instance}'."
     else:
-        not_applied = len(results) - matched
+        superseded = counts.get(SUPERSEDED, 0)
+        not_applied = len(results) - matched - superseded
         out["applied"] = matched
         out["not_applied"] = not_applied
+        if superseded:
+            out["superseded"] = superseded
         if not_applied:
             out["message"] = (
                 f"NOT fully applied on '{instance}': {matched}/{len(results)} "
                 "record(s) match this XML. The remainder never landed (or landed "
                 "and was changed since). Do not record this deployment as done."
+            )
+        elif superseded:
+            out["message"] = (
+                f"Settled on '{instance}': {matched} record(s) match this XML and "
+                f"{superseded} were replaced by a later export that is live "
+                "(see superseded_by). Nothing from this file is missing."
             )
         else:
             out["message"] = f"Confirmed: all {matched} record(s) on '{instance}' match this XML."
@@ -454,5 +511,6 @@ def verify_deployment_xml(
                 instance=instance,
                 records_applied=matched,
                 records_total=len(results) + dropped,
+                records_superseded=superseded,
             )
     return out

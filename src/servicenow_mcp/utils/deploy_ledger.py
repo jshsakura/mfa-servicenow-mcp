@@ -126,11 +126,13 @@ def record_applied(
     instance: str,
     records_applied: int,
     records_total: int,
+    records_superseded: int = 0,
 ) -> bool:
     """Append a landing entry to the certificate. Never raises.
 
     Only a COMPLETE landing clears the file from the sn_health pending list — a
-    partial import is still unfinished work and must keep nagging.
+    partial import is still unfinished work and must keep nagging. A record
+    superseded by a later export that is itself live counts as settled.
     """
     doc = read_origin(Path(xml_path))
     if doc is None:
@@ -140,8 +142,10 @@ def record_applied(
         "at": _now(),
         "records_applied": records_applied,
         "records_total": records_total,
-        "complete": records_total > 0 and records_applied == records_total,
+        "complete": records_total > 0 and records_applied + records_superseded == records_total,
     }
+    if records_superseded:
+        entry["records_superseded"] = records_superseded
     applied = doc.get("applied")
     if not isinstance(applied, list):
         applied = []
@@ -277,3 +281,38 @@ def pending_exports() -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — must never break a health check
         logger.warning("deploy_ledger: pending scan skipped: %s", exc)
         return {}
+
+
+def later_exports(xml_path: Path, exported_at: str) -> List[Path]:
+    """Certified XMLs exported strictly after *exported_at*, newest first. Never raises.
+
+    The candidates a postflight checks before calling a record superseded: only a
+    LATER export can replace this one; live matching an older one means this
+    file never landed or was reverted.
+    """
+    if not exported_at:
+        return []
+    found: List[tuple] = []
+    try:
+        own = Path(xml_path).resolve()
+        for directory in known_xml_dirs():
+            try:
+                entries = sorted(directory.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                if len(found) >= _MAX_FILES:
+                    break
+                if not entry.is_file() or not is_sidecar(entry):
+                    continue
+                xml_file = Path(str(entry)[: -len(SIDECAR_SUFFIX)])
+                if not xml_file.exists() or xml_file.resolve() == own:
+                    continue
+                doc = read_origin(xml_file)
+                at = str((doc or {}).get("exported_at") or "")
+                if doc is not None and at > exported_at:
+                    found.append((at, xml_file))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("deploy_ledger: later-export scan skipped: %s", exc)
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [p for _, p in found]
