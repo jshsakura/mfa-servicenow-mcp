@@ -3114,13 +3114,25 @@ class AuthManager:
             try:
                 page.goto(
                     f"{instance_url.rstrip('/')}/logout.do?sysparm_url=login.do",
-                    timeout=10_000,
+                    # The request is sent at once; waiting for its page only
+                    # left the visible window blank (10s timeout, every login).
+                    timeout=3_000,
                     wait_until="domcontentloaded",
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Pre-login logout.do flush raised: %s (ignored)", exc)
 
-            page.goto(login_url, timeout=timeout_ms, wait_until="load")
+            try:
+                page.goto(login_url, timeout=timeout_ms, wait_until="load")
+            except Exception as exc:  # noqa: BLE001
+                # Another navigation (measured: to about:blank) can cut this
+                # one off, and the attempt used to fail with the form never
+                # filled. Navigate once more; any other error still raises.
+                msg = str(exc)
+                if "interrupted by another navigation" not in msg and "ERR_ABORTED" not in msg:
+                    raise
+                logger.info("login.do navigation was cut off (%s); retrying once", msg[:120])
+                page.goto(login_url, timeout=timeout_ms, wait_until="load")
 
             username = browser_config.username
             password = browser_config.password

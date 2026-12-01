@@ -1864,6 +1864,56 @@ class TestLoginWithBrowserSync:
         assert "https://sso.example.com/login" in non_blank_gotos
         assert any("/logout.do" in url for url in non_blank_gotos)
 
+    def _run_with_goto(self, goto_side_effect):
+        mgr = _make_browser_manager()
+        browser_cfg = BrowserAuthConfig(
+            timeout_seconds=10,
+            headless=True,
+            session_ttl_minutes=30,
+            login_url="https://sso.example.com/login",
+        )
+        mock_sync, mock_page, mock_context, mock_probe = self._make_playwright_mocks()
+        mock_page.goto.side_effect = goto_side_effect
+        mock_spw = MagicMock(return_value=mock_sync)
+        with patch.dict(
+            "sys.modules",
+            {"playwright.sync_api": MagicMock(sync_playwright=mock_spw)},
+        ):
+            with patch.object(mgr, "_probe_browser_api_with_cookie", return_value=mock_probe):
+                with patch.object(mgr, "_save_session_to_disk"):
+                    with patch("servicenow_mcp.auth.auth_manager.time.sleep"):
+                        mgr._login_with_browser_sync(browser_cfg)
+        return [c for c in mock_page.goto.call_args_list if c.args and c.args[0] != "about:blank"]
+
+    def test_interrupted_login_navigation_is_retried_once(self):
+        """A login.do goto cut off by another navigation goes again (2026-12-01 log)."""
+        state = {"login_calls": 0}
+
+        def _goto(url, **kw):
+            if url == "https://sso.example.com/login":
+                state["login_calls"] += 1
+                if state["login_calls"] == 1:
+                    raise RuntimeError(
+                        'Page.goto: Navigation to "x" is interrupted by another '
+                        'navigation to "about:blank"'
+                    )
+
+        self._run_with_goto(_goto)
+        assert state["login_calls"] == 2
+
+    def test_other_login_navigation_errors_still_raise(self):
+        def _goto(url, **kw):
+            if url == "https://sso.example.com/login":
+                raise RuntimeError("net::ERR_NAME_NOT_RESOLVED")
+
+        with pytest.raises(Exception, match="ERR_NAME_NOT_RESOLVED"):
+            self._run_with_goto(_goto)
+
+    def test_logout_flush_waits_at_most_three_seconds(self):
+        calls = self._run_with_goto(None)
+        logout = [c for c in calls if "/logout.do" in c.args[0]]
+        assert logout and logout[0].kwargs["timeout"] == 3_000
+
     def test_login_g_ck_eval_fails(self):
         """When window.g_ck eval fails, login is still confirmed by page
         state alone; only session_token (used for X-UserToken) is None."""
