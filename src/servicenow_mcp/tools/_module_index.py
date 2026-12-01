@@ -47,6 +47,7 @@ TOOL_MODULE_INDEX = {
     "manage_incident": "incident_tools",
     "manage_kb_article": "knowledge_base",
     "manage_list_layout": "list_layout_tools",
+    "manage_mobile_config": "mobile_config_tools",
     "manage_notification": "notification_tools",
     "manage_portal_action": "portal_action_tools",
     "manage_portal_component": "portal_crud_tools",

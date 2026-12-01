@@ -125,6 +125,12 @@ _CONCURRENT_EDIT_REGISTRY: Dict[str, _EditTarget] = {
             "link": "sn_ex_sp_m2m_action_group",
         }.get(str(args.get("kind") or "").strip().lower()),
     ),
+    "manage_mobile_config": _EditTarget(
+        None,
+        "record_id",
+        frozenset({"update"}),
+        table_fn=lambda args: str(args.get("table") or "").strip() or None,
+    ),
     # target=provider|dependency selects the record table; link/unlink touch m2m
     # junctions (ambiguous) and stay fail-open, so they're not listed here.
     "manage_widget_dependency": _EditTarget(
@@ -340,6 +346,7 @@ MANAGE_READ_ACTIONS: Dict[str, frozenset] = {
     "manage_data_update": frozenset({"preview", "list_snapshots", "preview_revert"}),
     # Deletes and multi-record updates run only with a token from these.
     "manage_portal_action": frozenset({"preview_update", "preview_delete"}),
+    "manage_mobile_config": frozenset({"get"}),
     "manage_changeset": frozenset({"get"}),
     "manage_user": frozenset({"get", "list"}),
     "manage_group": frozenset({"list"}),

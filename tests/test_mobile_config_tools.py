@@ -1,0 +1,275 @@
+"""manage_mobile_config — sys_sg_* records: OOTB read-only, fields checked, read back."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from servicenow_mcp.tools import mobile_config_tools as mc
+from servicenow_mcp.tools import portal_action_tools as pa
+from servicenow_mcp.tools.mobile_config_tools import ManageMobileConfigParams, manage_mobile_config
+from servicenow_mcp.utils.config import ServerConfig
+from tests.test_portal_action_tools import FakeServer
+
+OOTB_ID = "aaaa1111bbbb2222cccc3333dddd4444"
+MINE_ID = "bbbb2222cccc3333dddd4444eeee5555"
+SEGMENT_ID = "cccc3333dddd4444eeee5555ffff6666"
+COLUMNS = {"sys_id", "name", "table", "condition", "segment", "item_stream", "order"}
+WORK_SET = {"sys_id": "dddd4444eeee5555ffff6666aaaa7777", "name": "Sprint 12 fixes"}
+
+
+@pytest.fixture
+def cfg():
+    return ServerConfig(
+        instance_url="https://test.service-now.com",
+        auth={"type": "basic", "basic": {"username": "admin", "password": "password"}},
+    )
+
+
+def _rows():
+    return [
+        (
+            "sys_sg_data_item",
+            {
+                "sys_id": OOTB_ID,
+                "name": "Shipped item",
+                "sys_package.name": "Service Catalog for mobile",
+                "sys_package.sys_class_name": "sys_store_app",
+            },
+        ),
+        (
+            "sys_sg_data_item",
+            {
+                "sys_id": MINE_ID,
+                "name": "My item",
+                "condition": "active=true",
+                "sys_package.name": "Global",
+                "sys_package.sys_class_name": "sys_scope",
+            },
+        ),
+        ("sys_sg_item_stream_segment", {"sys_id": SEGMENT_ID, "name": "Submitted"}),
+    ]
+
+
+def _call(server, cfg, *, current_set=WORK_SET, refs=None, columns=COLUMNS, **kw):
+    for row in server.tables.get("sys_update_xml", []):
+        row.setdefault("sys_id", "x")
+    auth = MagicMock()
+    auth.get_headers.return_value = {}
+
+    def request(method, url, json=None, **k):
+        resp = server.request(method, url, json=json, **k)
+        if method in ("POST", "PATCH"):
+            table = url.split("/api/now/table/")[1].split("/")[0]
+            sys_id = resp.json.return_value["result"]["sys_id"]
+            server.tables.setdefault("sys_update_xml", []).append(
+                {"name": f"{table}_{sys_id}", "update_set.name": current_set["name"]}
+            )
+        return resp
+
+    auth.make_request.side_effect = request
+    with (
+        patch.object(pa, "sn_query_page", side_effect=server.query),
+        patch.object(pa, "invalidate_query_cache"),
+        patch.object(mc, "align_session_for_create", return_value={}) as align,
+        patch.object(mc, "get_current_update_set", return_value=current_set),
+        patch.object(mc, "table_columns", return_value=columns),
+        patch.object(mc, "_reference_targets", return_value=refs or {}),
+    ):
+        result = manage_mobile_config(cfg, auth, ManageMobileConfigParams(**kw))
+    result["_align"] = align
+    return result
+
+
+class TestParams:
+    @pytest.mark.parametrize("table", ["sys_script", "incident", "sys_sg_x;drop", ""])
+    def test_only_sys_sg_tables(self, table):
+        with pytest.raises(ValueError, match="sys_sg_"):
+            ManageMobileConfigParams(action="get", table=table, record_id=OOTB_ID)
+
+    def test_system_columns_are_not_fields(self):
+        with pytest.raises(ValueError, match="system columns"):
+            ManageMobileConfigParams(
+                action="create", table="sys_sg_data_item", fields={"sys_scope": "global"}
+            )
+
+
+class TestCreate:
+    def test_created_verified_and_names_the_update_set(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests", "table": "sc_request", "condition": "active=true"},
+        )
+        assert r["success"] and r["complete"], r
+        assert r["update_set"] == "Sprint 12 fixes"
+        assert r["_align"].call_args.kwargs == {"scope": "global", "update_set": None}
+
+    def test_unknown_column_writes_nothing(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(s, cfg, action="create", table="sys_sg_data_item", fields={"nmae": "x"})
+        assert not r["success"] and "nmae" in r["message"]
+        assert s.writes == []
+
+    def test_new_link_may_point_at_an_ootb_record(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_item_stream_m2m_segment",
+            fields={"segment": SEGMENT_ID, "order": "400"},
+            refs={"segment": "sys_sg_item_stream_segment"},
+        )
+        assert r["success"] and r["complete"], r
+
+    def test_reference_to_a_missing_record_writes_nothing(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_item_stream_m2m_segment",
+            fields={"segment": "eeee5555ffff6666aaaa7777bbbb8888"},
+            refs={"segment": "sys_sg_item_stream_segment"},
+        )
+        assert not r["success"] and "no sys_sg_item_stream_segment" in r["message"]
+        assert s.writes == []
+
+    def test_reference_by_name_is_refused(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_item_stream_m2m_segment",
+            fields={"segment": "Submitted"},
+            refs={"segment": "sys_sg_item_stream_segment"},
+        )
+        assert not r["success"] and "pass a sys_id" in r["message"]
+
+    def test_default_update_set_is_refused(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            current_set={"sys_id": "x", "name": "Default"},
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests"},
+        )
+        assert not r["success"] and "Default" in r["message"]
+        assert s.writes == []
+
+    def test_unreadable_update_set_is_refused(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            current_set=None,
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests"},
+        )
+        assert not r["success"] and "Could not read the current update set" in r["message"]
+        assert s.writes == []
+
+    def test_dry_run_writes_nothing(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests"},
+            dry_run=True,
+        )
+        assert r["dry_run"] and s.writes == []
+
+    def test_dropped_field_is_reported(self, cfg):
+        s = FakeServer(rows=_rows(), drop_on_write={"condition"})
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests", "condition": "active=true"},
+        )
+        assert r["success"] and not r["complete"]
+        assert any("condition" in m for m in r["missing"])
+
+
+class TestUpdate:
+    def test_ootb_record_is_read_only(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=OOTB_ID,
+            fields={"name": "x"},
+        )
+        assert not r["success"] and "Service Catalog for mobile" in r["message"]
+        assert s.writes == []
+
+    def test_unknown_owner_is_refused(self, cfg):
+        rows = _rows()
+        del rows[1][1]["sys_package.sys_class_name"]
+        s = FakeServer(rows=rows)
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"name": "x"},
+        )
+        assert not r["success"] and "Could not tell who owns" in r["message"]
+
+    def test_own_record_updates_with_a_diff_preview(self, cfg):
+        s = FakeServer(rows=_rows())
+        p = _call(
+            s,
+            cfg,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"condition": "active=true^u_catalogISNOTEMPTY"},
+            dry_run=True,
+        )
+        assert p["changes"] == {
+            "condition": {"from": "active=true", "to": "active=true^u_catalogISNOTEMPTY"}
+        }
+        assert s.writes == []
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"condition": "active=true^u_catalogISNOTEMPTY"},
+        )
+        assert r["success"] and r["complete"] and r["update_set"] == "Sprint 12 fixes"
+
+    def test_missing_record(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            table="sys_sg_data_item",
+            record_id="eeee5555ffff6666aaaa7777bbbb8888",
+            fields={"name": "x"},
+        )
+        assert not r["success"] and "No sys_sg_data_item record" in r["message"]
+
+
+class TestGet:
+    def test_reads_by_id(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(s, cfg, action="get", table="sys_sg_data_item", record_id=MINE_ID)
+        assert r["count"] == 1 and r["records"][0]["name"] == "My item"
+        assert s.writes == []

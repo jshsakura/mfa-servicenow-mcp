@@ -121,6 +121,7 @@ portal_developer:
     - manage_business_rule
     - manage_portal_layout
     - manage_portal_action
+    - manage_mobile_config
     - manage_portal_component
     - manage_widget_dependency
     # Legacy Workflow engine: reads only here (writes in platform_developer/full)
@@ -360,6 +361,7 @@ full:
     - manage_session_context
     - manage_portal_layout
     - manage_portal_action
+    - manage_mobile_config
     - manage_portal_component
     - manage_widget_dependency
     - manage_ui_policy
