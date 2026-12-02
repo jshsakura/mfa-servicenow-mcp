@@ -26,7 +26,7 @@ One record per call, any sys_sg_* table. What keeps that safe:
 
 import logging
 import re
-from typing import Any, ClassVar, Dict, List, Literal, Optional
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -160,7 +160,10 @@ def _gate_update_set(config, auth_manager, update_set: Optional[str], scope: str
     if aligned.get("error"):
         return aligned
     current = get_current_update_set(config, auth_manager)
-    if not current:
+    # The picker read returns {"sys_id": "", "name": ""} when it cannot parse the
+    # answer: a dict, so truthy, and not named Default — an unread set scored as a
+    # safe one. Both halves must come back before the set can be called not-Default.
+    if not current or not current.get("sys_id") or not current.get("name"):
         return {
             "error": {
                 "success": False,
@@ -180,23 +183,48 @@ def _gate_update_set(config, auth_manager, update_set: Optional[str], scope: str
                 ),
             }
         }
-    return {k: v for k, v in aligned.items() if v}
+    extras = {k: v for k, v in aligned.items() if v}
+    extras["update_set_verified"] = {"sys_id": current["sys_id"], "name": current["name"]}
+    return extras
 
 
-def _captured_in(config, auth_manager, table: str, sys_id: str) -> Optional[str]:
+def _captured_in(
+    config, auth_manager, table: str, sys_id: str, expected_set_id: str
+) -> Tuple[Optional[str], Optional[str]]:
+    """(update set name, problem) for the capture of THIS write.
+
+    Proof is an entry stamped no earlier than the record's own write, in the set
+    the gate verified. The newest entry alone was not: an entry left by last
+    week's edit in another set read as "this write was captured there".
+    """
     try:
+        record = _read(config, auth_manager, table, f"sys_id={sys_id}", "sys_updated_on", 1)
         rows = _read(
             config,
             auth_manager,
             "sys_update_xml",
             f"name={table}_{sys_id}^ORDERBYDESCsys_updated_on",
-            "update_set.name",
-            1,
+            "update_set,update_set.name,sys_updated_on",
+            10,
         )
     except Exception as e:  # noqa: BLE001
         logger.warning("Could not read sys_update_xml for %s %s: %s", table, sys_id, e)
-        return None
-    return _raw(rows[0].get("update_set.name")) if rows else None
+        return None, f"could not read the update set capture: {e}"
+    written_at = _raw(record[0].get("sys_updated_on")) if record else ""
+    if not written_at:
+        return (
+            None,
+            "could not read the record's sys_updated_on, so no capture is tied to this write",
+        )
+    # ServiceNow stamps are "YYYY-MM-DD HH:MM:SS" UTC: string order is time order.
+    fresh = [r for r in rows if _raw(r.get("sys_updated_on")) >= written_at]
+    if not fresh:
+        return None, "no sys_update_xml entry was written by this write"
+    for row in fresh:
+        if expected_set_id and _raw(row.get("update_set")) == expected_set_id:
+            return _raw(row.get("update_set.name")), None
+    names = sorted({_raw(r.get("update_set.name")) or _raw(r.get("update_set")) for r in fresh})
+    return names[0], f"captured in {', '.join(names)}, not in the verified update set"
 
 
 def _get(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str, Any]:
@@ -213,9 +241,10 @@ def _get(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str, An
 
 def _write_result(config, auth_manager, table, sys_id, body, verb, extras) -> Dict[str, Any]:
     problems = _verify(config, auth_manager, table, sys_id, body)
-    captured = _captured_in(config, auth_manager, table, sys_id)
-    if captured is None:
-        problems.append("no sys_update_xml entry found for this record")
+    expected_set_id = str((extras.get("update_set_verified") or {}).get("sys_id") or "")
+    captured, capture_problem = _captured_in(config, auth_manager, table, sys_id, expected_set_id)
+    if capture_problem:
+        problems.append(capture_problem)
     return {
         "success": True,
         "complete": not problems,

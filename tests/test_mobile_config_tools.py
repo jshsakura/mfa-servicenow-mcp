@@ -26,6 +26,11 @@ class FakeServer:
         self.drop = set(drop_on_write)
         self.writes = []
         self._n = 0
+        self._clock = 0
+
+    def now(self):
+        self._clock += 1
+        return f"2026-12-02 10:00:{self._clock:02d}"
 
     def query(self, config, auth, *, table, query, fields, **kw):
         conds = [c.partition("=") for c in query.split("^") if c and not c.startswith("ORDERBY")]
@@ -39,6 +44,7 @@ class FakeServer:
     def request(self, method, url, json=None, **kw):
         self.writes.append((method, url, json))
         body = {k: v for k, v in (json or {}).items() if k not in self.drop}
+        body["sys_updated_on"] = self.now()
         table, *rest = url.split("/api/now/table/")[1].split("/")
         if method == "POST":
             self._n += 1
@@ -86,17 +92,26 @@ def _rows():
     ]
 
 
-def _call(server, cfg, *, current_set=WORK_SET, refs=None, columns=COLUMNS, **kw):
+def _call(
+    server, cfg, *, current_set=WORK_SET, refs=None, columns=COLUMNS, captured_set="same", **kw
+):
+    """captured_set: "same" (the gate's set), None (no capture) or a set dict."""
     auth = MagicMock()
     auth.get_headers.return_value = {}
 
     def request(method, url, json=None, **k):
         resp = server.request(method, url, json=json, **k)
-        if method in ("POST", "PATCH"):
+        landed = current_set if captured_set == "same" else captured_set
+        if method in ("POST", "PATCH") and landed:
+            row = resp.json.return_value["result"]
             table = url.split("/api/now/table/")[1].split("/")[0]
-            sys_id = resp.json.return_value["result"]["sys_id"]
             server.tables.setdefault("sys_update_xml", []).append(
-                {"name": f"{table}_{sys_id}", "update_set.name": current_set["name"]}
+                {
+                    "name": f"{table}_{row['sys_id']}",
+                    "update_set": landed["sys_id"],
+                    "update_set.name": landed["name"],
+                    "sys_updated_on": row["sys_updated_on"],
+                }
             )
         return resp
 
@@ -210,6 +225,35 @@ class TestCreate:
         assert not r["success"] and "Could not read the current update set" in r["message"]
         assert s.writes == []
 
+    def test_unparsed_picker_is_refused(self, cfg):
+        # get_current_update_set answers {"sys_id": "", "name": ""} when it cannot
+        # parse the picker: truthy, not named Default — it used to pass the gate.
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            current_set={"sys_id": "", "name": ""},
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests"},
+        )
+        assert not r["success"] and "Could not read the current update set" in r["message"]
+        assert s.writes == []
+
+    def test_capture_in_another_set_is_not_complete(self, cfg):
+        s = FakeServer(rows=_rows())
+        r = _call(
+            s,
+            cfg,
+            captured_set={"sys_id": "eeee5555ffff6666aaaa7777bbbb8888", "name": "Default"},
+            action="create",
+            table="sys_sg_data_item",
+            fields={"name": "Open requests"},
+        )
+        assert r["success"] and not r["complete"]
+        assert any("not in the verified update set" in m for m in r["missing"])
+        assert r["update_set_verified"] == WORK_SET
+
     def test_dry_run_writes_nothing(self, cfg):
         s = FakeServer(rows=_rows())
         r = _call(
@@ -287,6 +331,31 @@ class TestUpdate:
             fields={"condition": "active=true^u_catalogISNOTEMPTY"},
         )
         assert r["success"] and r["complete"] and r["update_set"] == "Sprint 12 fixes"
+
+    def test_an_older_capture_is_not_proof_of_this_write(self, cfg):
+        # Last week's edit left an entry in another set; today's PATCH was not
+        # captured at all. The old entry used to be reported as this write's set.
+        s = FakeServer(rows=_rows())
+        s.tables["sys_update_xml"] = [
+            {
+                "name": f"sys_sg_data_item_{MINE_ID}",
+                "update_set": "ffff6666aaaa7777bbbb8888cccc9999",
+                "update_set.name": "Last week",
+                "sys_updated_on": "2026-11-25 09:00:00",
+            }
+        ]
+        r = _call(
+            s,
+            cfg,
+            captured_set=None,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"condition": "active=false"},
+        )
+        assert r["success"] and not r["complete"]
+        assert r["update_set"] is None
+        assert any("no sys_update_xml entry was written" in m for m in r["missing"])
 
     def test_missing_record(self, cfg):
         s = FakeServer(rows=_rows())
