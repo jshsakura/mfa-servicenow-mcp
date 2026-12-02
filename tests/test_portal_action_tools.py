@@ -194,6 +194,62 @@ class TestCreate:
         r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=other)
         assert "existing_sys_ids" not in r
 
+    def test_duplicate_single_condition_stored_with_eq_is_refused(self, cfg):
+        # No "^" in the value, so it was filtered server-side by exact match —
+        # and missed the stored "active=true^EQ" the condition builder writes.
+        config_id = "dddd4444eeee5555ffff6666aaaa7777"
+        existing = "eeee5555ffff6666aaaa7777bbbb8888"
+        s = FakeServer(
+            rows=[
+                (
+                    "sn_ex_sp_activity_config_detail",
+                    {
+                        "sys_id": existing,
+                        "activity_configuration": config_id,
+                        "table": "incident",
+                        "conditions": "active=true^EQ",
+                    },
+                )
+            ]
+        )
+        fields = {
+            "activity_configuration": config_id,
+            "table": "incident",
+            "conditions": "active=true",
+            "order": "100",
+        }
+        r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=fields)
+        assert r["success"] is False and r["existing_sys_ids"] == [existing]
+        assert s.writes == []
+
+    def test_rows_the_session_cannot_read_are_said_not_cleared(self, cfg):
+        s = FakeServer()
+        real_query = s.query
+
+        def query_with_hidden_rows(*a, **kw):
+            rows, total = real_query(*a, **kw)
+            return rows, (
+                total + 3 if kw.get("table") == "sn_ex_sp_activity_config_detail" else total
+            )
+
+        s.query = query_with_hidden_rows
+        fields = {
+            "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+            "table": "incident",
+            "conditions": "active=true",
+            "order": "100",
+        }
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="activity_detail",
+            scope=SCOPE,
+            fields=fields,
+            dry_run=True,
+        )
+        assert r["success"] and "not readable by this session" in r["duplicate_check"]
+
     def test_duplicate_check_capped_by_the_scan_refuses(self, cfg):
         rows = [
             (

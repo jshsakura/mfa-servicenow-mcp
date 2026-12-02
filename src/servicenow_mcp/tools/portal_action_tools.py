@@ -464,6 +464,11 @@ def _resolve_refs(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> 
 
 
 _DUP_SCAN_LIMIT = 200
+# Key fields that hold an encoded query. Never filtered on server-side: a value
+# with "^" cannot be (stripping it searched for a string no row holds), and even
+# a single condition is stored with the "^EQ" the condition builder appends, so
+# an exact server match misses it either way.
+_QUERY_KEY_FIELDS = frozenset({"condition", "conditions"})
 
 
 def _same_key_value(left: str, right: str) -> bool:
@@ -471,44 +476,59 @@ def _same_key_value(left: str, right: str) -> bool:
     return left.removesuffix("^EQ") == right.removesuffix("^EQ")
 
 
-def _find_duplicate(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> List[str]:
-    """sys_ids of rows sharing every unique field. Raises when it cannot rule one out.
+def _find_duplicate(
+    config, auth_manager, kind: _Kind, values: Dict[str, Any]
+) -> Tuple[List[str], Optional[str]]:
+    """(sys_ids sharing every unique field, note on rows that could not be read).
 
-    A key value holding encoded-query structure (``conditions`` IS an encoded
-    query) cannot be filtered on: stripping its ``^`` searched for a string no
-    row holds, so the check always answered "no duplicate". Those fields are
-    compared here instead, over the rows the other key fields select.
+    Raises when the scan cannot rule a duplicate out (capped). Encoded-query
+    keys, and any value holding query structure, are compared here over the
+    rows the other key fields select.
     """
     clauses: List[str] = []
     client_side: Dict[str, str] = {}
     for field in kind.unique:
         wanted = _raw(values.get(field))
         safe = safe_value(wanted)
-        if safe.changed:
+        if field in _QUERY_KEY_FIELDS or safe.changed:
             client_side[field] = wanted
         else:
             clauses.append(f"{field}={safe.value}")
     if not client_side:
         rows = _read(config, auth_manager, kind.table, "^".join(clauses), "sys_id", 5)
-        return [_raw(r.get("sys_id")) for r in rows]
-    rows = _read(
+        return [_raw(r.get("sys_id")) for r in rows], None
+    invalidate_query_cache(table=kind.table)
+    rows, total = sn_query_page(
         config,
         auth_manager,
-        kind.table,
-        "^".join(clauses),
-        ",".join(["sys_id", *client_side]),
-        _DUP_SCAN_LIMIT,
+        table=kind.table,
+        query="^".join(clauses),
+        fields=",".join(["sys_id", *client_side]),
+        limit=_DUP_SCAN_LIMIT,
+        offset=0,
+        fail_silently=False,
     )
+    rows = rows or []
     if len(rows) >= _DUP_SCAN_LIMIT:
         raise ValueError(
             f"{len(rows)}+ {kind.table} rows share the other key fields, so a row with "
             f"the same {', '.join(client_side)} cannot be ruled out"
         )
-    return [
+    note = None
+    if isinstance(total, int) and total > len(rows):
+        # The server counts rows this session is not shown (row-level ACL). Not
+        # read is not "no duplicate" — said, since the caller cannot see them.
+        note = (
+            f"{total - len(rows)} of {total} {kind.table} rows sharing the other key "
+            "fields are not readable by this session; a duplicate among them cannot "
+            "be ruled out."
+        )
+    dupes = [
         _raw(r.get("sys_id"))
         for r in rows
         if all(_same_key_value(_raw(r.get(f)), v) for f, v in client_side.items())
     ]
+    return dupes, note
 
 
 def _verify(config, auth_manager, table: str, sys_id: str, expected: Dict[str, Any]) -> List[str]:
@@ -610,7 +630,7 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         values["active"] = True
     try:
         values = _resolve_refs(config, auth_manager, kind, values)
-        dupes = _find_duplicate(config, auth_manager, kind, values)
+        dupes, dup_note = _find_duplicate(config, auth_manager, kind, values)
     except Exception as e:
         return {"success": False, "message": f"Could not check the target: {e}"}
     if dupes:
@@ -623,6 +643,8 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
             "existing_sys_ids": dupes,
         }
     plan: Dict[str, Any] = {"table": kind.table, "fields": _body(values)}
+    if dup_note:
+        plan["duplicate_check"] = dup_note
     if params.parameters:
         plan["parameters"] = [_body(p) for p in params.parameters]
     if params.dry_run:
@@ -634,6 +656,8 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     if aligned.get("error"):
         return aligned["error"]
     extras = {k: v for k, v in aligned.items() if v}
+    if dup_note:
+        extras["duplicate_check"] = dup_note
 
     body = _body(values)
     try:
