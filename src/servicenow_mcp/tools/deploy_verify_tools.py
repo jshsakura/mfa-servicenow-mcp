@@ -36,7 +36,13 @@ from pydantic import BaseModel, Field
 
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.utils.config import ServerConfig
-from servicenow_mcp.utils.deploy_ledger import later_exports, read_origin, record_applied
+from servicenow_mcp.utils.deploy_ledger import (
+    INTACT,
+    check_file_integrity,
+    later_exports,
+    read_origin,
+    record_applied,
+)
 from servicenow_mcp.utils.registry import register_tool
 from servicenow_mcp.utils.sync_anchor import normalize_for_hash
 
@@ -100,7 +106,8 @@ class VerifyDeploymentXmlParams(BaseModel):
         default="preflight", description="preflight: before import. postflight: after import."
     )
     allow_unanchored: bool = Field(
-        default=False, description="Second approval: verify an XML with no origin cert"
+        default=False,
+        description="Second approval: verify an XML with no origin cert, or one edited since export",
     )
     show_fields: bool = Field(
         default=True, description="List differing field NAMES per record (never bodies)"
@@ -327,7 +334,11 @@ def _mark_superseded(
         # Only a later export from the SAME source replaces this one. A backup
         # taken from the target is a later file too, and live always equals it
         # — it would settle a file that never landed.
-        if str((read_origin(later) or {}).get("source_instance") or "") != source_instance:
+        later_origin = read_origin(later) or {}
+        if str(later_origin.get("source_instance") or "") != source_instance:
+            continue
+        # A later file edited since its export is not a later export.
+        if check_file_integrity(later, later_origin)["state"] != INTACT:
             continue
         later_records, err = _parse_unload(later)
         if err:
@@ -380,6 +391,30 @@ def verify_deployment_xml(
                 "stamps inside the file."
             ),
         }
+
+    # A certificate proves where the file came FROM, not that it is still what
+    # came. An export edited in place kept its certificate and passed as live
+    # work, so the content is checked against it before anything else is said.
+    integrity: Optional[Dict[str, Any]] = None
+    if origin is not None:
+        integrity = check_file_integrity(path, origin)
+        if integrity["state"] != INTACT:
+            if not params.allow_unanchored:
+                return {
+                    "success": False,
+                    "verdict": integrity["state"],
+                    "xml_path": str(path),
+                    "message": (
+                        f"This XML does not match its origin certificate "
+                        f"({integrity['reason']}), so it is NOT provably the live "
+                        "export it claims to be. Re-export it with export_record_xml; "
+                        "never edit a deploy XML. To verify it anyway using only the "
+                        "stamps inside the file, pass allow_unanchored=true."
+                    ),
+                }
+            # Second approval given: verify it as the unanchored file it now is.
+            # Its certificate vouches for nothing here, and is not written to.
+            origin = None
 
     records, err = _parse_unload(path)
     if err:
@@ -471,12 +506,19 @@ def verify_deployment_xml(
                 f"'{instance}' — expected for a postflight, suspicious for a "
                 "freshness preflight."
             )
+        out["integrity"] = INTACT
     else:
         out["origin_unverified"] = True
         out["origin_warning"] = (
             "No origin certificate: this file is not provably a live export. "
             "Verdicts below rest on stamps inside the file itself."
         )
+        if integrity is not None:
+            out["integrity"] = integrity["state"]
+            out["origin_warning"] = (
+                f"Edited since export ({integrity['reason']}): its certificate no "
+                "longer vouches for it. Verdicts below rest on stamps inside the file."
+            )
     if dropped:
         out["records_not_checked"] = dropped
         out["truncation_warning"] = (
@@ -487,14 +529,38 @@ def verify_deployment_xml(
     if params.mode == "preflight":
         blocking = counts.get(LIVE_NEWER, 0)
         uncompared = counts.get(UNKNOWN, 0)
+        # Against its own (certified, intact) source, MISSING is not a target that
+        # lags: the record was deleted — or is hidden from this session — since
+        # the export, and importing would bring it back.
+        on_source = origin is not None and origin.get("source_instance") == instance
+        gone_from_source = counts.get(MISSING, 0) if on_source else 0
         # An uncompared record cannot be cleared of reverting newer work, so it
         # blocks like one that does — never an "all match" over it.
-        out["deployable"] = blocking == 0 and uncompared == 0 and not dropped
+        out["deployable"] = (
+            blocking == 0 and uncompared == 0 and gone_from_source == 0 and not dropped
+        )
         if blocking:
             out["message"] = (
                 f"DO NOT IMPORT. {blocking} record(s) moved on '{instance}' after "
                 "this XML was captured — importing reverts that work. Re-export "
                 "with export_record_xml and rebuild the deployment."
+            )
+        elif gone_from_source:
+            out["message"] = (
+                f"DO NOT IMPORT. {gone_from_source} record(s) in this XML no longer "
+                f"exist on its source '{instance}' (or this session cannot read them): "
+                "deleted since the export, importing brings them back on the target. "
+                "Re-export with export_record_xml and rebuild the deployment."
+            )
+        elif on_source and counts.get(DIFFERS, 0):
+            # Not "a target that lags" — this IS the source. The file is intact
+            # (certificate checked) and the live stamp has not moved, so nobody
+            # edited either side; what differs is how a field reads back.
+            out["message"] = (
+                f"{matched} record(s) match their source '{instance}'; "
+                f"{counts.get(DIFFERS, 0)} read back differently although the file is "
+                "intact and the live stamp has not moved. Check differing_fields "
+                "before importing."
             )
         elif counts.get(DIFFERS, 0) or counts.get(MISSING, 0):
             out["message"] = (

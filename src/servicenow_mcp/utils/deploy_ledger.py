@@ -33,14 +33,17 @@ never fail an export or a health check.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from servicenow_mcp.utils.atomic_io import atomic_write_text
 from servicenow_mcp.utils.state_dir import state_dir
+from servicenow_mcp.utils.sync_anchor import normalize_for_hash
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +121,79 @@ def read_origin(xml_path: Path) -> Optional[Dict[str, Any]]:
     if doc.get("origin") != ORIGIN_LIVE_EXPORT:
         return None
     return doc
+
+
+INTACT = "intact"
+ALTERED = "altered"
+UNCHECKED = "unchecked"
+
+# The envelope export_record_xml writes, after normalize_for_hash (which drops
+# the trailing newline): prolog, <unload>, the blocks joined by "\n", </unload>.
+_ENVELOPE_RE = re.compile(
+    r'<\?xml version="1\.0" encoding="UTF-8"\?>\n<unload unload_date="[^"\n]*">\n(.*)\n</unload>',
+    re.DOTALL,
+)
+
+
+def check_file_integrity(xml_path: Path, origin: Dict[str, Any]) -> Dict[str, Any]:
+    """Is the file still byte-for-byte what its certificate says was exported?
+
+    A certificate proves a file CAME from a live export; it said nothing about
+    what happened to the file afterwards. An export edited in place kept its
+    certificate and passed as live work — the hand-edited deploy XML this ledger
+    exists to stop, one step later. Every record's ``payload_sha`` was recorded
+    and never read.
+
+    The export joins its blocks with "\\n", and every block is stripped, so the
+    normalized body splits exactly at a "\\n<" boundary. Each record's hash is
+    matched by walking those boundaries with one incremental sha — linear in the
+    file, and it works for every certificate already issued.
+
+    Returns ``{"state": intact|altered|unchecked, "reason": str}``. Only
+    ``intact`` is proof; ``unchecked`` is "could not find out", never "fine".
+    """
+    stamps = origin.get("records") if isinstance(origin, dict) else None
+    shas = [s.get("payload_sha") for s in stamps or [] if isinstance(s, dict)]
+    if not stamps or len(shas) != len(stamps) or not all(isinstance(h, str) and h for h in shas):
+        return {"state": UNCHECKED, "reason": "the certificate carries no content hash per record"}
+    try:
+        raw = Path(xml_path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        return {"state": UNCHECKED, "reason": f"the file could not be read: {exc}"}
+    match = _ENVELOPE_RE.fullmatch(normalize_for_hash(raw))
+    if not match:
+        return {
+            "state": ALTERED,
+            "reason": "the <unload> envelope is not the one export_record_xml writes",
+        }
+    body = match.group(1)
+    start = 0
+    for index, (stamp, want) in enumerate(zip(stamps, shas, strict=True)):
+        digest = hashlib.sha256()
+        fed = start
+        end = None
+        cursor = start
+        while True:
+            boundary = body.find("\n<", cursor)
+            candidate = len(body) if boundary < 0 else boundary
+            digest.update(body[fed:candidate].encode("utf-8"))
+            fed = candidate
+            if digest.copy().hexdigest() == want:
+                end = candidate
+                break
+            if boundary < 0:
+                break
+            cursor = boundary + 1
+        if end is None:
+            name = stamp.get("name") or f"#{index + 1}"
+            return {
+                "state": ALTERED,
+                "reason": f"record {name} is not the block that was exported",
+            }
+        start = end + 1
+    if start <= len(body):
+        return {"state": ALTERED, "reason": "the file holds content the export did not write"}
+    return {"state": INTACT, "reason": f"all {len(stamps)} record(s) match the certificate"}
 
 
 def record_applied(

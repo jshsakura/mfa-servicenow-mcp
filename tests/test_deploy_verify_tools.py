@@ -29,9 +29,17 @@ from servicenow_mcp.tools.deploy_verify_tools import (
     VerifyDeploymentXmlParams,
     verify_deployment_xml,
 )
-from servicenow_mcp.tools.xml_export_tools import ExportRecordXmlParams, export_record_xml
+from servicenow_mcp.tools.xml_export_tools import (
+    ExportRecordXmlParams,
+    _record_stamp,
+    export_record_xml,
+)
 from servicenow_mcp.utils.config import AuthConfig, AuthType, BasicAuthConfig, ServerConfig
 from servicenow_mcp.utils.deploy_ledger import (
+    ALTERED,
+    INTACT,
+    UNCHECKED,
+    check_file_integrity,
     is_confirmed_applied,
     pending_exports,
     read_origin,
@@ -89,6 +97,12 @@ def _block(table, sys_id, *, updated_on=XML_VERSION, mod_count="5", **fields) ->
     )
 
 
+# Blocks each test wrote, so its certificate is built by the REAL stamp encoder
+# over the real bytes — a hand-written certificate is a fixture that drifts from
+# its producer (it carried no payload_sha, which nothing used to read).
+_WRITTEN: dict = {}
+
+
 def _write_unload(path, *blocks):
     path.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<unload unload_date="2026-07-29 08:49:00">\n'
@@ -96,15 +110,21 @@ def _write_unload(path, *blocks):
         + "\n</unload>\n",
         encoding="utf-8",
     )
+    _WRITTEN[str(path)] = list(blocks)
     return path
 
 
 def _certify(path, records=None, source_instance="dev12345"):
+    if records is None:
+        records = [
+            _record_stamp(f"block_{i}", block)
+            for i, block in enumerate(_WRITTEN.get(str(path), []))
+        ]
     write_origin(
         path,
         source_instance=source_instance,
         source_instance_url=f"https://{source_instance}.service-now.com",
-        records=records if records is not None else [{"name": f"sys_script_{SID}"}],
+        records=records,
     )
     return path
 
@@ -511,9 +531,8 @@ def test_missing_file(config, tmp_path):
 def test_non_unload_root_is_rejected(config, tmp_path):
     path = tmp_path / "d.xml"
     path.write_text("<html><body>login</body></html>", encoding="utf-8")
-    _certify(path)
 
-    res = _verify(config, path)
+    res = _verify(config, path, allow_unanchored=True)
 
     assert res["success"] is False and "expected <unload>" in res["message"]
 
@@ -525,21 +544,18 @@ def test_bare_record_update_root_is_accepted(config, tmp_path, live):
         f'<record_update table="sys_script">{_block("sys_script", SID, script="x")}</record_update>',
         encoding="utf-8",
     )
-    _certify(path)
     live["sys_script"] = [{"sys_id": SID, "script": "x", "sys_updated_on": XML_VERSION}]
 
-    res = _verify(config, path)
+    # Parsing is under test, not provenance: export_record_xml only writes <unload>.
+    res = _verify(config, path, allow_unanchored=True)
 
     assert res["records"][0]["verdict"] == MATCH
 
 
 def test_cross_instance_export_is_noted_not_blocked(config, tmp_path, live):
-    path = _write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x"))
-    write_origin(
-        path,
+    path = _certify(
+        _write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")),
         source_instance="prod999",
-        source_instance_url="https://prod999.service-now.com",
-        records=[],
     )
     live["sys_script"] = [{"sys_id": SID, "script": "x", "sys_updated_on": XML_VERSION}]
 
@@ -652,7 +668,6 @@ def test_a_catalog_sized_file_is_verified_whole(config, tmp_path, monkeypatch):
     calls = _query_honoring_live(monkeypatch, store)
     path = _certify(
         _write_unload(tmp_path / "big.xml", *[_block("sys_script", s, script="x") for s in ids]),
-        records=[{"name": f"sys_script_{s}"} for s in ids],
     )
 
     res = _verify(config, path)
@@ -673,7 +688,6 @@ def test_a_large_file_still_lists_every_record_that_needs_attention(config, tmp_
     _query_honoring_live(monkeypatch, store)
     path = _certify(
         _write_unload(tmp_path / "big.xml", *[_block("sys_script", s, script="x") for s in ids]),
-        records=[{"name": f"sys_script_{s}"} for s in ids],
     )
 
     res = _verify(config, path)
@@ -790,3 +804,145 @@ def test_a_record_past_the_field_cap_is_not_called_a_match(config, tmp_path, liv
     assert res["records"][0]["verdict"] == UNKNOWN
     assert res["records"][0]["fields_not_compared"] > 0
     assert res["deployable"] is False
+
+
+# --- the certificate vouches for the CONTENT, not only the origin ------------
+
+
+def _real_export(config, tmp_path, *inners, name="d.xml"):
+    """Write a deploy XML through export_record_xml itself — the only producer."""
+    dump = (
+        '<?xml version="1.0" encoding="UTF-8"?><xml>'
+        + "".join(
+            "<sys_update_version>"
+            f"<name>sys_script_{sid}</name><state>current</state>"
+            "<payload>"
+            + escape(
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<record_update table="sys_script">{inner}</record_update>'
+            )
+            + "</payload></sys_update_version>"
+            for sid, inner in inners
+        )
+        + "</xml>"
+    ).encode("utf-8")
+    auth = MagicMock()
+    auth.make_request.return_value = FakeResp(dump)
+    out = tmp_path / name
+    res = export_record_xml(
+        config,
+        auth,
+        ExportRecordXmlParams(
+            table="sys_script", sys_ids=[sid for sid, _ in inners], output_path=str(out)
+        ),
+    )
+    assert res["success"], res
+    return out
+
+
+def test_a_real_export_is_intact_against_its_own_certificate(config, tmp_path):
+    out = _real_export(
+        config,
+        tmp_path,
+        (SID, _block("sys_script", SID, script="line1\nline2\n<b>x</b>")),
+        (SID2, _block("sys_script", SID2, script="y")),
+    )
+
+    assert check_file_integrity(out, read_origin(out))["state"] == INTACT
+
+
+def test_an_export_edited_after_the_fact_is_refused_before_any_read(config, tmp_path, live):
+    """The hand-edited deploy XML, one step later: certificate kept, content changed."""
+    out = _real_export(config, tmp_path, (SID, _block("sys_script", SID, script="EXPORTED")))
+    out.write_text(out.read_text().replace("EXPORTED", "EDITED BY HAND"), encoding="utf-8")
+    live["sys_script"] = [{"sys_id": SID, "script": "EXPORTED", "sys_updated_on": XML_VERSION}]
+
+    res = _verify(config, out, mode="preflight")
+
+    assert res["success"] is False and res["verdict"] == ALTERED
+    assert "re-export" in res["message"].lower() and "records" not in res
+
+
+def test_an_appended_block_is_an_alteration(config, tmp_path):
+    out = _real_export(config, tmp_path, (SID, _block("sys_script", SID, script="x")))
+    text = out.read_text()
+    out.write_text(
+        text.replace("</unload>", _block("sys_script", SID2, script="smuggled") + "\n</unload>"),
+        encoding="utf-8",
+    )
+
+    assert check_file_integrity(out, read_origin(out))["state"] == ALTERED
+
+
+def test_line_endings_alone_are_not_an_alteration(config, tmp_path):
+    """A file re-saved with CRLF holds the same content — the sha basis is EOL-blind."""
+    out = _real_export(config, tmp_path, (SID, _block("sys_script", SID, script="a\nb")))
+    out.write_bytes(out.read_bytes().replace(b"\n", b"\r\n"))
+
+    assert check_file_integrity(out, read_origin(out))["state"] == INTACT
+
+
+def test_a_certificate_without_content_hashes_is_unchecked_not_intact(config, tmp_path, live):
+    path = _certify(
+        _write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")),
+        records=[{"name": f"sys_script_{SID}"}],
+    )
+
+    res = _verify(config, path)
+
+    assert res["success"] is False and res["verdict"] == UNCHECKED
+
+
+def test_second_approval_verifies_an_altered_file_without_vouching_for_it(config, tmp_path, live):
+    out = _real_export(config, tmp_path, (SID, _block("sys_script", SID, script="EXPORTED")))
+    out.write_text(out.read_text().replace("EXPORTED", "EDITED"), encoding="utf-8")
+    live["sys_script"] = [{"sys_id": SID, "script": "EDITED", "sys_updated_on": XML_VERSION}]
+
+    res = _verify(config, out, mode="postflight", allow_unanchored=True)
+
+    assert res["success"] and res["integrity"] == ALTERED and res["origin_unverified"]
+    # The certificate vouches for nothing here, so a landing is not written to it.
+    assert not is_confirmed_applied(read_origin(out))
+
+
+def test_postflight_never_supersedes_with_a_later_file_edited_by_hand(config, tmp_path, live):
+    old, new = _old_and_new(tmp_path, "V1", "V2")
+    new.write_text(new.read_text().replace("V2", "HAND"), encoding="utf-8")
+    live["sys_script"] = [{"sys_id": SID, "script": "HAND", "sys_updated_on": LIVE_VERSION}]
+
+    res = _verify(config, old, mode="postflight")
+
+    assert res["not_applied"] == 1 and "superseded" not in res
+
+
+def test_preflight_on_the_source_blocks_a_record_deleted_since_export(config, tmp_path, live):
+    """On its own source MISSING is not a lagging target: importing resurrects it."""
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")))
+    live["sys_script"] = []
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["deployable"] is False
+    assert "no longer exist on its source" in res["message"]
+
+
+def test_missing_on_a_target_still_does_not_block(config, tmp_path, live):
+    path = _certify(
+        _write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")),
+        source_instance="other1",
+    )
+    live["sys_script"] = []
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["deployable"] is True
+
+
+def test_a_difference_on_the_source_is_not_called_a_lagging_target(config, tmp_path, live):
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")))
+    live["sys_script"] = [{"sys_id": SID, "script": "y", "sys_updated_on": XML_VERSION}]
+
+    res = _verify(config, path, mode="preflight")
+
+    assert "lags" not in res["message"]
+    assert "match their source" in res["message"]
