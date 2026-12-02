@@ -84,7 +84,11 @@ _LIST_ALL_UP_TO = 50
 # Live reads per request: one read was capped at 200 rows and past ~230 ids the
 # URL itself is refused (414, measured), so ids are read in chunks.
 _LIVE_CHUNK = 100
-_MAX_FIELDS_PER_RECORD = 120
+# sysparm_fields per request. Ids (100 x 33 chars) plus this stays far below the
+# measured ~8 KB request-line limit; a wider record is read in several passes.
+# Every field is compared — a cap here once left the tail (script, template, ...)
+# unread and called the record a match.
+_FIELDS_BUDGET = 1500
 
 # Verdicts (one neutral vocabulary for both modes; the mode picks the wording).
 MATCH = "match"  # live equals the file
@@ -165,12 +169,8 @@ def _parse_unload(path: Path) -> Tuple[List[Dict[str, Any]], Optional[str]]:
             records.append({"directive": True, "table": block.tag})
             continue
         fields: Dict[str, str] = {}
-        truncated = 0
         for child in block:
             if child.tag in VOLATILE_FIELDS:
-                continue
-            if len(fields) >= _MAX_FIELDS_PER_RECORD:
-                truncated += 1
                 continue
             fields[child.tag] = child.text or ""
         record: Dict[str, Any] = {
@@ -180,8 +180,10 @@ def _parse_unload(path: Path) -> Tuple[List[Dict[str, Any]], Optional[str]]:
             "xml_version": (block.findtext("sys_updated_on") or "").strip(),
             "xml_mod_count": (block.findtext("sys_mod_count") or "").strip(),
         }
-        if truncated:
-            record["fields_not_compared"] = truncated
+        if (block.get("action") or "").lower() == "delete":
+            # The export of a deleted record: importing it DELETES the record,
+            # so "absent" is its landed state, not a record gone missing.
+            record["delete"] = True
         records.append(record)
     if not records:
         return [], f"No record blocks found in {path}."
@@ -204,27 +206,46 @@ def _fetch_live(
     from servicenow_mcp.tools.sn_api import invalidate_query_cache, sn_query_page
 
     invalidate_query_cache(table=table)
-    wanted = list(dict.fromkeys(["sys_id", *fields, *_AUDIT_FIELDS]))
     out: Dict[str, Dict[str, Any]] = {}
     for start in range(0, len(sys_ids), _LIVE_CHUNK):
         chunk = sys_ids[start : start + _LIVE_CHUNK]
-        rows, _total = sn_query_page(
-            config,
-            auth_manager,
-            table=table,
-            query="sys_idIN" + ",".join(chunk),
-            fields=",".join(wanted),
-            limit=max(len(chunk), 1),
-            offset=0,
-            display_value=False,
-            no_count=True,
-            fail_silently=False,
-        )
-        for row in rows:
-            key = str(row.get("sys_id") or "").strip()
-            if key:
-                out[key] = row
+        for group in _field_groups(fields):
+            rows, _total = sn_query_page(
+                config,
+                auth_manager,
+                table=table,
+                query="sys_idIN" + ",".join(chunk),
+                fields=",".join(group),
+                limit=max(len(chunk), 1),
+                offset=0,
+                display_value=False,
+                no_count=True,
+                fail_silently=False,
+            )
+            for row in rows:
+                key = str(row.get("sys_id") or "").strip()
+                if key:
+                    out.setdefault(key, {}).update(row)
     return out
+
+
+def _field_groups(fields: List[str]) -> List[List[str]]:
+    """Split the compared fields into sysparm_fields lists under the budget.
+
+    Each group carries sys_id (to merge rows) and the audit stamps (so every pass
+    dates the same live row).
+    """
+    base = ["sys_id", *_AUDIT_FIELDS]
+    rest = [f for f in dict.fromkeys(fields) if f not in base]
+    groups: List[List[str]] = []
+    current = list(base)
+    for name in rest:
+        if len(",".join([*current, name])) > _FIELDS_BUDGET and len(current) > len(base):
+            groups.append(current)
+            current = list(base)
+        current.append(name)
+    groups.append(current)
+    return groups
 
 
 def _differs_only_by_cr(xml_value: str, live_value: Any) -> bool:
@@ -255,6 +276,8 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
         result["verdict"] = UNKNOWN
         result["note"] = "Block has no <sys_id> — cannot be matched to a live record."
         return result
+    if record.get("delete"):
+        return _compare_delete(record, live, result)
     if live is None:
         result["verdict"] = MISSING
         result["note"] = "No such record on the active instance."
@@ -280,19 +303,17 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
             "else in these fields."
         )
     if not differing:
-        if record.get("fields_not_compared"):
-            # Only the first fields were compared. "match" here would vouch for
-            # the rest unread — and the uncompared tail (script, template, ...)
-            # is where a difference lives.
-            result["verdict"] = UNKNOWN
-            result["fields_not_compared"] = record["fields_not_compared"]
-            result["note"] = (
-                f"First {_MAX_FIELDS_PER_RECORD} fields match; "
-                f"{record['fields_not_compared']} more were not compared, so this "
-                "record is not proven to match."
-            )
-            return result
         result["verdict"] = MATCH
+        return result
+    if not live_version:
+        # The live stamp did not come back (ACL, unreadable column). "Differs, not
+        # newer" would be a claim about a date nobody read; it may be newer work.
+        result["verdict"] = UNKNOWN
+        result["differing_field_count"] = len(differing)
+        result["note"] = (
+            "Differs, and the live sys_updated_on could not be read, so it cannot be "
+            "ruled out that the live record is newer than this file."
+        )
         return result
 
     # Both stamps are ServiceNow's "YYYY-MM-DD HH:MM:SS" UTC — lexicographic
@@ -303,8 +324,33 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
     result["differing_field_count"] = len(differing)
     if show_fields:
         result["differing_fields"] = sorted(differing)[:25]
-    if record.get("fields_not_compared"):
-        result["fields_not_compared"] = record["fields_not_compared"]
+    return result
+
+
+def _compare_delete(
+    record: Dict[str, Any], live: Optional[Dict[str, Any]], result: Dict[str, Any]
+) -> Dict[str, Any]:
+    """A DELETE block: absent is the state it lands in; present is still to delete."""
+    result["action"] = "delete"
+    if live is None:
+        result["verdict"] = MATCH
+        result["note"] = "Absent here, which is what this DELETE leaves behind."
+        return result
+    live_version = str(live.get("sys_updated_on") or "").strip()
+    result["live_version"] = live_version or None
+    result["live_updated_by"] = str(live.get("sys_updated_by") or "").strip() or None
+    xml_version = record.get("xml_version") or ""
+    if not live_version:
+        result["verdict"] = UNKNOWN
+        result["note"] = "Present, and its live sys_updated_on could not be read."
+    elif live_version > xml_version:
+        result["verdict"] = LIVE_NEWER
+        result["note"] = (
+            "Present and edited after this delete was captured; importing deletes that work."
+        )
+    else:
+        result["verdict"] = DIFFERS
+        result["note"] = "Present here; importing this XML deletes it."
     return result
 
 

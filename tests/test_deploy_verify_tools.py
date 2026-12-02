@@ -793,17 +793,75 @@ def test_postflight_never_supersedes_on_a_field_live_was_not_read_for(config, tm
     assert res["not_applied"] == 1 and "superseded" not in res
 
 
-def test_a_record_past_the_field_cap_is_not_called_a_match(config, tmp_path, live):
-    """Only the first fields are compared; the rest unread must not read as 'match'."""
-    many = {f"u_f{i:03d}": "same" for i in range(150)}
+def test_every_field_of_a_wide_record_is_compared(config, tmp_path, monkeypatch):
+    """A cap once left the tail of a wide record unread and called it a match — and
+    then, as UNKNOWN, left a catalog-sized item undeployable with no way forward.
+    Every field is compared; the live read is split so no request outgrows its URL."""
+    many = {f"u_field_number_{i:03d}": "same" for i in range(150)}
+    seen_fields = []
+
+    def fake_query_page(config, auth_manager, *, table, query, fields, limit, **kw):
+        seen_fields.append(fields)
+        row = {"sys_id": SID, "sys_updated_on": XML_VERSION, **many, "u_field_number_149": "LIVE"}
+        return [{k: v for k, v in row.items() if k in fields.split(",")}], None
+
+    monkeypatch.setattr("servicenow_mcp.tools.sn_api.sn_query_page", fake_query_page)
     path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, **many)))
-    live["sys_script"] = [{"sys_id": SID, "sys_updated_on": XML_VERSION, **many}]
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == DIFFERS
+    assert res["records"][0]["differing_fields"] == ["u_field_number_149"]
+    assert len(seen_fields) > 1
+    assert all(len(f) <= 1500 for f in seen_fields)
+
+
+def test_a_difference_with_an_unread_live_stamp_blocks(config, tmp_path, live):
+    """'Differs, not newer' needs the live date; an unread one may be newer work."""
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, script="x")))
+    live["sys_script"] = [{"sys_id": SID, "script": "y", "sys_updated_on": ""}]
 
     res = _verify(config, path, mode="preflight")
 
     assert res["records"][0]["verdict"] == UNKNOWN
-    assert res["records"][0]["fields_not_compared"] > 0
     assert res["deployable"] is False
+
+
+def _delete_block(sys_id):
+    return _block("sys_script", sys_id, script="x").replace(
+        'action="INSERT_OR_UPDATE"', 'action="DELETE"', 1
+    )
+
+
+def test_a_shipped_delete_is_deployable_against_its_source(config, tmp_path, live):
+    """Deleted on the source and exported: absent there is the expected state,
+    not 'deleted since export' — that would block every shipped deletion."""
+    path = _certify(_write_unload(tmp_path / "d.xml", _delete_block(SID)))
+    live["sys_script"] = []
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == MATCH
+    assert res["deployable"] is True
+
+
+def test_a_delete_lands_when_the_record_is_gone(config, tmp_path, live):
+    path = _certify(_write_unload(tmp_path / "d.xml", _delete_block(SID)), source_instance="other1")
+    live["sys_script"] = [{"sys_id": SID, "script": "x", "sys_updated_on": XML_VERSION}]
+    assert _verify(config, path, mode="postflight")["not_applied"] == 1
+
+    live["sys_script"] = []
+    res = _verify(config, path, mode="postflight")
+    assert res["applied"] == 1 and res["not_applied"] == 0
+
+
+def test_deleting_a_record_edited_after_the_delete_was_captured_blocks(config, tmp_path, live):
+    path = _certify(_write_unload(tmp_path / "d.xml", _delete_block(SID)), source_instance="other1")
+    live["sys_script"] = [{"sys_id": SID, "script": "x", "sys_updated_on": LIVE_VERSION}]
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == LIVE_NEWER and res["deployable"] is False
 
 
 # --- the certificate vouches for the CONTENT, not only the origin ------------
