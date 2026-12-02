@@ -1864,7 +1864,19 @@ def sn_health(
     if deployments:
         result["deployments"] = deployments
     if params.deep:
-        result["deep_probes"] = _deep_api_probes(config, auth_manager)
+        if session_ok:
+            result["deep_probes"] = _deep_api_probes(config, auth_manager)
+        else:
+            # Each deep probe is a request of its own: after a failed or
+            # walked-away login, every one of them re-entered the login and
+            # opened ANOTHER window (one sn_health call, three MFA windows).
+            # Not run is said as not run — never as "probes passed".
+            result["deep_probes"] = {
+                "skipped": (
+                    "Not run: the base check did not get an authenticated session. "
+                    "Sign in first, then call sn_health(deep=True) again."
+                )
+            }
     return result
 
 

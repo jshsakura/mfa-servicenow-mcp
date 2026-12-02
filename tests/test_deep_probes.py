@@ -96,3 +96,39 @@ class TestDeepProbes:
             probes = _deep_api_probes(browser_config, MagicMock())
         assert probes["concoursepicker"]["ok"] is False
         assert probes["processflow"]["ok"] is False
+
+
+class TestDeepProbesNeedASession:
+    """One sn_health(deep=True) call opened the MFA window three times.
+
+    The base probe swallowed the walked-away login and returned ok=False; the
+    two deep probes then each made a request of their own, and each request
+    re-entered the login and opened another window. Deep probes run only on a
+    session the base check proved — and say so when they did not run.
+    """
+
+    def _health(self, browser_config, base_ok):
+        from servicenow_mcp.tools import sn_api
+        from servicenow_mcp.tools.sn_api import HealthCheckParams, sn_health
+
+        with (
+            patch.object(sn_api, "_sn_health_impl", return_value={"ok": base_ok}),
+            patch.object(sn_api, "_chromium_health_fields", return_value={}),
+            patch.object(sn_api, "_auth_identity_fields", return_value={}),
+            patch.object(sn_api, "_authenticated_user", return_value=None),
+            patch.object(sn_api, "_workspace_snapshot", return_value=None),
+            patch.object(sn_api, "_deployments_snapshot", return_value=None),
+            patch.object(sn_api, "_deep_api_probes", return_value={"concoursepicker": {}}) as deep,
+        ):
+            result = sn_health(browser_config, MagicMock(), HealthCheckParams(deep=True))
+        return result, deep
+
+    def test_failed_base_check_never_runs_deep_probes(self, browser_config):
+        result, deep = self._health(browser_config, base_ok=False)
+        deep.assert_not_called()
+        assert "Not run" in result["deep_probes"]["skipped"]
+
+    def test_authenticated_base_check_runs_deep_probes(self, browser_config):
+        result, deep = self._health(browser_config, base_ok=True)
+        deep.assert_called_once()
+        assert result["deep_probes"] == {"concoursepicker": {}}

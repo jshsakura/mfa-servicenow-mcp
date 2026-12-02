@@ -22,6 +22,7 @@ import yaml
 from mcp.server.lowlevel import Server
 from pydantic import ValidationError
 
+from servicenow_mcp.auth._login_call_scope import login_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.resources.attachment_resources import (
     AttachmentResourceError,
@@ -847,7 +848,10 @@ class ServiceNowMCP:
                     jsonschema.validate(instance=arguments, schema=tool.input_schema)
                 except jsonschema.ValidationError as exc:
                     return _tool_error_result(f"Input validation error: {exc.message}")
-            content = await self._call_tool_impl(name, arguments)
+            # One login window per tool call: a window the user closed or walked
+            # away from is not reopened by a later request inside this call.
+            with login_call_scope():
+                content = await self._call_tool_impl(name, arguments)
             return types.CallToolResult(content=list(content), is_error=False)
         except Exception as exc:
             return _tool_error_result(str(exc))

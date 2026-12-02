@@ -63,6 +63,7 @@ from ._http_session import (  # noqa: F401
     _strip_sensitive_headers,
 )
 from ._keepalive import SessionKeepalive
+from ._login_call_scope import login_cancelled_this_call, note_login_cancelled
 from ._off_loop import run_off_event_loop
 from ._process import _is_pid_alive  # noqa: F401
 from ._response_predicates import (  # noqa: F401
@@ -1622,6 +1623,14 @@ class AuthManager:
                             )
                             self.invalidate_browser_session()
 
+                    # This call already lost its login window (closed / walked
+                    # away): never open a second one inside the same call. The
+                    # next tool call opens exactly one.
+                    cancelled_this_call = login_cancelled_this_call()
+                    if cancelled_this_call:
+                        self._auth_event("login.reopen.refused_same_call")
+                        raise ValueError(cancelled_this_call)
+
                     # Try browser profile restore (opens Playwright) — now under lock.
                     if self._try_restore_browser_session(self.config.browser):
                         self._browser_reauth_failure_count = 0
@@ -1789,13 +1798,13 @@ class AuthManager:
                             )
                             # Replace the raw Playwright "target closed" exception with a
                             # clear cancellation signal so the LLM stops retrying.
-                            raise ValueError(
-                                _login_cancelled_message(
-                                    self._instance_profile_label(),
-                                    user_close_cooldown,
-                                    error_text,
-                                )
-                            ) from exc
+                            cancelled = _login_cancelled_message(
+                                self._instance_profile_label(),
+                                user_close_cooldown,
+                                error_text,
+                            )
+                            note_login_cancelled(cancelled)
+                            raise ValueError(cancelled) from exc
                         else:
                             self._browser_reauth_failure_count += 1
                             self._browser_reauth_cooldown_seconds = min(
@@ -1890,13 +1899,13 @@ class AuthManager:
                                 _login_close_log_reason(error_text),
                                 user_close_cooldown,
                             )
-                            raise ValueError(
-                                _login_cancelled_message(
-                                    self._instance_profile_label(),
-                                    user_close_cooldown,
-                                    error_text,
-                                )
-                            ) from exc
+                            cancelled = _login_cancelled_message(
+                                self._instance_profile_label(),
+                                user_close_cooldown,
+                                error_text,
+                            )
+                            note_login_cancelled(cancelled)
+                            raise ValueError(cancelled) from exc
                         self._browser_reauth_failure_count += 1
                         self._browser_reauth_cooldown_seconds = min(
                             self._browser_reauth_cooldown_base
