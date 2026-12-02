@@ -160,6 +160,70 @@ class TestCreate:
         r = _call(s, cfg, action="create", kind="type", scope=SCOPE, fields={"name": "Sample type"})
         assert r["success"] is False and r["existing_sys_ids"] == [TYPE_ID] and s.writes == []
 
+    def test_duplicate_card_with_an_encoded_query_condition_is_refused(self, cfg):
+        # `conditions` IS an encoded query. Its `^` was stripped before querying,
+        # so the filter searched for a string no row holds and the check always
+        # said "no duplicate" — a second identical My Items card got created.
+        cond = "active=true^opened_by=javascript:gs.getUserID()"
+        config_id = "dddd4444eeee5555ffff6666aaaa7777"
+        existing = "eeee5555ffff6666aaaa7777bbbb8888"
+        s = FakeServer(
+            rows=[
+                (
+                    "sn_ex_sp_activity_config_detail",
+                    {
+                        "sys_id": existing,
+                        "activity_configuration": config_id,
+                        "table": "incident",
+                        "conditions": cond + "^EQ",
+                    },
+                )
+            ]
+        )
+        fields = {
+            "activity_configuration": config_id,
+            "table": "incident",
+            "conditions": cond,
+            "order": "100",
+        }
+        r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=fields)
+        assert r["success"] is False and r["existing_sys_ids"] == [existing]
+        assert s.writes == []
+
+        other = {**fields, "conditions": "active=true^opened_by=other"}
+        r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=other)
+        assert "existing_sys_ids" not in r
+
+    def test_duplicate_check_capped_by_the_scan_refuses(self, cfg):
+        rows = [
+            (
+                "sn_ex_sp_activity_config_detail",
+                {
+                    "sys_id": f"{i:04x}" * 8,
+                    "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+                    "table": "incident",
+                    "conditions": f"n={i}",
+                },
+            )
+            for i in range(pa._DUP_SCAN_LIMIT)
+        ]
+        s = FakeServer(rows=rows)
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="activity_detail",
+            scope=SCOPE,
+            fields={
+                "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+                "table": "incident",
+                "conditions": "a=1^b=2",
+                "order": "100",
+            },
+        )
+        assert r["success"] is False and "cannot be ruled out" in r["message"]
+        assert s.writes == []
+
     def test_unreadable_duplicate_check_refuses(self, cfg):
         """An unread table must never read as 'no duplicate'."""
         s = FakeServer(fail_read="sn_ex_sp_action_group")

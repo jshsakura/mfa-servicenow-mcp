@@ -463,10 +463,52 @@ def _resolve_refs(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> 
     return out
 
 
+_DUP_SCAN_LIMIT = 200
+
+
+def _same_key_value(left: str, right: str) -> bool:
+    # A stored encoded query may carry the trailing ^EQ the condition builder adds.
+    return left.removesuffix("^EQ") == right.removesuffix("^EQ")
+
+
 def _find_duplicate(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> List[str]:
-    clauses = [f"{f}={safe_value(_raw(values.get(f)))}" for f in kind.unique]
-    rows = _read(config, auth_manager, kind.table, "^".join(clauses), "sys_id", 5)
-    return [_raw(r.get("sys_id")) for r in rows]
+    """sys_ids of rows sharing every unique field. Raises when it cannot rule one out.
+
+    A key value holding encoded-query structure (``conditions`` IS an encoded
+    query) cannot be filtered on: stripping its ``^`` searched for a string no
+    row holds, so the check always answered "no duplicate". Those fields are
+    compared here instead, over the rows the other key fields select.
+    """
+    clauses: List[str] = []
+    client_side: Dict[str, str] = {}
+    for field in kind.unique:
+        wanted = _raw(values.get(field))
+        safe = safe_value(wanted)
+        if safe.changed:
+            client_side[field] = wanted
+        else:
+            clauses.append(f"{field}={safe.value}")
+    if not client_side:
+        rows = _read(config, auth_manager, kind.table, "^".join(clauses), "sys_id", 5)
+        return [_raw(r.get("sys_id")) for r in rows]
+    rows = _read(
+        config,
+        auth_manager,
+        kind.table,
+        "^".join(clauses),
+        ",".join(["sys_id", *client_side]),
+        _DUP_SCAN_LIMIT,
+    )
+    if len(rows) >= _DUP_SCAN_LIMIT:
+        raise ValueError(
+            f"{len(rows)}+ {kind.table} rows share the other key fields, so a row with "
+            f"the same {', '.join(client_side)} cannot be ruled out"
+        )
+    return [
+        _raw(r.get("sys_id"))
+        for r in rows
+        if all(_same_key_value(_raw(r.get(f)), v) for f, v in client_side.items())
+    ]
 
 
 def _verify(config, auth_manager, table: str, sys_id: str, expected: Dict[str, Any]) -> List[str]:
