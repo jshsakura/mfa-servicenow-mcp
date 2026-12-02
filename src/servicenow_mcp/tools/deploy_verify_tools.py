@@ -89,6 +89,8 @@ _LIVE_CHUNK = 100
 # Every field is compared — a cap here once left the tail (script, template, ...)
 # unread and called the record a match.
 _FIELDS_BUDGET = 1500
+# Marks a live row assembled from passes that do not describe one version.
+_TORN = "__read_torn__"
 
 # Verdicts (one neutral vocabulary for both modes; the mode picks the wording).
 MATCH = "match"  # live equals the file
@@ -207,9 +209,11 @@ def _fetch_live(
 
     invalidate_query_cache(table=table)
     out: Dict[str, Dict[str, Any]] = {}
+    groups = _field_groups(fields)
+    seen: Dict[str, int] = {}
     for start in range(0, len(sys_ids), _LIVE_CHUNK):
         chunk = sys_ids[start : start + _LIVE_CHUNK]
-        for group in _field_groups(fields):
+        for group in groups:
             rows, _total = sn_query_page(
                 config,
                 auth_manager,
@@ -224,8 +228,24 @@ def _fetch_live(
             )
             for row in rows:
                 key = str(row.get("sys_id") or "").strip()
-                if key:
-                    out.setdefault(key, {}).update(row)
+                if not key:
+                    continue
+                seen[key] = seen.get(key, 0) + 1
+                merged = out.setdefault(key, {})
+                # Every pass carries the audit stamps. A save between passes
+                # leaves old fields beside new ones under the NEW stamp — a row
+                # nobody ever had, which would compare as current.
+                if any(
+                    stamp in merged and str(merged[stamp]) != str(row.get(stamp))
+                    for stamp in _AUDIT_FIELDS
+                ):
+                    merged[_TORN] = "the record was saved between the passes of this read"
+                merged.update({k: v for k, v in row.items() if k != _TORN})
+    for key, count in seen.items():
+        if count < len(groups):
+            # A pass that did not return the row leaves its fields unread, and an
+            # unread field would compare as "" — equal to any empty value.
+            out[key][_TORN] = "not every pass of this read returned the record"
     return out
 
 
@@ -275,6 +295,10 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
     if not record["sys_id"]:
         result["verdict"] = UNKNOWN
         result["note"] = "Block has no <sys_id> — cannot be matched to a live record."
+        return result
+    if live is not None and live.get(_TORN):
+        result["verdict"] = UNKNOWN
+        result["note"] = f"Not compared: {live[_TORN]}. Verify again."
         return result
     if record.get("delete"):
         return _compare_delete(record, live, result)
@@ -334,7 +358,12 @@ def _compare_delete(
     result["action"] = "delete"
     if live is None:
         result["verdict"] = MATCH
-        result["note"] = "Absent here, which is what this DELETE leaves behind."
+        # Said as read: absent to THIS session. A row ACL or before-query rule
+        # hides a record the same way a delete removes it.
+        result["note"] = (
+            "Absent here (deleted, or not visible to this session), which is what "
+            "this DELETE leaves behind."
+        )
         return result
     live_version = str(live.get("sys_updated_on") or "").strip()
     result["live_version"] = live_version or None

@@ -250,6 +250,52 @@ class TestCreate:
         )
         assert r["success"] and "not readable by this session" in r["duplicate_check"]
 
+    def test_a_server_count_past_the_cap_refuses_even_on_a_short_page(self, cfg):
+        # 500 share the other keys, 50 of the first page hidden by ACL: rows
+        # past 200 were never fetched, so "hidden by ACL" would be a false story.
+        s = FakeServer()
+        real_query = s.query
+
+        def query(*a, **kw):
+            rows, total = real_query(*a, **kw)
+            if kw.get("table") == "sn_ex_sp_activity_config_detail":
+                return rows, 500
+            return rows, total
+
+        s.query = query
+        fields = {
+            "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+            "table": "incident",
+            "conditions": "active=true",
+            "order": "100",
+        }
+        r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=fields)
+        assert r["success"] is False and "cannot be ruled out" in r["message"]
+        assert s.writes == []
+
+    def test_a_key_the_server_did_not_return_refuses(self, cfg):
+        s = FakeServer(
+            rows=[
+                (
+                    "sn_ex_sp_activity_config_detail",
+                    {
+                        "sys_id": "eeee5555ffff6666aaaa7777bbbb8888",
+                        "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+                        "table": "incident",
+                    },
+                )
+            ]
+        )
+        fields = {
+            "activity_configuration": "dddd4444eeee5555ffff6666aaaa7777",
+            "table": "incident",
+            "conditions": "active=true",
+            "order": "100",
+        }
+        r = _call(s, cfg, action="create", kind="activity_detail", scope=SCOPE, fields=fields)
+        assert r["success"] is False and "could not read conditions" in r["message"]
+        assert s.writes == []
+
     def test_duplicate_check_capped_by_the_scan_refuses(self, cfg):
         rows = [
             (

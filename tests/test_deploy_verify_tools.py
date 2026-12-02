@@ -1004,3 +1004,45 @@ def test_a_difference_on_the_source_is_not_called_a_lagging_target(config, tmp_p
 
     assert "lags" not in res["message"]
     assert "match their source" in res["message"]
+
+
+def _two_pass_server(monkeypatch, second_pass):
+    """A wide record read in several passes; *second_pass* edits the later ones."""
+    many = {f"u_field_number_{i:03d}": "same" for i in range(150)}
+    calls = []
+
+    def fake_query_page(config, auth_manager, *, table, query, fields, limit, **kw):
+        calls.append(fields)
+        row = {"sys_id": SID, "sys_updated_on": XML_VERSION, "sys_mod_count": "5", **many}
+        if len(calls) > 1:
+            row = second_pass(row)
+            if row is None:
+                return [], None
+        return [{k: v for k, v in row.items() if k in fields.split(",")}], None
+
+    monkeypatch.setattr("servicenow_mcp.tools.sn_api.sn_query_page", fake_query_page)
+    return many
+
+
+def test_a_record_saved_between_passes_is_not_compared(config, tmp_path, monkeypatch):
+    """Old fields from pass 1 beside new ones under the new stamp: a row nobody had."""
+    many = _two_pass_server(
+        monkeypatch, lambda row: {**row, "sys_updated_on": LIVE_VERSION, "sys_mod_count": "6"}
+    )
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, **many)))
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == UNKNOWN
+    assert "saved between the passes" in res["records"][0]["note"]
+    assert res["deployable"] is False
+
+
+def test_a_pass_that_did_not_return_the_record_is_not_compared(config, tmp_path, monkeypatch):
+    many = _two_pass_server(monkeypatch, lambda row: None)
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, **many)))
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == UNKNOWN
+    assert "not every pass" in res["records"][0]["note"]

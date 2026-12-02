@@ -509,11 +509,19 @@ def _find_duplicate(
         fail_silently=False,
     )
     rows = rows or []
-    if len(rows) >= _DUP_SCAN_LIMIT:
+    # The count is the server's, taken before row ACL; a short page is not proof
+    # the rest were hidden — rows past the limit were simply never fetched.
+    counted = total if isinstance(total, int) else len(rows)
+    if max(len(rows), counted) >= _DUP_SCAN_LIMIT:
         raise ValueError(
-            f"{len(rows)}+ {kind.table} rows share the other key fields, so a row with "
-            f"the same {', '.join(client_side)} cannot be ruled out"
+            f"{max(len(rows), counted)} {kind.table} rows share the other key fields, so a "
+            f"row with the same {', '.join(client_side)} cannot be ruled out"
         )
+    unread = sorted({f for r in rows for f in client_side if f not in r})
+    if unread:
+        # A key the server did not return (field ACL, dropped column) is unread,
+        # not empty — "" would score every row as "not a duplicate".
+        raise ValueError(f"could not read {', '.join(unread)} on {kind.table}")
     note = None
     if isinstance(total, int) and total > len(rows):
         # The server counts rows this session is not shown (row-level ACL). Not
