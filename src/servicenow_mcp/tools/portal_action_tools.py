@@ -50,6 +50,7 @@ class _Kind:
         label: str = "name",
         scoped: bool = True,
         choices: Tuple[str, ...] = (),
+        create_via: str = "",
     ):
         self.table = table
         self.label = label  # column shown in plans; "" when the table has none
@@ -61,6 +62,8 @@ class _Kind:
         # fields whose value must be one of the instance's own active sys_choice
         # values — read live, never a list pinned here
         self.choices = choices
+        # set when records of this kind are created elsewhere (one create path)
+        self.create_via = create_via
 
 
 KINDS: Dict[str, _Kind] = {
@@ -321,6 +324,86 @@ KINDS: Dict[str, _Kind] = {
         label="label",
         choices=("type",),
     ),
+    # Page layout. Created with manage_portal_layout (add_container / add_row /
+    # add_column / place_widget); changed and deleted here, where an update reads
+    # back what landed and a delete is previewed with everything inside it.
+    # Fields from the PDI dictionary — a container's CSS class is
+    # container_class_name; its class_name is the PARENT class. Rows may sit in a
+    # column (nested layout), so a column can hold rows as well as instances.
+    "container": _Kind(
+        "sp_container",
+        (
+            "sp_page",
+            "name",
+            "title",
+            "order",
+            "width",
+            "container_class_name",
+            "class_name",
+            "background_color",
+            "background_style",
+            "bootstrap_alt",
+            "subheader",
+            "semantic_tag",
+            "aria_label",
+        ),
+        (),
+        {"sp_page": ("sp_page", "id")},
+        (),
+        create_via="manage_portal_layout action='add_container'",
+    ),
+    "row": _Kind(
+        "sp_row",
+        ("sp_container", "sp_column", "order", "class_name", "semantic_tag", "aria_label"),
+        (),
+        {},
+        (),
+        label="",
+        create_via="manage_portal_layout action='add_row'",
+    ),
+    "column": _Kind(
+        "sp_column",
+        (
+            "sp_row",
+            "order",
+            "size",
+            "size_xs",
+            "size_sm",
+            "size_lg",
+            "class_name",
+            "semantic_tag",
+            "aria_label",
+        ),
+        (),
+        {},
+        (),
+        label="",
+        create_via="manage_portal_layout action='add_column'",
+    ),
+    # Any widget instance (sp_instance and its sub-tables, a menu included).
+    "instance": _Kind(
+        "sp_instance",
+        (
+            "title",
+            "sp_column",
+            "order",
+            "widget_parameters",
+            "css",
+            "class_name",
+            "short_description",
+            "color",
+            "glyph",
+            "size",
+            "url",
+            "roles",
+            "active",
+        ),
+        (),
+        {},
+        (),
+        label="title",
+        create_via="manage_portal_layout action='place_widget'",
+    ),
 }
 
 # Kinds created active unless the caller says otherwise.
@@ -367,12 +450,17 @@ class ManagePortalActionParams(BaseModel):
             "ui_message",
             "menu",
             "menu_item",
+            "container",
+            "row",
+            "column",
+            "instance",
         ]
     ] = Field(
         default=None,
         description=(
             "Record kind; link = action in a group, activity = My Items counter, "
-            "menu = sp_instance_menu, ui_message = sys_ui_message"
+            "menu = sp_instance_menu, ui_message = sys_ui_message; "
+            "container/row/column/instance = page layout (update, delete)"
         ),
     )
     fields: Dict[str, Any] = Field(
@@ -616,6 +704,8 @@ def _find_duplicate(
     keys, and any value holding query structure, are compared here over the
     rows the other key fields select.
     """
+    if not kind.unique:
+        return [], None
     clauses: List[str] = []
     client_side: Dict[str, str] = {}
     for field in kind.unique:
@@ -768,6 +858,12 @@ def _insert(config, auth_manager, table: str, body: Dict[str, str]) -> Dict[str,
 def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str, Any]:
     assert params.kind  # validator guarantees it for create
     kind = KINDS[params.kind]
+    if kind.create_via:
+        return {
+            "success": False,
+            "message": f"kind='{params.kind}' is created with {kind.create_via}; "
+            "update and delete it here. Nothing was created.",
+        }
     values = dict(params.fields)
     if params.kind in _ACTIVE_BY_DEFAULT and "active" not in values:
         values["active"] = True
@@ -1076,6 +1172,10 @@ _DEPENDENTS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "ui_message": (),
     "menu": (("menu_item", "sp_rectangle_menu"),),
     "menu_item": (("menu_item", "sp_rectangle_menu_item"),),
+    "container": (("row", "sp_container"),),
+    "row": (("column", "sp_row"),),
+    "column": (("row", "sp_column"), ("instance", "sp_column")),
+    "instance": (("menu_item", "sp_rectangle_menu"),),
 }
 # Children before parents, so a whole set of records can go in one plan.
 _DELETE_ORDER = (
@@ -1094,6 +1194,10 @@ _DELETE_ORDER = (
     "todo",
     "activity",
     "menu",
+    "instance",
+    "column",
+    "row",
+    "container",
 )
 _DEPENDENT_CAP = 50
 

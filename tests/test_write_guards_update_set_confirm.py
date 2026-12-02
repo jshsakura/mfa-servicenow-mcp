@@ -271,3 +271,21 @@ class TestNamedUpdateSetArgument:
     def test_a_tool_that_does_not_switch_is_judged_on_the_current_set(self) -> None:
         ctx = _ctx(tool="manage_script_include", update_set="Sprint 13 work")
         assert "[G11]" in _raise(ctx, CUR, REC, RECENT)
+
+
+def test_a_set_named_by_sys_id_is_remembered_for_the_next_write() -> None:
+    # Measured: askme named its set on manage_portal_action, then the next write
+    # (manage_portal_layout, no update_set argument) was asked about that same set.
+    named = _ctx(tool="manage_portal_action", update_set=SET_ID)
+    with patch.object(wg, "_fetch_one", return_value={"name": "Sprint 12 fixes"}):
+        _g11_update_set_confirmation(named)
+    _run(_ctx(tool="manage_portal_layout"), CUR, REC, RECENT)
+
+
+def test_a_default_set_named_by_sys_id_is_not_remembered() -> None:
+    named = _ctx(tool="manage_portal_action", update_set=DEFAULT_ID)
+    current = {"sys_id": DEFAULT_ID, "name": "Default"}
+    with patch.object(wg, "_fetch_one", return_value={"name": "Default"}):
+        with pytest.raises(PolicyViolation):
+            _run(named, current, REC, RECENT)
+    assert "[G11]" in _raise(_ctx(tool="manage_portal_layout"), current, REC, RECENT)

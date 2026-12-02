@@ -1029,7 +1029,13 @@ def _names_a_non_default_set(ctx: WriteGuardContext, named: str) -> bool:
         return not is_default_update_set({"name": named})
     rec = _fetch_one(ctx.server, "sys_update_set", f"sys_id={named}", "sys_id,name")
     name = _flat((rec or {}).get("name")).strip()
-    return bool(name) and not is_default_update_set({"name": name})
+    if not name or is_default_update_set({"name": name}):
+        return False
+    # Named by sys_id and read: the same choice as set_update_set, so it is
+    # remembered — the NEXT write (often by a tool with no update_set argument)
+    # lands in this set and must not be asked about it again.
+    _CONFIRMED_UPDATE_SETS.add((_instance_key(ctx.server.config), named))
+    return True
 
 
 def _instance_key(config: Any) -> str:

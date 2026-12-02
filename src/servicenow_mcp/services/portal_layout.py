@@ -74,6 +74,27 @@ def _create_record(
         return {"success": False, "message": f"Error creating record in {table}: {e}"}
 
 
+def _dropped(record: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
+    """Fields the server did not keep, read off the write's own response.
+
+    ServiceNow drops an unknown column and may truncate a long value without an
+    error. The response row is the stored record, so a sent field missing from it
+    or holding something else did NOT land — said, never assumed.
+    """
+
+    def same(stored: Any, sent: Any) -> bool:
+        return _ref(stored).replace("\r\n", "\n") == str(sent).replace("\r\n", "\n")
+
+    missing = sorted(k for k, v in body.items() if k not in record or not same(record[k], v))
+    if not missing:
+        return {}
+    return {
+        "complete": False,
+        "not_stored": missing,
+        "warning": f"Written, but these fields did not keep the value sent: {missing}",
+    }
+
+
 # ---------------------------------------------------------------------------
 # Service functions
 # ---------------------------------------------------------------------------
@@ -206,7 +227,9 @@ def create_container(
     if width:
         body["width"] = width
     if css_class:
-        body["css_class"] = css_class
+        # The container's "CSS class" column; class_name there is the PARENT class.
+        # There is no css_class column on any layout table: ServiceNow dropped it.
+        body["container_class_name"] = css_class
     if background_color:
         body["background_color"] = background_color
 
@@ -216,6 +239,7 @@ def create_container(
 
     record = result["result"]
     return {
+        **_dropped(record, body),
         "success": True,
         "message": "Created container",
         "sys_id": record.get("sys_id"),
@@ -235,7 +259,7 @@ def create_row(
 ) -> Dict[str, Any]:
     body: Dict[str, Any] = {"sp_container": sp_container, "order": str(order)}
     if css_class:
-        body["css_class"] = css_class
+        body["class_name"] = css_class
 
     result = _create_record(config, auth_manager, "sp_row", body)
     if not result["success"]:
@@ -243,6 +267,7 @@ def create_row(
 
     record = result["result"]
     return {
+        **_dropped(record, body),
         "success": True,
         "message": "Created row",
         "sys_id": record.get("sys_id"),
@@ -265,7 +290,7 @@ def create_column(
 
     body: Dict[str, Any] = {"sp_row": sp_row, "order": str(order), "size": str(size)}
     if css_class:
-        body["css_class"] = css_class
+        body["class_name"] = css_class
 
     result = _create_record(config, auth_manager, "sp_column", body)
     if not result["success"]:
@@ -273,6 +298,7 @@ def create_column(
 
     record = result["result"]
     return {
+        **_dropped(record, body),
         "success": True,
         "message": f"Created column (size={size})",
         "sys_id": record.get("sys_id"),
@@ -291,6 +317,7 @@ def place_widget(
     order: int = 0,
     widget_parameters: Optional[str] = None,
     css: Optional[str] = None,
+    title: Optional[str] = None,
 ) -> Dict[str, Any]:
     url = f"{config.instance_url}/api/now/table/{INSTANCE_TABLE}"
     body: Dict[str, Any] = {
@@ -302,6 +329,8 @@ def place_widget(
         body["widget_parameters"] = widget_parameters
     if css:
         body["css"] = css
+    if title:
+        body["title"] = title
 
     headers = auth_manager.get_headers()
     try:
@@ -313,6 +342,7 @@ def place_widget(
         result = data["result"]
         invalidate_query_cache(table=INSTANCE_TABLE)
         return {
+            **_dropped(result, body),
             "success": True,
             "message": "Created widget instance",
             "instance_id": result.get("sys_id"),
@@ -333,9 +363,12 @@ def move_widget(
     order: Optional[int] = None,
     widget_parameters: Optional[str] = None,
     css: Optional[str] = None,
+    title: Optional[str] = None,
 ) -> Dict[str, Any]:
     url = f"{config.instance_url}/api/now/table/{INSTANCE_TABLE}/{instance_id}"
     body: Dict[str, Any] = {}
+    if title is not None:
+        body["title"] = title
     if order is not None:
         body["order"] = str(order)
     if sp_column is not None:
@@ -358,6 +391,7 @@ def move_widget(
         result = data["result"]
         invalidate_query_cache(table=INSTANCE_TABLE)
         return {
+            **_dropped(result, body),
             "success": True,
             "message": f"Updated widget instance {instance_id}",
             "instance_id": result.get("sys_id"),

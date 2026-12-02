@@ -363,7 +363,8 @@ class TestScaffoldPage:
         result = scaffold_page(mock_config, mock_auth, params)
         assert result["success"] is True
         row_call = [c for c in mock_auth.make_request.call_args_list if "sp_row" in str(c)][0]
-        assert row_call[1]["json"]["css_class"] == "row-eq-height"
+        # sp_row has no css_class column; its CSS class is class_name (PDI dictionary).
+        assert row_call[1]["json"]["class_name"] == "row-eq-height"
 
     @patch(
         "servicenow_mcp.tools.portal_crud_tools._check_duplicate",

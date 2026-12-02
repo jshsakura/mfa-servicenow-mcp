@@ -1201,3 +1201,78 @@ class TestMenusAndMessages:
         r = _preview(s, cfg, records=records)
         assert r["success"] is True
         assert [t["record_id"] for t in r["plan"]] == [sub_id, ITEM_ID, MENU_ID]
+
+
+CONT_ID = "aaaa3333bbbb4444cccc5555dddd6666"
+ROW_ID = "bbbb4444cccc5555dddd6666eeee7777"
+COL_ID = "cccc5555dddd6666eeee7777ffff8888"
+INST_ID = "dddd6666eeee7777ffff8888aaaa9999"
+
+
+def _layout_rows():
+    return [
+        ("sp_container", {"sys_id": CONT_ID, "name": "Top band", "sys_scope": SCOPE}),
+        ("sp_row", {"sys_id": ROW_ID, "sp_container": CONT_ID, "sys_scope": SCOPE}),
+        ("sp_column", {"sys_id": COL_ID, "sp_row": ROW_ID, "sys_scope": SCOPE}),
+        ("sp_instance", {"sys_id": INST_ID, "sp_column": COL_ID, "title": "Finder"}),
+    ]
+
+
+class TestPageLayoutKinds:
+    """Containers, rows, columns and instances: created by manage_portal_layout,
+    changed and deleted here (fields from the PDI dictionary)."""
+
+    def test_create_points_at_the_one_create_path(self, cfg):
+        s = FakeServer(rows=_layout_rows())
+        r = _call(s, cfg, action="create", kind="container", scope=SCOPE, fields={"name": "x"})
+        assert r["success"] is False and "add_container" in r["message"]
+        assert s.writes == []
+
+    def test_the_old_css_class_name_is_refused_with_the_real_columns(self, cfg):
+        with pytest.raises(ValueError, match="container_class_name"):
+            ManagePortalActionParams(
+                action="update", kind="container", record_id=CONT_ID, fields={"css_class": "pad"}
+            )
+
+    def test_container_css_class_is_updated(self, cfg):
+        s = FakeServer(rows=_layout_rows())
+        r = _call(
+            s,
+            cfg,
+            action="update",
+            kind="container",
+            record_id=CONT_ID,
+            fields={"container_class_name": "pad-top"},
+        )
+        assert r["complete"] is True, r
+        assert s.writes[-1][2] == {"container_class_name": "pad-top"}
+
+    def test_instance_title_is_updated(self, cfg):
+        s = FakeServer(rows=_layout_rows())
+        r = _call(
+            s, cfg, action="update", kind="instance", record_id=INST_ID, fields={"title": "Find"}
+        )
+        assert r["complete"] is True, r
+
+    def test_a_container_with_rows_is_not_deleted_alone(self, cfg):
+        s = FakeServer(rows=_layout_rows())
+        r = _preview(s, cfg, kind="container", record_id=CONT_ID)
+        assert r["success"] is False
+        assert [d["record_id"] for d in r["dependents"]] == [ROW_ID]
+
+    def test_the_whole_tree_deletes_inside_out(self, cfg):
+        s = FakeServer(rows=_layout_rows())
+        records = [
+            {"kind": "container", "record_id": CONT_ID},
+            {"kind": "row", "record_id": ROW_ID},
+            {"kind": "column", "record_id": COL_ID},
+            {"kind": "instance", "record_id": INST_ID},
+        ]
+        r = _preview(s, cfg, records=records)
+        assert r["success"] is True, r
+        assert [t["kind"] for t in r["plan"]] == ["instance", "column", "row", "container"]
+
+    def test_an_empty_container_deletes(self, cfg):
+        s = FakeServer(rows=_layout_rows()[:1])
+        r = _approved_delete(s, cfg, kind="container", record_id=CONT_ID)
+        assert r["complete"] is True, r

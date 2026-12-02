@@ -246,7 +246,7 @@ def scaffold_page(
             "order": str(row_order),
         }
         if row_def.css_class:
-            row_body["css_class"] = row_def.css_class
+            row_body["class_name"] = row_def.css_class
 
         row_result = _create_record(config, auth_manager, "sp_row", row_body)
         if not row_result["success"]:
@@ -350,7 +350,7 @@ class ManagePortalLayoutParams(BaseModel):
       add_row:        sp_container
       add_column:     sp_row
       place_widget:   sp_widget, sp_column
-      move_widget:    instance_id (and at least one of sp_column/order/widget_parameters/css)
+      move_widget:    instance_id (and any of sp_column/order/widget_parameters/css/title)
       replace_widget: instance_id, sp_widget (id or sys_id); params/css kept
       create_route:   route_from_page, route_to_page, scope (sp_page_route_map)
       update_route:   route_id, at least one route field (active=false turns it off)
@@ -390,7 +390,10 @@ class ManagePortalLayoutParams(BaseModel):
     sp_row: Optional[str] = Field(default=None)
     order: Optional[int] = Field(default=None)
     width: Optional[str] = Field(default=None)
-    css_class: Optional[str] = Field(default=None)
+    css_class: Optional[str] = Field(
+        default=None,
+        description="CSS class (container: container_class_name; row/column: class_name)",
+    )
     background_color: Optional[str] = Field(default=None)
     size: Optional[int] = Field(default=None, description="Bootstrap col size 1-12")
 
@@ -405,6 +408,9 @@ class ManagePortalLayoutParams(BaseModel):
         description="This placement's option values (JSON). Widget defaults: option_schema",
     )
     instance_css: Optional[str] = Field(default=None, description="Instance-level CSS")
+    instance_title: Optional[str] = Field(
+        default=None, description="place_widget / move_widget: the instance's Title"
+    )
 
     # Page route (sp_page_route_map)
     route_from_page: Optional[str] = Field(
@@ -573,6 +579,8 @@ def manage_portal_layout(
             kw["widget_parameters"] = params.widget_parameters
         if params.instance_css is not None:
             kw["css"] = params.instance_css
+        if params.instance_title is not None:
+            kw["title"] = params.instance_title
         return _layout_svc.place_widget(config, auth_manager, **kw)
     if a == "replace_widget":
         assert params.instance_id and params.sp_widget
@@ -633,6 +641,7 @@ def manage_portal_layout(
         ("order", "order"),
         ("widget_parameters", "widget_parameters"),
         ("instance_css", "css"),
+        ("instance_title", "title"),
     ):
         v = getattr(params, src)
         if v is not None:

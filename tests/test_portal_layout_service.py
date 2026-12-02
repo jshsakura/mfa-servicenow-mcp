@@ -156,7 +156,9 @@ class TestCreateContainer(unittest.TestCase):
         )
         body = auth.make_request.call_args[1]["json"]
         self.assertEqual(body["width"], "container-fluid")
-        self.assertEqual(body["css_class"], "hero")
+        # The container's CSS class column; css_class does not exist (PDI dictionary).
+        self.assertEqual(body["container_class_name"], "hero")
+        self.assertNotIn("css_class", body)
 
     def test_error(self):
         auth = _auth()
@@ -179,7 +181,8 @@ class TestCreateRow(unittest.TestCase):
         auth.make_request.return_value = _resp({"result": {"sys_id": "rw2"}})
         svc.create_row(_config(), auth, sp_container="ct1", css_class="row-eq-height")
         body = auth.make_request.call_args[1]["json"]
-        self.assertEqual(body["css_class"], "row-eq-height")
+        self.assertEqual(body["class_name"], "row-eq-height")
+        self.assertNotIn("css_class", body)
 
     def test_error(self):
         auth = _auth()
@@ -212,7 +215,8 @@ class TestCreateColumn(unittest.TestCase):
         auth.make_request.return_value = _resp({"result": {"sys_id": "cl2"}})
         svc.create_column(_config(), auth, sp_row="rw1", size=4, css_class="col-custom")
         body = auth.make_request.call_args[1]["json"]
-        self.assertEqual(body["css_class"], "col-custom")
+        self.assertEqual(body["class_name"], "col-custom")
+        self.assertNotIn("css_class", body)
 
     def test_error(self):
         auth = _auth()
@@ -304,3 +308,35 @@ class TestMoveWidget(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWhatLanded(unittest.TestCase):
+    """A write reports a field the server did not keep (an unknown column is
+    dropped without an error — how css_class went unnoticed)."""
+
+    @patch("servicenow_mcp.services.portal_layout.invalidate_query_cache")
+    def test_a_dropped_field_is_reported(self, mock_inv):
+        auth = _auth()
+        auth.make_request.return_value = _resp(
+            {"result": {"sys_id": "rw1", "sp_container": {"value": "ct1"}, "order": "100"}}
+        )
+        r = svc.create_row(_config(), auth, sp_container="ct1", css_class="pad")
+        self.assertIs(r["complete"], False)
+        self.assertEqual(r["not_stored"], ["class_name"])
+
+    @patch("servicenow_mcp.services.portal_layout.invalidate_query_cache")
+    def test_everything_kept_says_nothing(self, mock_inv):
+        auth = _auth()
+        stored = {"sys_id": "rw1", "sp_container": {"value": "ct1"}, "order": "100"}
+        stored["class_name"] = "pad"
+        auth.make_request.return_value = _resp({"result": stored})
+        r = svc.create_row(_config(), auth, sp_container="ct1", css_class="pad")
+        self.assertNotIn("not_stored", r)
+
+    @patch("servicenow_mcp.services.portal_layout.invalidate_query_cache")
+    def test_instance_title_is_written_and_checked(self, mock_inv):
+        auth = _auth()
+        auth.make_request.return_value = _resp({"result": {"sys_id": "in1", "title": "Find"}})
+        r = svc.move_widget(_config(), auth, instance_id="in1", title="Find")
+        self.assertEqual(auth.make_request.call_args[1]["json"], {"title": "Find"})
+        self.assertNotIn("not_stored", r)
