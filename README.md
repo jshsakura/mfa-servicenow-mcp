@@ -422,6 +422,7 @@ The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses 
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | — | Override the Chromium profile path. Rarely needed — see the sandbox note below before setting it. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | user-specific `sys_user` lookup when a username is known, otherwise `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | — | Custom login page URL |
+| — | `SERVICENOW_BROWSER_CHANNEL` | — | Use an installed system browser instead of the bundled Chromium (`msedge` or `chrome`). The Chromium auto-install is skipped while it is set. |
 
 #### Login sharing across hosts and instances — how it actually works
 

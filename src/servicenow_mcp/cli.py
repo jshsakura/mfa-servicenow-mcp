@@ -948,7 +948,7 @@ def _warn_if_chromium_missing(args) -> None:
     explicitly via `servicenow-mcp setup` or the documented one-liner.
     """
     auth_type = _pick_first_resolved(args.auth_type, os.getenv("SERVICENOW_AUTH_TYPE"))
-    if auth_type != "browser":
+    if auth_type != "browser" or os.getenv("SERVICENOW_BROWSER_CHANNEL", "").strip():
         return
 
     try:

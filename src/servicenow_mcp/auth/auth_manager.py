@@ -30,6 +30,8 @@ from ._browser_dom import (  # noqa: F401
     _launch_persistent_with_retry,
     _selector_exists,
     _target_label,
+    browser_channel,
+    browser_channel_kwargs,
 )
 from ._cookies import (  # noqa: F401
     _cookie_header_to_dict,
@@ -580,10 +582,17 @@ class AuthManager:
             from playwright.sync_api import sync_playwright
 
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(headless=True)
+                browser = pw.chromium.launch(headless=True, **browser_channel_kwargs())
                 browser.close()
         except Exception as exc:
             exc_msg = str(exc).lower()
+            channel = browser_channel()
+            if channel:
+                raise RuntimeError(
+                    f"Browser channel '{channel}' (SERVICENOW_BROWSER_CHANNEL) could not be "
+                    "launched. Install that browser locally or unset SERVICENOW_BROWSER_CHANNEL.\n"
+                    f"{exc}"
+                ) from None
             if "executable doesn't exist" in exc_msg or "browser" in exc_msg:
                 raise RuntimeError(
                     "Playwright Chromium binary missing or version-mismatched.\n"
@@ -617,6 +626,13 @@ class AuthManager:
         """
         import subprocess
         import sys
+
+        if browser_channel():
+            logger.info(
+                "SERVICENOW_BROWSER_CHANNEL=%s — skipping bundled Chromium auto-install.",
+                browser_channel(),
+            )
+            return
 
         opt_out = os.getenv(_AUTO_INSTALL_CHROMIUM_ENV_VAR, "").strip().lower()
         if opt_out in _AUTO_INSTALL_CHROMIUM_OFF_VALUES:
