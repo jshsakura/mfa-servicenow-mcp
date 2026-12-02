@@ -99,11 +99,11 @@ def _write_unload(path, *blocks):
     return path
 
 
-def _certify(path, records=None):
+def _certify(path, records=None, source_instance="dev12345"):
     write_origin(
         path,
-        source_instance="dev12345",
-        source_instance_url="https://dev12345.service-now.com",
+        source_instance=source_instance,
+        source_instance_url=f"https://{source_instance}.service-now.com",
         records=records if records is not None else [{"name": f"sys_script_{SID}"}],
     )
     return path
@@ -731,3 +731,62 @@ def test_a_file_of_only_directives_is_not_an_all_clear(config, tmp_path, live):
     res = _verify(config, path)
 
     assert res["success"] is False
+
+
+def test_postflight_never_supersedes_with_a_backup_taken_from_the_target(config, tmp_path, live):
+    """A later export of the TARGET always equals live — it proves nothing landed."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    old = _certify(_write_unload(tmp_path / "a" / "d.xml", _block("sys_script", SID, script="V1")))
+    backup = _certify(
+        _write_unload(
+            tmp_path / "b" / "d.xml",
+            _block("sys_script", SID, updated_on=LIVE_VERSION, script="TARGET"),
+        ),
+        source_instance="target",
+    )
+    _set_exported_at(old, "2026-11-20T00:00:00+00:00")
+    _set_exported_at(backup, "2026-11-30T00:00:00+00:00")
+    record_xml_dir(tmp_path / "a")
+    record_xml_dir(tmp_path / "b")
+    live["sys_script"] = [{"sys_id": SID, "script": "TARGET", "sys_updated_on": LIVE_VERSION}]
+
+    res = _verify(config, old, mode="postflight")
+
+    assert res["not_applied"] == 1 and "superseded" not in res
+    assert not is_confirmed_applied(read_origin(old))
+
+
+def test_postflight_never_supersedes_on_a_field_live_was_not_read_for(config, tmp_path, live):
+    """The later block has a field this file does not: unread is not equal-to-empty."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    old = _certify(_write_unload(tmp_path / "a" / "d.xml", _block("sys_script", SID, script="V1")))
+    new = _certify(
+        _write_unload(
+            tmp_path / "b" / "d.xml",
+            _block("sys_script", SID, updated_on=LIVE_VERSION, script="V2", condition=""),
+        )
+    )
+    _set_exported_at(old, "2026-11-20T00:00:00+00:00")
+    _set_exported_at(new, "2026-11-30T00:00:00+00:00")
+    record_xml_dir(tmp_path / "a")
+    record_xml_dir(tmp_path / "b")
+    live["sys_script"] = [{"sys_id": SID, "script": "V2", "sys_updated_on": LIVE_VERSION}]
+
+    res = _verify(config, old, mode="postflight")
+
+    assert res["not_applied"] == 1 and "superseded" not in res
+
+
+def test_a_record_past_the_field_cap_is_not_called_a_match(config, tmp_path, live):
+    """Only the first fields are compared; the rest unread must not read as 'match'."""
+    many = {f"u_f{i:03d}": "same" for i in range(150)}
+    path = _certify(_write_unload(tmp_path / "d.xml", _block("sys_script", SID, **many)))
+    live["sys_script"] = [{"sys_id": SID, "sys_updated_on": XML_VERSION, **many}]
+
+    res = _verify(config, path, mode="preflight")
+
+    assert res["records"][0]["verdict"] == UNKNOWN
+    assert res["records"][0]["fields_not_compared"] > 0
+    assert res["deployable"] is False

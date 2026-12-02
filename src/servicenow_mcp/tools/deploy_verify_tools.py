@@ -273,6 +273,18 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
             "else in these fields."
         )
     if not differing:
+        if record.get("fields_not_compared"):
+            # Only the first fields were compared. "match" here would vouch for
+            # the rest unread — and the uncompared tail (script, template, ...)
+            # is where a difference lives.
+            result["verdict"] = UNKNOWN
+            result["fields_not_compared"] = record["fields_not_compared"]
+            result["note"] = (
+                f"First {_MAX_FIELDS_PER_RECORD} fields match; "
+                f"{record['fields_not_compared']} more were not compared, so this "
+                "record is not proven to match."
+            )
+            return result
         result["verdict"] = MATCH
         return result
 
@@ -292,6 +304,7 @@ def _compare(record: Dict[str, Any], live: Optional[Dict[str, Any]], show_fields
 def _mark_superseded(
     path: Path,
     exported_at: str,
+    source_instance: str,
     records: List[Dict[str, Any]],
     results: List[Dict[str, Any]],
     live_by_table: Dict[str, Dict[str, Dict[str, Any]]],
@@ -308,9 +321,14 @@ def _mark_superseded(
         for i, r in enumerate(results)
         if r["verdict"] in (LIVE_NEWER, DIFFERS) and records[i]["sys_id"]
     ]
-    if not pending:
+    if not pending or not source_instance:
         return
     for later in later_exports(path, exported_at):
+        # Only a later export from the SAME source replaces this one. A backup
+        # taken from the target is a later file too, and live always equals it
+        # — it would settle a file that never landed.
+        if str((read_origin(later) or {}).get("source_instance") or "") != source_instance:
+            continue
         later_records, err = _parse_unload(later)
         if err:
             continue
@@ -320,6 +338,10 @@ def _mark_superseded(
             block = by_key.get((rec["table"], rec["sys_id"]))
             live = live_by_table.get(rec["table"], {}).get(rec["sys_id"])
             if block is None or live is None:
+                continue
+            # A field this read did not fetch is unread, not equal: live.get()
+            # would give None and score it the same as an empty value.
+            if any(name not in live for name in block["fields"] if name != "sys_id"):
                 continue
             if _compare(block, live, False)["verdict"] == MATCH:
                 results[i]["verdict"] = SUPERSEDED
@@ -407,7 +429,12 @@ def verify_deployment_xml(
 
     if params.mode == "postflight" and origin:
         _mark_superseded(
-            path, str(origin.get("exported_at") or ""), records, results, live_by_table
+            path,
+            str(origin.get("exported_at") or ""),
+            str(origin.get("source_instance") or ""),
+            records,
+            results,
+            live_by_table,
         )
 
     counts: Dict[str, int] = {}
