@@ -278,6 +278,7 @@ def build_verdict(
     unobserved: Sequence[Dict[str, Any]] = (),
     frames_observed: int = 0,
     page_messages: Optional[Dict[str, Any]] = None,
+    census_missing: bool = False,
 ) -> str:
     """One line, stated as a finding rather than a data dump.
 
@@ -318,6 +319,14 @@ def build_verdict(
         parts.append(
             f"{len(unobserved)} frame(s) NOT observed ({', '.join(reasons)}) - "
             "errors raised there are not in this read"
+        )
+
+    if census_missing:
+        # No census is no coverage: a probe older than frame coverage cannot say
+        # which child frames it read, so their errors may simply be absent.
+        parts.append(
+            "child frames NOT checked (this tab's probe predates frame coverage - "
+            "reload the tab)"
         )
 
     if not parts:
@@ -379,6 +388,7 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
     unobserved = unobserved_frames(raw.get("frames"))
     raw_census = raw.get("frames")
     census: Dict[str, Any] = raw_census if isinstance(raw_census, dict) else {}
+    census_missing = not isinstance(raw_census, dict) and not raw.get("events_unread")
     frames_observed = _whole(census.get("observed"))
 
     report: Dict[str, Any] = {
@@ -391,6 +401,7 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
             unobserved=unobserved,
             frames_observed=frames_observed,
             page_messages=page_messages,
+            census_missing=census_missing,
         ),
         "next_seq": _whole(raw.get("seq")),
         # Which tab those numbers belong to. The caller keys its high-water mark
@@ -410,7 +421,7 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
         and not network.get("duplicates")
         and not page_messages.get("errors")
     )
-    if not clean or raw.get("events_unread") or unobserved:
+    if not clean or raw.get("events_unread") or unobserved or census_missing:
         report["console"] = console
         report["network"] = network
     if unobserved:

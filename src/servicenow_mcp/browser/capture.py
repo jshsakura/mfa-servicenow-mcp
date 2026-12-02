@@ -692,6 +692,17 @@ def _show_badge(page: Any) -> None:
 DRAIN_SETTLE_MS = 10_000
 
 
+# The drain script answers null when the document has no probe. That is a read
+# that never happened; as {} it came out as "No browser errors".
+_NO_PROBE_READ: Dict[str, Any] = {
+    "events_unread": True,
+    "events_note": (
+        "No event probe in this document, so its events are UNREAD, not empty — "
+        "reload the tab, then inspect again."
+    ),
+}
+
+
 def _drain(page: Any, marks: Any) -> Dict[str, Any]:
     """Read the probe's buffer, surviving a navigation that is still in flight.
 
@@ -704,12 +715,12 @@ def _drain(page: Any, marks: Any) -> Dict[str, Any]:
     reported as UNREAD — an empty event list from it would read as "no errors".
     """
     try:
-        return page.evaluate(drain_script(marks)) or {}
+        return page.evaluate(drain_script(marks)) or _NO_PROBE_READ
     except Exception as exc:  # noqa: BLE001 - Playwright raises a wide family here
         logger.debug("Event read hit a navigation, retrying once it lands: %s", exc)
     try:
         page.wait_for_load_state("domcontentloaded", timeout=DRAIN_SETTLE_MS)
-        return page.evaluate(drain_script(marks)) or {}
+        return page.evaluate(drain_script(marks)) or _NO_PROBE_READ
     except Exception as exc:  # noqa: BLE001
         logger.debug("Event read failed after the navigation: %s", exc)
         return {

@@ -275,7 +275,7 @@ def test_a_clean_verdict_says_which_child_frames_it_covered(tmp_path):
 
 
 def test_the_server_log_call_is_named_once_and_again_on_a_failed_request(tmp_path):
-    clean = {"url": "u", "seq": 0, "events": []}
+    clean = {"url": "u", "seq": 0, "events": [], "frames": {"observed": 0, "unobserved": []}}
     first = report.compact(clean, artifacts_dir=str(tmp_path / "w"))
     second = report.compact(clean, artifacts_dir=str(tmp_path / "w"))
     failed = report.compact(
@@ -5241,10 +5241,37 @@ def test_the_cost_note_is_told_once_per_window():
 
 
 def test_a_clean_pass_is_said_by_the_verdict_alone():
-    out = report.compact({"tab_id": "t", "events": []}, artifacts_dir="")
+    census = {"observed": 0, "unobserved": []}
+    out = report.compact({"tab_id": "t", "events": [], "frames": census}, artifacts_dir="")
 
     assert "console" not in out and "network" not in out
     assert out["verdict"].startswith("No browser errors")
+
+
+@pytest.mark.parametrize("frames", [None, "garbage"])
+def test_a_read_with_no_frame_census_is_never_an_all_clear(tmp_path, frames):
+    # A probe older than frame coverage drains no census. Its child frames'
+    # errors are simply absent, so "No browser errors" would be unread-as-clean.
+    raw = {"url": "u", "seq": 0, "events": [], "frames": frames}
+
+    out = report.compact(raw, artifacts_dir=str(tmp_path))
+
+    assert not out["verdict"].startswith("No browser errors")
+    assert "child frames NOT checked" in out["verdict"]
+    assert "console" in out and "network" in out
+
+
+def test_a_document_with_no_probe_reads_as_unread_not_empty():
+    from servicenow_mcp.browser import capture
+
+    page = MagicMock()
+    page.evaluate.return_value = None  # drain_script: no probe -> null
+
+    drained = capture._drain(page, {})
+
+    assert drained["events_unread"] is True
+    out = report.compact({"events": [], **drained}, artifacts_dir="")
+    assert "UNREAD" in out["verdict"]
 
 
 def test_any_error_keeps_the_evidence_blocks(tmp_path):
