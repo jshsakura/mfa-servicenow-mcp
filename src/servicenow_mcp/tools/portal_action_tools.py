@@ -2,7 +2,9 @@
 
 Actions (the OOTB action-widget's data), To-dos (config, filter, filter
 condition, filter↔condition link), My Items counters (activity configuration
-and its card details) and translated_text values (sys_translated_text).
+and its card details), menus and their items (sp_instance_menu,
+sp_rectangle_menu_item), UI messages (sys_ui_message) and translated_text
+values (sys_translated_text).
 
 The action widget renders buttons from five records: an action TYPE (server /
 client script and the parameter names it reads), an ACTION (label, icon, table,
@@ -47,6 +49,7 @@ class _Kind:
         unique: Tuple[str, ...],
         label: str = "name",
         scoped: bool = True,
+        choices: Tuple[str, ...] = (),
     ):
         self.table = table
         self.label = label  # column shown in plans; "" when the table has none
@@ -55,6 +58,9 @@ class _Kind:
         self.required = required
         self.refs = refs  # field -> (referenced table, column a non-sys_id value names)
         self.unique = unique  # fields that identify a duplicate
+        # fields whose value must be one of the instance's own active sys_choice
+        # values — read live, never a list pinned here
+        self.choices = choices
 
 
 KINDS: Dict[str, _Kind] = {
@@ -236,6 +242,85 @@ KINDS: Dict[str, _Kind] = {
         label="value",
         scoped=False,
     ),
+    # A UI message (gs.getMessage / ${} key) in one language. Unlike
+    # sys_translated_text it carries sys_scope and an update name, so it IS
+    # captured in the current update set (fields from a live export).
+    "ui_message": _Kind(
+        "sys_ui_message",
+        ("key", "language", "message", "commented_message"),
+        ("key", "language", "message"),
+        {},
+        ("key", "language"),
+        label="key",
+    ),
+    # A menu (sp_instance_menu, a widget instance): the record a header or card
+    # widget reads its menu items from. Without sp_column it sits on no page.
+    "menu": _Kind(
+        "sp_instance_menu",
+        (
+            "title",
+            "sp_widget",
+            "sp_column",
+            "short_description",
+            "css",
+            "class_name",
+            "glyph",
+            "color",
+            "size",
+            "order",
+            "roles",
+            "url",
+            "active",
+            "widget_parameters",
+        ),
+        ("title",),
+        # OOTB widgets often have no id (65 on a PDI, Header Menu among them),
+        # so a widget is named by id OR name — exactly one match, or refused.
+        {"sp_widget": ("sp_widget", "id|name")},
+        ("title", "sp_widget"),
+        label="title",
+    ),
+    # One entry of a menu. sp_rectangle_menu_item (the column) is the PARENT
+    # item for a sub-menu entry; empty for a top-level one.
+    "menu_item": _Kind(
+        "sp_rectangle_menu_item",
+        (
+            "sp_rectangle_menu",
+            "sp_rectangle_menu_item",
+            "label",
+            "type",
+            "sp_page",
+            "url",
+            "url_target",
+            "sc_cat_item",
+            "sc_category",
+            "kb_article",
+            "kb_category",
+            "kb_topic",
+            "table",
+            "filter",
+            "record_script",
+            "display_1",
+            "display_2",
+            "display_date",
+            "glyph",
+            "color",
+            "hint",
+            "short_description",
+            "condition",
+            "order",
+            "active",
+        ),
+        ("sp_rectangle_menu", "label"),
+        {
+            "sp_rectangle_menu": ("sp_instance_menu", "title"),
+            "sp_page": ("sp_page", "id"),
+            "sc_cat_item": ("sc_cat_item", "name"),
+        },
+        ("sp_rectangle_menu", "sp_rectangle_menu_item", "label"),
+        label="label",
+        choices=("type",),
+    ),
 }
 
 # Kinds created active unless the caller says otherwise.
@@ -249,6 +334,8 @@ _ACTIVE_BY_DEFAULT = frozenset(
         "todo_condition",
         "activity",
         "activity_detail",
+        "menu",
+        "menu_item",
     }
 )
 
@@ -277,10 +364,16 @@ class ManagePortalActionParams(BaseModel):
             "activity",
             "activity_detail",
             "translation",
+            "ui_message",
+            "menu",
+            "menu_item",
         ]
     ] = Field(
         default=None,
-        description="Record kind; link = action in a group, activity = My Items counter",
+        description=(
+            "Record kind; link = action in a group, activity = My Items counter, "
+            "menu = sp_instance_menu, ui_message = sys_ui_message"
+        ),
     )
     fields: Dict[str, Any] = Field(
         default_factory=dict,
@@ -450,8 +543,14 @@ def _resolve_refs(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> 
         value = _raw(out.get(field))
         if not value or _SYS_ID.match(value):
             continue
+        columns = column.split("|")
         rows = _read(
-            config, auth_manager, table, f"{column}={safe_value(value)}", "sys_id," + column, 5
+            config,
+            auth_manager,
+            table,
+            "^OR".join(f"{c}={safe_value(value)}" for c in columns),
+            ",".join(["sys_id", *columns]),
+            5,
         )
         if len(rows) != 1:
             raise ValueError(
@@ -476,6 +575,38 @@ def _same_key_value(left: str, right: str) -> bool:
     return left.removesuffix("^EQ") == right.removesuffix("^EQ")
 
 
+class _NotAChoice(ValueError):
+    """The value was read and refused — not a failure to check."""
+
+
+def _check_choices(config, auth_manager, kind: _Kind, values: Dict[str, Any]) -> None:
+    """Refuse a value the instance does not offer for a choice field. Raises.
+
+    ServiceNow stores any string in a choice column without complaint, and a menu
+    item of an unknown type renders as nothing — a write that "succeeds" into a
+    broken page. The allowed values are read from the instance itself.
+    """
+    for field in kind.choices:
+        wanted = _raw(values.get(field))
+        if not wanted:
+            continue
+        rows = _read(
+            config,
+            auth_manager,
+            "sys_choice",
+            f"name={kind.table}^element={field}^inactive=false",
+            "value",
+            200,
+        )
+        offered = sorted({_raw(r.get("value")) for r in rows} - {""})
+        if not offered:
+            # Only fields that ship with choices are listed in kind.choices, so
+            # none read back means unread (ACL), not "anything goes".
+            raise ValueError(f"could not read the {field} choices of {kind.table}")
+        if wanted not in offered:
+            raise _NotAChoice(f"{field}='{wanted}' is not a choice here; one of {offered}")
+
+
 def _find_duplicate(
     config, auth_manager, kind: _Kind, values: Dict[str, Any]
 ) -> Tuple[List[str], Optional[str]]:
@@ -492,6 +623,10 @@ def _find_duplicate(
         safe = safe_value(wanted)
         if field in _QUERY_KEY_FIELDS or safe.changed:
             client_side[field] = wanted
+        elif not wanted:
+            # An empty key (a top-level menu item has no parent item) is asked
+            # as ISEMPTY: "field=" is not a form whose meaning was ever measured.
+            clauses.append(f"{field}ISEMPTY")
         else:
             clauses.append(f"{field}={safe.value}")
     if not client_side:
@@ -638,7 +773,10 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         values["active"] = True
     try:
         values = _resolve_refs(config, auth_manager, kind, values)
+        _check_choices(config, auth_manager, kind, values)
         dupes, dup_note = _find_duplicate(config, auth_manager, kind, values)
+    except _NotAChoice as e:
+        return {"success": False, "message": f"Nothing was created: {e}"}
     except Exception as e:
         return {"success": False, "message": f"Could not check the target: {e}"}
     if dupes:
@@ -803,6 +941,7 @@ def _update_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
     ids = [params.record_id] if params.record_id else list(params.record_ids or [])
     try:
         values = _resolve_refs(config, auth_manager, kind, params.fields)
+        _check_choices(config, auth_manager, kind, values)
         cols = ",".join(sorted(set(values) | _meta_cols(kind, "sys_mod_count")))
         before: Dict[str, Dict[str, Any]] = {}
         for rid in ids:
@@ -810,6 +949,8 @@ def _update_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
             if not rows:
                 return {"success": False, "message": f"No {kind.table} {rid}; nothing was changed."}
             before[rid] = rows[0]
+    except _NotAChoice as e:
+        return {"success": False, "message": f"Nothing was changed: {e}"}
     except Exception as e:
         return {"success": False, "message": f"Could not read the records: {e}"}
     body = _body(values)
@@ -932,6 +1073,9 @@ _DEPENDENTS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "activity": (("activity_detail", "activity_configuration"), ("activity", "sys_overrides")),
     "activity_detail": (),
     "translation": (),
+    "ui_message": (),
+    "menu": (("menu_item", "sp_rectangle_menu"),),
+    "menu_item": (("menu_item", "sp_rectangle_menu_item"),),
 }
 # Children before parents, so a whole set of records can go in one plan.
 _DELETE_ORDER = (
@@ -939,6 +1083,8 @@ _DELETE_ORDER = (
     "parameter",
     "todo_filter_link",
     "translation",
+    "ui_message",
+    "menu_item",
     "activity_detail",
     "todo_condition",
     "action",
@@ -947,6 +1093,7 @@ _DELETE_ORDER = (
     "todo_filter",
     "todo",
     "activity",
+    "menu",
 )
 _DEPENDENT_CAP = 50
 
@@ -984,6 +1131,7 @@ def _delete_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
     plan: List[Dict[str, Any]] = []
     blocking: List[Dict[str, Any]] = []
     scopes: Dict[str, str] = {}
+    children: Dict[str, set] = {}  # record -> in-plan rows that point at it
     try:
         for kind_name, rid in targets:
             kind = KINDS[kind_name]
@@ -1016,13 +1164,14 @@ def _delete_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
                     "_mod": _raw(row.get("sys_mod_count")),
                 }
             )
-            blocking += [
-                d
-                for d in _dependents(config, auth_manager, kind_name, rid)
-                if d["record_id"] not in in_plan
-            ]
+            for d in _dependents(config, auth_manager, kind_name, rid):
+                if d["record_id"] in in_plan:
+                    children.setdefault(rid, set()).add(d["record_id"])
+                else:
+                    blocking.append(d)
     except Exception as e:
         return {"success": False, "message": f"Could not check the records before delete: {e}"}
+    plan = _children_first(plan, children)
     token = _token(
         config.instance_url, "delete", [[i["record_id"], i["kind"], i["_mod"]] for i in plan]
     )
@@ -1035,6 +1184,24 @@ def _delete_plan(config, auth_manager, params: ManagePortalActionParams) -> Dict
         "scopes": scopes,
         "token": token,
     }
+
+
+def _children_first(plan: List[Dict[str, Any]], children: Dict[str, set]) -> List[Dict[str, Any]]:
+    """Every row before the record it points at, whatever order it was asked in.
+
+    _DELETE_ORDER sorts by kind, which cannot order rows of ONE kind: a sub-menu
+    item and its parent item, an override and what it overrides. Deleting the
+    parent first leaves the child pointing at nothing (or the platform removes
+    it, and the next delete fails). Stable otherwise; a cycle keeps its order.
+    """
+    left = list(plan)
+    out: List[Dict[str, Any]] = []
+    while left:
+        done = {i["record_id"] for i in out}
+        ready = [i for i in left if not (children.get(i["record_id"], set()) - done)] or left[:1]
+        out.append(ready[0])
+        left.remove(ready[0])
+    return out
 
 
 def _recovery(config, auth_manager, record_id: str) -> Dict[str, Any]:
@@ -1148,8 +1315,8 @@ def _delete(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     name="manage_portal_action",
     params=ManagePortalActionParams,
     description=(
-        "Employee Center config: action buttons, To-dos configs/filters, My Items counters, "
-        "translations. Create/update/delete; delete and bulk update preview first."
+        "Portal config records: EC action buttons, To-dos, My Items counters, menus and "
+        "menu items, UI messages, translations. Delete and bulk update preview first."
     ),
     serialization="raw_dict",
     return_type=Dict[str, Any],

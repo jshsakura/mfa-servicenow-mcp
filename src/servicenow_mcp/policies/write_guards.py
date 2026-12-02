@@ -1006,6 +1006,31 @@ _CONFIRMED_UPDATE_SETS: set = set()
 _ASKED_UPDATE_SETS: Dict[Tuple[str, str], float] = {}
 _G11_REPEAT_WINDOW_S = 600.0
 
+# Tools whose `update_set` argument switches the session to that set before the
+# write, and abort when it cannot. The current set is then not where the write
+# lands, so asking about it is asking the wrong question (measured: a create with
+# update_set=<new set> was refused over the set it was about to leave).
+_SWITCHES_TO_NAMED_SET = frozenset(
+    {"manage_portal_action", "manage_portal_component", "manage_mobile_config"}
+)
+
+
+def _names_a_non_default_set(ctx: WriteGuardContext, named: str) -> bool:
+    """True only when *named* is proven to be a set other than Default.
+
+    A name is checked as written (the tool resolves it among in-progress sets and
+    aborts on no match). A sys_id is read: an unread or missing row proves
+    nothing, so the normal question stands.
+    """
+    from servicenow_mcp.tools.session_context_tools import is_default_update_set
+
+    is_sys_id = len(named) == 32 and all(c in "0123456789abcdef" for c in named.lower())
+    if not is_sys_id:
+        return not is_default_update_set({"name": named})
+    rec = _fetch_one(ctx.server, "sys_update_set", f"sys_id={named}", "sys_id,name")
+    name = _flat((rec or {}).get("name")).strip()
+    return bool(name) and not is_default_update_set({"name": name})
+
 
 def _instance_key(config: Any) -> str:
     return str(getattr(config, "instance_url", "") or "").rstrip("/").lower()
@@ -1093,6 +1118,11 @@ def _g11_update_set_confirmation(ctx: WriteGuardContext) -> None:
     )
 
     config = ctx.server.config
+    named = str(ctx.arguments.get("update_set") or "").strip()
+    if named and ctx.tool_name in _SWITCHES_TO_NAMED_SET and _names_a_non_default_set(ctx, named):
+        # Naming the set in the call IS the choice; Default still asks below.
+        return
+
     us = get_current_update_set(config, ctx.server.auth_manager)
     if not us or not us.get("sys_id"):
         if _fail_closed():

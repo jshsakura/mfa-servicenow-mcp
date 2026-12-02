@@ -36,11 +36,25 @@ class FakeServer:
     def query(self, config, auth, *, table, query, fields, **kw):
         if self.fail_read == table:
             raise RuntimeError("403 Forbidden")
-        conds = [c.partition("=") for c in query.split("^") if c]
+        # Encoded-query semantics the tool relies on: AND of "^", OR of "^OR",
+        # field=value and fieldISEMPTY. Anything else fails loudly rather than
+        # matching (a fake that ignores a term would hide the real drop).
+        groups = []
+        for term in (t for t in query.split("^") if t):
+            if term.startswith("OR"):
+                groups[-1].append(term[2:])
+            else:
+                groups.append([term])
+
+        def hit(row, term):
+            if term.endswith("ISEMPTY"):
+                return str(row.get(term[: -len("ISEMPTY")], "")) == ""
+            key, eq, value = term.partition("=")
+            assert eq, f"fake server does not understand {term!r}"
+            return str(row.get(key, "")) == value
+
         rows = [
-            r
-            for r in self.tables.get(table, [])
-            if all(str(r.get(k, "")) == v for k, _, v in conds)
+            r for r in self.tables.get(table, []) if all(any(hit(r, t) for t in g) for g in groups)
         ]
         return [dict(r) for r in rows], len(rows)
 
@@ -1022,3 +1036,168 @@ class TestTranslation:
         assert r["complete"] is True, r["missing"]
         assert r["_align"].call_args.kwargs["scope"] == "global"
         assert r["changes"][0]["name"] == "샘플 필터"
+
+
+MENU_ID = "aaaa2222bbbb3333cccc4444dddd5555"
+PAGE_ID = "bbbb3333cccc4444dddd5555eeee6666"
+WIDGET_ID = "cccc4444dddd5555eeee6666ffff7777"
+ITEM_ID = "dddd5555eeee6666ffff7777aaaa8888"
+
+
+def _menu_rows(*, choices=("page", "url", "sc_cat_item")):
+    rows = [
+        ("sp_instance_menu", {"sys_id": MENU_ID, "title": "Card Menu", "sp_widget": ""}),
+        ("sp_page", {"sys_id": PAGE_ID, "id": "sample_page_one"}),
+        # OOTB widgets often carry no id (measured: Header Menu on a PDI).
+        ("sp_widget", {"sys_id": WIDGET_ID, "id": "", "name": "Header Menu"}),
+    ]
+    rows += [
+        (
+            "sys_choice",
+            {"name": "sp_rectangle_menu_item", "element": "type", "inactive": "false", "value": v},
+        )
+        for v in choices
+    ]
+    return rows
+
+
+class TestMenusAndMessages:
+    """Records that used to arrive by Background Script: UI messages, menus, items.
+
+    Field names come from a live export and the PDI dictionary (sp_instance_menu
+    inherits its columns from sp_instance); all three tables are update_synch.
+    """
+
+    def test_ui_message_created_in_the_scope(self, cfg):
+        s = FakeServer()
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="ui_message",
+            scope=SCOPE,
+            fields={"key": "my.app.subtitle", "language": "ko", "message": "부제목"},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert s.writes[0][1].endswith("/api/now/table/sys_ui_message")
+        assert s.writes[0][2] == {"key": "my.app.subtitle", "language": "ko", "message": "부제목"}
+
+    def test_same_key_and_language_is_a_duplicate_other_language_is_not(self, cfg):
+        existing = ("sys_ui_message", {"sys_id": ITEM_ID, "key": "my.k", "language": "en"})
+        s = FakeServer(rows=[existing])
+        same = {"key": "my.k", "language": "en", "message": "x"}
+        r = _call(s, cfg, action="create", kind="ui_message", scope=SCOPE, fields=same)
+        assert r["success"] is False and r["existing_sys_ids"] == [ITEM_ID]
+        other = {**same, "language": "ko"}
+        r = _call(s, cfg, action="create", kind="ui_message", scope=SCOPE, fields=other)
+        assert r["complete"] is True
+
+    def test_unknown_column_is_refused_before_any_read(self, cfg):
+        with pytest.raises(ValueError, match="unknown field"):
+            ManagePortalActionParams(
+                action="create",
+                kind="ui_message",
+                scope=SCOPE,
+                fields={"key": "k", "language": "en", "message": "m", "lang": "ko"},
+            )
+
+    def test_menu_widget_named_by_name_when_it_has_no_id(self, cfg):
+        s = FakeServer(rows=_menu_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="menu",
+            scope=SCOPE,
+            fields={"title": "Request Menu", "sp_widget": "Header Menu"},
+        )
+        assert r["complete"] is True, r["missing"]
+        assert s.writes[0][2]["sp_widget"] == WIDGET_ID
+        assert s.writes[0][2]["active"] == "true"
+
+    def test_menu_item_resolves_menu_and_page_and_checks_the_type(self, cfg):
+        s = FakeServer(rows=_menu_rows())
+        r = _call(
+            s,
+            cfg,
+            action="create",
+            kind="menu_item",
+            scope=SCOPE,
+            fields={
+                "sp_rectangle_menu": "Card Menu",
+                "label": "my.app.request",
+                "type": "page",
+                "sp_page": "sample_page_one",
+                "order": "100",
+            },
+        )
+        assert r["complete"] is True, r["missing"]
+        body = s.writes[0][2]
+        assert (body["sp_rectangle_menu"], body["sp_page"]) == (MENU_ID, PAGE_ID)
+
+    def test_a_type_the_instance_does_not_offer_is_refused(self, cfg):
+        s = FakeServer(rows=_menu_rows())
+        fields = {"sp_rectangle_menu": MENU_ID, "label": "x", "type": "link"}
+        r = _call(s, cfg, action="create", kind="menu_item", scope=SCOPE, fields=fields)
+        assert r["success"] is False and "not a choice here" in r["message"]
+        assert r["message"].startswith("Nothing was created")
+        assert "page" in r["message"] and s.writes == []
+
+    def test_unreadable_type_choices_refuse_rather_than_allow(self, cfg):
+        s = FakeServer(rows=_menu_rows(choices=()))
+        fields = {"sp_rectangle_menu": MENU_ID, "label": "x", "type": "page"}
+        r = _call(s, cfg, action="create", kind="menu_item", scope=SCOPE, fields=fields)
+        assert r["success"] is False and "could not read the type choices" in r["message"]
+        assert s.writes == []
+
+    def test_top_level_duplicate_is_found_and_a_sub_item_is_not_one(self, cfg):
+        top = {"sys_id": ITEM_ID, "sp_rectangle_menu": MENU_ID, "label": "Go", "type": "page"}
+        s = FakeServer(rows=[*_menu_rows(), ("sp_rectangle_menu_item", top)])
+        fields = {"sp_rectangle_menu": MENU_ID, "label": "Go", "type": "page"}
+        r = _call(s, cfg, action="create", kind="menu_item", scope=SCOPE, fields=fields)
+        assert r["success"] is False and r["existing_sys_ids"] == [ITEM_ID]
+
+        sub = {**fields, "sp_rectangle_menu_item": ITEM_ID}
+        r = _call(s, cfg, action="create", kind="menu_item", scope=SCOPE, fields=sub)
+        assert r["complete"] is True, r["missing"]
+
+    def test_deleting_a_menu_lists_its_items(self, cfg):
+        item = {"sys_id": ITEM_ID, "sp_rectangle_menu": MENU_ID, "label": "Go"}
+        s = FakeServer(rows=[*_menu_rows(), ("sp_rectangle_menu_item", item)])
+        r = _preview(s, cfg, kind="menu", record_id=MENU_ID)
+        assert r["success"] is False
+        assert [d["record_id"] for d in r["dependents"]] == [ITEM_ID]
+
+        r = _preview(
+            s,
+            cfg,
+            records=[
+                {"kind": "menu", "record_id": MENU_ID},
+                {"kind": "menu_item", "record_id": ITEM_ID},
+            ],
+        )
+        assert r["success"] is True
+        assert [t["kind"] for t in r["plan"]] == ["menu_item", "menu"]
+
+    def test_a_sub_item_is_deleted_before_its_parent_item_whatever_the_order_asked(self, cfg):
+        # Same kind, so _DELETE_ORDER cannot order them; the parent listed first
+        # used to be deleted first and leave the sub-item dangling.
+        sub_id = "eeee6666ffff7777aaaa8888bbbb9999"
+        parent = {"sys_id": ITEM_ID, "sp_rectangle_menu": MENU_ID, "label": "Go"}
+        sub = {"sys_id": sub_id, "sp_rectangle_menu": MENU_ID, "label": "Sub"}
+        sub["sp_rectangle_menu_item"] = ITEM_ID
+        s = FakeServer(
+            rows=[
+                *_menu_rows(),
+                ("sp_rectangle_menu_item", parent),
+                ("sp_rectangle_menu_item", sub),
+            ]
+        )
+        records = [
+            {"kind": "menu", "record_id": MENU_ID},
+            {"kind": "menu_item", "record_id": ITEM_ID},
+            {"kind": "menu_item", "record_id": sub_id},
+        ]
+        r = _preview(s, cfg, records=records)
+        assert r["success"] is True
+        assert [t["record_id"] for t in r["plan"]] == [sub_id, ITEM_ID, MENU_ID]

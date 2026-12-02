@@ -240,3 +240,34 @@ def test_the_right_answer_after_a_repeat_passes() -> None:
     _raise(_ctx(), CUR, REC, RECENT)
     _raise(_ctx(), CUR, REC, RECENT)
     _run(_ctx(**{CONFIRM_UPDATE_SET_FIELD: "Sprint 12 fixes"}), CUR, REC, RECENT)
+
+
+class TestNamedUpdateSetArgument:
+    """A tool that switches to its `update_set` argument writes THERE, not into
+    the current set — so the current set is not the one to ask about."""
+
+    def test_a_named_set_is_the_choice(self) -> None:
+        ctx = _ctx(tool="manage_portal_action", update_set="Sprint 13 work")
+        _run(ctx, CUR, REC, RECENT)
+
+    def test_a_named_sys_id_is_read_before_it_counts(self) -> None:
+        ctx = _ctx(tool="manage_portal_action", update_set=OTHER_ID)
+        with patch.object(wg, "_fetch_one", return_value={"name": "Sprint 13 work"}):
+            with patch(
+                "servicenow_mcp.tools.session_context_tools.get_current_update_set",
+                return_value=CUR,
+            ) as current:
+                _g11_update_set_confirmation(ctx)
+        current.assert_not_called()
+
+    def test_an_unreadable_sys_id_still_asks(self) -> None:
+        ctx = _ctx(tool="manage_portal_action", update_set=OTHER_ID)
+        assert "[G11]" in _raise(ctx, CUR, None, RECENT)
+
+    def test_naming_default_still_asks(self) -> None:
+        ctx = _ctx(tool="manage_portal_action", update_set="Default")
+        assert "[G11]" in _raise(ctx, CUR, REC, RECENT)
+
+    def test_a_tool_that_does_not_switch_is_judged_on_the_current_set(self) -> None:
+        ctx = _ctx(tool="manage_script_include", update_set="Sprint 13 work")
+        assert "[G11]" in _raise(ctx, CUR, REC, RECENT)
