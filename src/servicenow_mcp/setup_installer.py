@@ -394,6 +394,9 @@ def build_env(args: argparse.Namespace) -> dict[str, str]:
         "SERVICENOW_BROWSER_HEADLESS": args.browser_headless,
         "MCP_TOOL_PACKAGE": args.tool_package,
     }
+    browser_channel = os.environ.get("SERVICENOW_BROWSER_CHANNEL", "").strip()
+    if args.auth_type == "browser" and browser_channel:
+        env["SERVICENOW_BROWSER_CHANNEL"] = browser_channel
 
     if args.username:
         env["SERVICENOW_USERNAME"] = args.username
@@ -779,6 +782,8 @@ def _install_chromium_if_needed(args: argparse.Namespace) -> str | None:
         return "skipped (--skip-chromium)"
     if getattr(args, "auth_type", "browser") != "browser":
         return "skipped (auth_type != browser)"
+    if os.environ.get("SERVICENOW_BROWSER_CHANNEL", "").strip():
+        return "skipped (SERVICENOW_BROWSER_CHANNEL set)"
 
     import subprocess
 

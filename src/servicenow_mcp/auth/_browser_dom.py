@@ -25,6 +25,17 @@ def _is_debug_mode() -> bool:
     return val in ("1", "true", "yes", "on")
 
 
+def browser_channel() -> Optional[str]:
+    """Playwright channel from SERVICENOW_BROWSER_CHANNEL (e.g. "msedge", "chrome"); None = bundled Chromium."""
+    val = (os.environ.get("SERVICENOW_BROWSER_CHANNEL") or "").strip()
+    return val or None
+
+
+def browser_channel_kwargs() -> dict:
+    channel = browser_channel()
+    return {"channel": channel} if channel else {}
+
+
 def _ensure_private_dir(path: str, *, chmod_existing: bool) -> None:
     """Create *path* as a private (0700) directory.
 
@@ -119,7 +130,7 @@ def _launch_persistent_with_retry(chromium, user_data_dir: str, *, headless: boo
     debug = _is_debug_mode()
     if debug:
         headless = False
-    launch_kwargs: dict = {"headless": headless}
+    launch_kwargs: dict = {"headless": headless, **browser_channel_kwargs()}
     if debug:
         launch_kwargs["args"] = ["--auto-open-devtools-for-tabs"]
 
