@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 from pydantic import BaseModel, Field
 
+from servicenow_mcp.auth._login_call_scope import carry_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.tools.record_context_tools import _complete, _lab, _page, _val
 from servicenow_mcp.tools.sn_api import _read_failure_verdict
@@ -738,7 +739,7 @@ def get_table_automation(
             }
 
     with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
-        results = dict(pool.map(run, names))
+        results = dict(pool.map(carry_call_scope(run), names))
 
     results.update(skipped)
     names = names + tuple(skipped)

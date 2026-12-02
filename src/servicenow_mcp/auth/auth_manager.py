@@ -1626,7 +1626,7 @@ class AuthManager:
                     # This call already lost its login window (closed / walked
                     # away): never open a second one inside the same call. The
                     # next tool call opens exactly one.
-                    cancelled_this_call = login_cancelled_this_call()
+                    cancelled_this_call = login_cancelled_this_call(self.instance_url or "")
                     if cancelled_this_call:
                         self._auth_event("login.reopen.refused_same_call")
                         raise ValueError(cancelled_this_call)
@@ -1803,7 +1803,7 @@ class AuthManager:
                                 user_close_cooldown,
                                 error_text,
                             )
-                            note_login_cancelled(cancelled)
+                            note_login_cancelled(self.instance_url or "", cancelled)
                             raise ValueError(cancelled) from exc
                         else:
                             self._browser_reauth_failure_count += 1
@@ -1904,7 +1904,7 @@ class AuthManager:
                                 user_close_cooldown,
                                 error_text,
                             )
-                            note_login_cancelled(cancelled)
+                            note_login_cancelled(self.instance_url or "", cancelled)
                             raise ValueError(cancelled) from exc
                         self._browser_reauth_failure_count += 1
                         self._browser_reauth_cooldown_seconds = min(

@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, parse_qsl, unquote, urlparse
 import requests
 from pydantic import BaseModel, Field
 
+from servicenow_mcp.auth._login_call_scope import carry_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.utils import json_fast
 from servicenow_mcp.utils.capabilities import (
@@ -897,7 +898,8 @@ def sn_query_all(
         page_results: Dict[int, List[Dict[str, Any]]] = {}
         page_errors: Dict[int, BaseException] = {}
         executor = _get_page_executor()
-        future_map = {executor.submit(_fetch_page, off): off for off in offsets}
+        fetch_page = carry_call_scope(_fetch_page)
+        future_map = {executor.submit(fetch_page, off): off for off in offsets}
         for future in as_completed(future_map):
             page_offset = future_map[future]
             try:

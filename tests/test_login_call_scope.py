@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from servicenow_mcp.auth._login_call_scope import (
+    carry_call_scope,
     login_call_scope,
     login_cancelled_this_call,
     note_login_cancelled,
@@ -119,20 +120,48 @@ class TestOneWindowPerCall:
         mgr = _browser_manager()
         outcomes, _restore, login = _get_headers_twice(mgr)
         assert login.call_count == 2
-        assert login_cancelled_this_call() is None
+        assert login_cancelled_this_call(mgr.instance_url) is None
         assert all("LOGIN_CANCELLED_BY_USER" in msg for _, msg in outcomes)
 
 
 class TestScopeIsPerCall:
     def test_note_outside_a_scope_is_dropped(self):
-        note_login_cancelled("x")
-        assert login_cancelled_this_call() is None
+        note_login_cancelled("https://a", "x")
+        assert login_cancelled_this_call("https://a") is None
 
     def test_scope_is_cleared_on_exit(self):
         with login_call_scope():
-            note_login_cancelled("x")
-            assert login_cancelled_this_call() == "x"
-        assert login_cancelled_this_call() is None
+            note_login_cancelled("https://a", "x")
+            assert login_cancelled_this_call("https://a") == "x"
+        assert login_cancelled_this_call("https://a") is None
+
+    def test_a_walk_away_on_one_instance_does_not_refuse_another(self):
+        # compare_instances reads two instances in one call.
+        with login_call_scope():
+            note_login_cancelled("https://a", "walked away from a")
+            assert login_cancelled_this_call("https://b") is None
+
+    def test_a_pool_worker_shares_the_calling_scope(self):
+        """A ThreadPoolExecutor worker does not inherit context; without carrying
+        the scope a walk-away in one worker let every other worker reopen."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def worker(i):
+            if i == 0:
+                note_login_cancelled("https://a", "walked away")
+            return login_cancelled_this_call("https://a")
+
+        with login_call_scope():
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                seen = list(pool.map(carry_call_scope(worker), range(3)))
+            assert login_cancelled_this_call("https://a") == "walked away"
+        assert seen == ["walked away"] * 3
+
+    def test_without_a_scope_carry_is_a_no_op(self):
+        def fn():
+            return 1
+
+        assert carry_call_scope(fn) is fn
 
     def test_tools_call_handler_opens_a_fresh_scope_per_call(self):
         from servicenow_mcp.server import ServiceNowMCP
@@ -140,8 +169,8 @@ class TestScopeIsPerCall:
         seen = []
 
         async def _impl(name, arguments):
-            seen.append(login_cancelled_this_call())
-            note_login_cancelled("walked away")
+            seen.append(login_cancelled_this_call("https://a"))
+            note_login_cancelled("https://a", "walked away")
             return []
 
         server = ServiceNowMCP.__new__(ServiceNowMCP)
@@ -156,7 +185,32 @@ class TestScopeIsPerCall:
         asyncio.run(_two_calls())
         # Each call starts clean: the first call's cancellation never leaks.
         assert seen == [None, None]
-        assert login_cancelled_this_call() is None
+        assert login_cancelled_this_call("https://a") is None
+
+
+def test_every_thread_pool_in_the_package_carries_the_call_scope():
+    """Pinned statically: a new pool that submits bare work re-opens the
+    one-window-per-call hole in every worker it starts."""
+    import re
+    from pathlib import Path
+
+    import servicenow_mcp
+
+    root = Path(servicenow_mcp.__file__).parent
+    bare = []
+    for path in root.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "ThreadPoolExecutor" not in text:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0]
+            call = re.search(r"\b(?:pool|executor)\.(?:submit|map)\(\s*([A-Za-z_][\w.]*)", code)
+            if call and "carry_call_scope" not in code:
+                # A name bound from carry_call_scope on the previous line is fine.
+                previous = text.splitlines()[number - 2] if number > 1 else ""
+                if f"{call.group(1)} = carry_call_scope(" not in previous:
+                    bare.append(f"{path.relative_to(root)}:{number}")
+    assert bare == [], f"pool work submitted without carry_call_scope: {bare}"
 
 
 @pytest.fixture(autouse=True)

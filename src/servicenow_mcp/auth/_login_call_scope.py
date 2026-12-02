@@ -18,8 +18,11 @@ the call that earned it.
 """
 
 import contextvars
+import functools
 from contextlib import contextmanager
-from typing import Dict, Iterator, Optional
+from typing import Any, Callable, Dict, Iterator, Optional, TypeVar
+
+T = TypeVar("T")
 
 _SCOPE: contextvars.ContextVar[Optional[Dict[str, str]]] = contextvars.ContextVar(
     "servicenow_mcp_login_call_scope", default=None
@@ -28,7 +31,7 @@ _SCOPE: contextvars.ContextVar[Optional[Dict[str, str]]] = contextvars.ContextVa
 
 @contextmanager
 def login_call_scope() -> Iterator[None]:
-    """Open a fresh scope for one tool call. A copied context shares the dict."""
+    """Open a fresh scope for one tool call."""
     token = _SCOPE.set({})
     try:
         yield
@@ -36,14 +39,42 @@ def login_call_scope() -> Iterator[None]:
         _SCOPE.reset(token)
 
 
-def note_login_cancelled(message: str) -> None:
-    """Record that the login window of this call was closed or timed out."""
+def carry_call_scope(fn: Callable[..., T]) -> Callable[..., T]:
+    """*fn* for a worker thread, run inside the calling tool call's scope.
+
+    A ThreadPoolExecutor worker does not inherit the caller's context, so a
+    walk-away noted there was lost and every later worker of the same call
+    opened its own window — the very bug the scope exists for. Every pool in
+    the package submits through this (pinned by a test). The scope object is
+    shared, not copied, so a note in any worker is seen by all of them.
+    """
+    scope = _SCOPE.get()
+    if scope is None:
+        return fn
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> T:
+        token = _SCOPE.set(scope)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _SCOPE.reset(token)
+
+    return run
+
+
+def note_login_cancelled(instance: str, message: str) -> None:
+    """Record that *instance*'s login window in this call was closed or timed out.
+
+    Keyed by instance: a walk-away on one instance says nothing about another
+    the same call reads (compare_instances), and its message names its profile.
+    """
     scope = _SCOPE.get()
     if scope is not None:
-        scope["cancelled"] = message
+        scope[instance] = message
 
 
-def login_cancelled_this_call() -> Optional[str]:
-    """The cancellation message if this call already lost its login window."""
+def login_cancelled_this_call(instance: str) -> Optional[str]:
+    """The cancellation message if *instance* already lost its window in this call."""
     scope = _SCOPE.get()
-    return scope.get("cancelled") if scope else None
+    return scope.get(instance) if scope else None

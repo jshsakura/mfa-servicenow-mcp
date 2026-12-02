@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
+from servicenow_mcp.auth._login_call_scope import carry_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.tools.sn_api import (
     _RETRY_MAX_ATTEMPTS,
@@ -2429,7 +2430,7 @@ def _download_dep_records(
         all_rows = _fetch_chunk(chunks[0]) if chunks else []
     else:
         with ThreadPoolExecutor(max_workers=_DEP_MAX_WORKERS) as pool:
-            for batch in pool.map(_fetch_chunk, chunks):
+            for batch in pool.map(carry_call_scope(_fetch_chunk), chunks):
                 all_rows.extend(batch)
 
     base = scope_root.parent
@@ -3699,7 +3700,8 @@ def _download_source_types(
     total_types = len(source_types)
     results_by_type: Dict[str, tuple] = {}
     with ThreadPoolExecutor(max_workers=_DOWNLOAD_MAX_WORKERS) as pool:
-        future_to_type = {pool.submit(_process_one_type, st): st for st in source_types}
+        process_one_type = carry_call_scope(_process_one_type)
+        future_to_type = {pool.submit(process_one_type, st): st for st in source_types}
         done = 0
         for fut in as_completed(future_to_type):
             st = future_to_type[fut]

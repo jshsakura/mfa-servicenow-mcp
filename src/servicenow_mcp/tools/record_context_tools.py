@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
+from servicenow_mcp.auth._login_call_scope import carry_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.tools.sn_api import (
     _read_failure_verdict,
@@ -958,7 +959,7 @@ def get_record_context(
             )
 
     with ThreadPoolExecutor(max_workers=_SECTION_WORKERS) as pool:
-        for name, outcome in pool.map(run, wanted):
+        for name, outcome in pool.map(carry_call_scope(run), wanted):
             results[name] = outcome
 
     out: Dict[str, Any] = {
