@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, Field
 
+from servicenow_mcp.auth._login_call_scope import carry_call_scope
+
 from ..auth.auth_manager import AuthManager
 from ..utils import json_fast
 from ..utils.config import ServerConfig
@@ -867,7 +869,8 @@ def _parallel_chunked_query(
 
     rows: List[Dict[str, Any]] = []
     executor = _get_page_executor()
-    futures = {executor.submit(_fetch, c): c for c in chunks}
+    fetch = carry_call_scope(_fetch)
+    futures = {executor.submit(fetch, c): c for c in chunks}
     for future in as_completed(futures):
         try:
             rows.extend(future.result())
@@ -916,7 +919,8 @@ def _fetch_field_by_sys_id_parallel(
 
     result: Dict[str, str] = {}
     executor = _get_page_executor()
-    futures = {executor.submit(_fetch_one, sid): sid for sid in unique_ids}
+    fetch_one = carry_call_scope(_fetch_one)
+    futures = {executor.submit(fetch_one, sid): sid for sid in unique_ids}
     for future in as_completed(futures):
         try:
             sys_id, value = future.result()

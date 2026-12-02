@@ -63,18 +63,19 @@ def carry_call_scope(fn: Callable[..., T]) -> Callable[..., T]:
     return run
 
 
-def note_login_cancelled(instance: str, message: str) -> None:
-    """Record that *instance*'s login window in this call was closed or timed out.
+def note_login_cancelled(login: str, message: str) -> None:
+    """Record that *login*'s window in this call was closed or timed out.
 
-    Keyed by instance: a walk-away on one instance says nothing about another
-    the same call reads (compare_instances), and its message names its profile.
+    Keyed by login — instance AND profile, as AuthManager labels it: a walk-away
+    on one says nothing about another the same call uses (compare_instances, two
+    profiles on one host), and its message names its own profile.
     """
     scope = _SCOPE.get()
     if scope is not None:
-        scope[instance] = message
+        scope[login] = message
 
 
-def login_cancelled_this_call(instance: str) -> Optional[str]:
-    """The cancellation message if *instance* already lost its window in this call."""
+def login_cancelled_this_call(login: str) -> Optional[str]:
+    """The cancellation message if *login* already lost its window in this call."""
     scope = _SCOPE.get()
-    return scope.get(instance) if scope else None
+    return scope.get(login) if scope else None

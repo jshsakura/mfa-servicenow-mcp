@@ -36,7 +36,7 @@ _WALK_AWAY = ValueError(
 )
 
 
-def _browser_manager() -> AuthManager:
+def _browser_manager(profile_label=None) -> AuthManager:
     cfg = AuthConfig(
         type=AuthType.BROWSER,
         browser=BrowserAuthConfig(headless=False, timeout_seconds=10, session_ttl_minutes=30),
@@ -45,7 +45,7 @@ def _browser_manager() -> AuthManager:
         patch.object(AuthManager, "_ensure_playwright_ready"),
         patch.object(AuthManager, "_load_session_from_disk"),
     ):
-        mgr = AuthManager(cfg, "https://test.service-now.com")
+        mgr = AuthManager(cfg, "https://test.service-now.com", profile_label=profile_label)
     mgr._browser_cookie_header = None
     mgr._browser_cookie_expires_at = None
     mgr._browser_login_in_progress = False
@@ -116,11 +116,21 @@ class TestOneWindowPerCall:
         assert login.call_count == 1
         assert isinstance(headers, dict)
 
+    def test_another_profile_on_the_same_host_still_gets_its_window(self):
+        # Two profiles on one host are two logins; a walk-away on one says
+        # nothing about the other, and its message names the wrong profile.
+        first = _browser_manager(profile_label="dev_a")
+        second = _browser_manager(profile_label="dev_b")
+        with login_call_scope():
+            _get_headers_twice(first)
+            _outcomes, _restore, login = _get_headers_twice(second)
+        assert login.call_count == 1
+
     def test_without_a_scope_behaviour_is_unchanged(self):
         mgr = _browser_manager()
         outcomes, _restore, login = _get_headers_twice(mgr)
         assert login.call_count == 2
-        assert login_cancelled_this_call(mgr.instance_url) is None
+        assert login_cancelled_this_call(mgr._instance_profile_label()) is None
         assert all("LOGIN_CANCELLED_BY_USER" in msg for _, msg in outcomes)
 
 
@@ -190,26 +200,33 @@ class TestScopeIsPerCall:
 
 def test_every_thread_pool_in_the_package_carries_the_call_scope():
     """Pinned statically: a new pool that submits bare work re-opens the
-    one-window-per-call hole in every worker it starts."""
+    one-window-per-call hole in every worker it starts.
+
+    Every file is scanned — not only those naming ThreadPoolExecutor: the shared
+    page executor is reached through _get_page_executor() from other modules,
+    and two bare submissions hid in a file that only imported as_completed.
+    """
     import re
     from pathlib import Path
 
     import servicenow_mcp
 
     root = Path(servicenow_mcp.__file__).parent
+    submit = re.compile(
+        r"\b(?:\w*pool|\w*executor|_get_page_executor\(\))\.(?:submit|map)\(\s*([A-Za-z_][\w.]*)"
+    )
     bare = []
     for path in root.rglob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        if "ThreadPoolExecutor" not in text:
-            continue
-        for number, line in enumerate(text.splitlines(), 1):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
             code = line.split("#", 1)[0]
-            call = re.search(r"\b(?:pool|executor)\.(?:submit|map)\(\s*([A-Za-z_][\w.]*)", code)
-            if call and "carry_call_scope" not in code:
-                # A name bound from carry_call_scope on the previous line is fine.
-                previous = text.splitlines()[number - 2] if number > 1 else ""
-                if f"{call.group(1)} = carry_call_scope(" not in previous:
-                    bare.append(f"{path.relative_to(root)}:{number}")
+            call = submit.search(code)
+            if not call or "carry_call_scope" in code:
+                continue
+            # A name bound from carry_call_scope on the line before is fine.
+            previous = lines[number - 2] if number > 1 else ""
+            if f"{call.group(1)} = carry_call_scope(" not in previous:
+                bare.append(f"{path.relative_to(root)}:{number}")
     assert bare == [], f"pool work submitted without carry_call_scope: {bare}"
 
 
