@@ -27,6 +27,7 @@ from .badge import (
     show_badge_script,
 )
 from .evaluate import run_in_frames
+from .login import bring_forward_for_sign_in
 from .probe import PROBE_SCRIPT, dirty_script, drain_script, presence_script
 from .quiet_tab import open_tab, show_if_watched
 from .session import read_effective_user
@@ -1059,7 +1060,10 @@ def navigate(
                 # keyboard and mouse (quiet_tab.py).
                 page = open_tab(browser, context)
                 page.goto(url, wait_until="domcontentloaded")
-                shown = show_if_watched(page, state.pid)
+                # A tab waiting for a login or an MFA code is the one exception:
+                # nothing moves until the person types into it, so it comes forward.
+                signing_in = bring_forward_for_sign_in(page)
+                shown = signing_in or show_if_watched(page, state.pid)
                 # This tab exists because this session asked for it, so it is
                 # this session's from here on. Pinned only on tabs we created or
                 # already held: pinning a tab we merely landed on would turn a
@@ -1072,6 +1076,7 @@ def navigate(
                     "tab_is_mine": True,
                     "previous_url": (str(existing.url) if existing else None),
                     "tabs": len(context.pages),
+                    **({"sign_in_in_front": str(page.url)} if signing_in else {}),
                     **(
                         {}
                         if shown
@@ -1104,12 +1109,16 @@ def navigate(
             # session is about to acquire its first tab, so it is the one call
             # that must not go unrecorded.
             pin_tab(state, (pick.tab_id if pick else "") or _tab_id(page))
+            # The tab we reused may be behind another; a session that expired
+            # lands it on a login only the person can pass.
+            signing_in = bring_forward_for_sign_in(page)
             return {
                 "navigated": True,
                 "url": str(page.url),
                 "new_tab": False,
                 "tab_is_mine": True,
                 "previous_url": previous_url,
+                **({"sign_in_in_front": str(page.url)} if signing_in else {}),
             }
 
     return run_off_loop(_work, timeout_s=120.0)

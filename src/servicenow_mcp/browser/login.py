@@ -105,6 +105,7 @@ from ..auth._browser_dom import (
     _submit_ifl_identifier,
     _target_label,
 )
+from ..auth._url_predicates import _is_login_page_url
 from ..utils.instances import SSO_LOCATOR_PATH
 from ._offload import cdp_browser, require_playwright, run_off_loop
 from .window import WindowState
@@ -673,6 +674,99 @@ def _auto_login_sso(
         return {"status": "error", "error": str(exc)[:200]}
 
 
+# ---------------------------------------------------------------------------
+# A sign-in only the person can finish comes to the front
+# ---------------------------------------------------------------------------
+
+# A submit navigates; the MFA page is still arriving when the verdict returns.
+_SETTLE_MS = 3_000
+# ServiceNow's own sign-in fields only. A generic password input is not used
+# here: a page under test can hold one, and taking focus for it is the very
+# interruption quiet_tab.py exists to prevent. An unauthenticated request can
+# render the login form at the requested URL, so the URL alone is not enough.
+_SN_SIGN_IN = (
+    f"input#user_password, input[name='user_password'], {IFL_NEXT_SELECTOR}, {SSO_USER_FIELD}"
+)
+
+
+def needs_the_person(page: Any, instance_host: str = "") -> bool:
+    """Is this tab waiting for a person — a login form, an MFA code, an IdP?
+
+    URL first (login.do, validate_multifactor_auth_code.do and the rest), then
+    the page itself: ServiceNow's own sign-in fields. Never raises; unreadable
+    is False.
+    """
+    try:
+        url = str(page.url)
+    except Exception:  # noqa: BLE001 - a closed tab waits for nobody
+        return False
+    if not url.startswith("http"):
+        return False
+    if _is_login_page_url(url):
+        return True
+    host = (urlparse(url).hostname or "").lower()
+    if instance_host and host and host != instance_host.lower():
+        # Only ever asked about the tab this call drove to the instance: off
+        # the instance host it is standing at the identity provider.
+        return True
+    return any(_selector_exists(target, _SN_SIGN_IN) for target in _login_targets(page))
+
+
+def bring_forward_for_sign_in(page: Any, instance_host: str = "") -> bool:
+    """Bring *page* to the front when it waits for the person, and only then.
+
+    Tabs open behind on purpose (quiet_tab.py): work in the window must not take
+    the keyboard while the person is typing elsewhere. A login or an MFA code is
+    the opposite case — nothing moves until the person types into THAT tab, and
+    a challenge sitting in a background tab was measured going unseen while the
+    agent said "enter the code in the window" (the person did not know one was
+    open). So this one state takes focus. Never raises.
+    """
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=_SETTLE_MS)
+    except Exception:  # noqa: BLE001 - still loading is fine; read what is there
+        pass
+    if not needs_the_person(page, instance_host):
+        return False
+    try:
+        page.bring_to_front()
+    except Exception as exc:  # noqa: BLE001 - the hint still tells them where
+        logger.debug("Could not bring the sign-in tab forward: %s", exc)
+        return False
+    return True
+
+
+def show_sign_in(state: WindowState, *, driven_url: str = "") -> Optional[str]:
+    """After a login attempt: bring the tab that still needs the person forward.
+
+    Looks at every tab on the instance (the session is the window's, so any of
+    them can be the one standing at the challenge) and the tab this call drove.
+    Returns that tab's URL when it was brought forward, else None. Never raises.
+    """
+
+    def _work() -> Optional[str]:
+        with cdp_browser(state.cdp_endpoint) as browser:
+            if not browser.contexts:
+                return None
+            pages = _real_pages(browser.contexts[0].pages)
+            host = (state.instance_host or "").lower()
+            candidates = [p for p in pages if host and host in str(p.url).lower()]
+            driven, _ = _login_page(pages, driven_url=driven_url)
+            if driven is not None and driven not in candidates:
+                candidates.append(driven)
+            for page in candidates:
+                only_host = state.instance_host if page is driven else ""
+                if bring_forward_for_sign_in(page, only_host):
+                    return str(page.url)
+            return None
+
+    try:
+        return run_off_loop(_work, timeout_s=30.0)
+    except Exception as exc:  # noqa: BLE001 - focus is a courtesy, never a failure
+        logger.debug("Could not check the window for a pending sign-in: %s", exc)
+        return None
+
+
 def describe(result: Dict[str, Any]) -> Optional[str]:
     """One line for the caller to pass on, or None when there is nothing to say."""
     status = result.get("status")
@@ -788,10 +882,13 @@ __all__ = [
     "SSO_USER_FIELD",
     "already_attempted",
     "auto_login",
+    "bring_forward_for_sign_in",
     "configured_username",
     "describe",
+    "needs_the_person",
     "record_attempt",
     "release_attempt",
     "saved_credentials",
+    "show_sign_in",
     "sso_login",
 ]
