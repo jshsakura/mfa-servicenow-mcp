@@ -1973,6 +1973,9 @@ class FakePage(FakeTarget):
     def wait_for_load_state(self, state=None, timeout=None):
         return None
 
+    def evaluate(self, script):
+        return self.url if "location.href" in script else 1
+
 
 # ---------------------------------------------------------------------------
 # login.py — credentials, the one-attempt claim, filling

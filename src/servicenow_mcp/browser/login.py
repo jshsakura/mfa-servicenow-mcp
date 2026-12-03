@@ -321,6 +321,21 @@ def _is_session_timeout(url: str) -> bool:
         return False
 
 
+def _live_url(page: Any) -> Optional[str]:
+    """The document's address, asked of the page itself. None mid-navigation.
+
+    Not ``page.url``: sync Playwright only applies navigation events while a
+    call is in flight, so between sleeps it is a cache. Measured on the debug
+    window: a sleep-and-read loop saw session_timeout.do for 30 s after the
+    page had moved on to the login form; the move arrived with the next call.
+    """
+    try:
+        href = page.evaluate("location.href")
+    except Exception:  # noqa: BLE001 - mid-navigation: the context is gone
+        return None
+    return href if isinstance(href, str) else None
+
+
 def _settle(page: Any, timeout_s: Optional[float] = None) -> bool:
     """Has the page finished loading and stopped navigating? False if it never did.
 
@@ -335,11 +350,11 @@ def _settle(page: Any, timeout_s: Optional[float] = None) -> bool:
         remaining_ms = max(1, int((deadline - time.time()) * 1000))
         try:
             page.wait_for_load_state("load", timeout=remaining_ms)
-            url = str(page.url)
         except Exception as exc:  # noqa: BLE001 - still loading at the deadline
             logger.debug("The login page did not finish loading: %s", exc)
             return False
-        if url == last and not _is_session_timeout(url):
+        url = _live_url(page)
+        if url is not None and url == last and not _is_session_timeout(url):
             steady += 1
             if steady >= _SETTLE_STABLE_READS:
                 return True
@@ -386,11 +401,8 @@ def _submit_expired(page: Any, navigations: _Navigations, accepted: Optional[boo
     A login that went through and stayed gone is an acceptance, whatever it
     passed on the way.
     """
-    try:
-        if _is_session_timeout(str(page.url)):
-            return True
-    except Exception:  # noqa: BLE001
-        pass
+    if _is_session_timeout(_live_url(page) or ""):
+        return True
     return accepted is not True and any(_is_session_timeout(u) for u in navigations.urls)
 
 
