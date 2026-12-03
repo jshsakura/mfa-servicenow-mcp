@@ -53,6 +53,16 @@ class TestNeedsThePerson:
         page = FakePage(f"https://{HOST}/incident_list.do", fields={"input#user_password"})
         assert login.needs_the_person(page) is True
 
+    def test_the_stop_after_a_login_that_worked_does_not(self):
+        # Measured: auto-login succeeded and the window came forward at
+        # login_redirect.do, on its way to the requested page.
+        page = FakePage(f"https://{HOST}/login_redirect.do?sysparm_stack=no")
+        assert login.needs_the_person(page) is False
+
+    def test_a_form_on_that_stop_still_does(self):
+        page = FakePage(f"https://{HOST}/login_redirect.do", fields={"input#user_password"})
+        assert login.needs_the_person(page) is True
+
     def test_a_signed_in_page_does_not(self):
         assert login.needs_the_person(FakePage(f"https://{HOST}/now/nav/ui/home")) is False
 

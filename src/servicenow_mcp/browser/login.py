@@ -825,6 +825,9 @@ _SN_SIGN_IN = (
 )
 
 
+_PASSING_THROUGH = frozenset({"/login_redirect.do"})
+
+
 def needs_the_person(page: Any, instance_host: str = "") -> bool:
     """Is this tab waiting for a person — a login form, an MFA code, an IdP?
 
@@ -833,11 +836,17 @@ def needs_the_person(page: Any, instance_host: str = "") -> bool:
     is False.
     """
     try:
-        url = str(page.url)
+        url = _live_url(page) or str(page.url)
     except Exception:  # noqa: BLE001 - a closed tab waits for nobody
         return False
     if not url.startswith("http"):
         return False
+    path = (urlparse(url).path or "").lower()
+    if path in _PASSING_THROUGH:
+        # Where a login that just WORKED passes on its way to the page (measured:
+        # the window was brought forward there right after signing in). Only a
+        # form actually showing on it waits for the person.
+        return any(_selector_exists(target, _SN_SIGN_IN) for target in _login_targets(page))
     if _is_login_page_url(url) or _is_session_timeout(url):
         return True
     host = (urlparse(url).hostname or "").lower()
