@@ -149,6 +149,7 @@ from servicenow_mcp.policies.write_guards import (  # noqa: E402
     _PUBLISH_CLASS_TOOLS,
     ALLOW_DUPLICATE_FIELD,
     ARG_TRIGGERED_WRITE_ARGS,
+    BASE_MOD_COUNT_FIELD,
     CONFIRM_PUBLISH_FIELD,
     CONFIRM_PUBLISH_VALUE,
     MANAGE_READ_ACTIONS,
@@ -156,6 +157,7 @@ from servicenow_mcp.policies.write_guards import (  # noqa: E402
     MUTATING_TOOL_PREFIXES,
     READ_ONLY_MANAGE_TOOLS,
     is_arg_triggered_write,
+    supports_version_precondition,
 )
 
 
@@ -1372,6 +1374,17 @@ class ServiceNowMCP:
             # marking it required would block the reads that share the tool.
             if publish_condition is None and CONFIRM_PUBLISH_FIELD not in required:
                 required.append(CONFIRM_PUBLISH_FIELD)
+
+        if supports_version_precondition(tool_name, schema):
+            properties[BASE_MOD_COUNT_FIELD] = {
+                "type": "integer",
+                "minimum": 0,
+                "description": (
+                    "Optional last-read version for one existing record. A matching fresh "
+                    "server version avoids the recent-editor wait; a stale or unverifiable "
+                    "version blocks. Pre-write check, not an atomic lock."
+                ),
+            }
 
         schema_with_confirm["properties"] = properties
         schema_with_confirm["required"] = required

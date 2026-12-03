@@ -1184,6 +1184,63 @@ class _ConfirmSetParams(BaseModel):
     confirm_update_set: str | None = None
 
 
+@pytest.mark.parametrize(
+    "version,approved,allowed", [(7, True, True), (6, True, False), (7, False, False)]
+)
+def test_record_version_precondition_through_dispatch(
+    monkeypatch, tmp_path, version, approved, allowed
+):
+    from unittest.mock import Mock
+
+    from servicenow_mcp.policies import write_guards
+
+    server = _build_server(monkeypatch, tmp_path)
+
+    class IncidentCommentParams(BaseModel):
+        model_config = {"extra": "forbid"}
+        action: str
+        incident_id: str
+        comment: str
+
+    seen = []
+
+    def record_comment(_config, _auth_manager, params):
+        seen.append(params.model_dump())
+        return {"success": True}
+
+    server.tool_definitions["manage_incident"] = (
+        record_comment,
+        IncidentCommentParams,
+        dict,
+        "comment test",
+        "raw_dict",
+    )
+    audit_read = Mock(return_value=({"sys_mod_count": "7"}, None))
+    monkeypatch.setattr(write_guards, "_fetch_record_audit", audit_read)
+    monkeypatch.setattr(
+        server.auth_manager,
+        "make_request",
+        Mock(side_effect=AssertionError("No live HTTP in test")),
+    )
+    arguments = {
+        "action": "comment",
+        "incident_id": "INC001",
+        "comment": "synthetic",
+        "base_mod_count": version,
+    }
+    if approved:
+        arguments["confirm"] = "approve"
+
+    if allowed:
+        asyncio.run(server._call_tool_impl("manage_incident", arguments))
+        assert seen == [{"action": "comment", "incident_id": "INC001", "comment": "synthetic"}]
+    else:
+        with pytest.raises(ValueError, match="Record version changed|confirm"):
+            asyncio.run(server._call_tool_impl("manage_incident", arguments))
+        assert seen == []
+    assert audit_read.call_count == int(approved)
+
+
 def test_confirm_update_set_reaches_a_tool_that_declares_it(monkeypatch, tmp_path):
     """The per-record gate in manage_portal_component reads confirm_update_set
     itself. The server used to strip it as a G11-only field before dispatch, so
