@@ -131,6 +131,12 @@ _CONCURRENT_EDIT_REGISTRY: Dict[str, _EditTarget] = {
         frozenset({"update"}),
         table_fn=lambda args: str(args.get("table") or "").strip() or None,
     ),
+    "manage_config_record": _EditTarget(
+        None,
+        "record_id",
+        frozenset({"update", "delete"}),
+        table_fn=lambda args: str(args.get("table") or "").strip() or None,
+    ),
     # target=provider|dependency selects the record table; link/unlink touch m2m
     # junctions (ambiguous) and stay fail-open, so they're not listed here.
     "manage_widget_dependency": _EditTarget(
@@ -347,6 +353,7 @@ MANAGE_READ_ACTIONS: Dict[str, frozenset] = {
     # Deletes and multi-record updates run only with a token from these.
     "manage_portal_action": frozenset({"preview_update", "preview_delete"}),
     "manage_mobile_config": frozenset({"get"}),
+    "manage_config_record": frozenset({"get", "preview_delete"}),
     "manage_changeset": frozenset({"get"}),
     "manage_user": frozenset({"get", "list"}),
     "manage_group": frozenset({"list"}),
@@ -1011,7 +1018,12 @@ _G11_REPEAT_WINDOW_S = 600.0
 # lands, so asking about it is asking the wrong question (measured: a create with
 # update_set=<new set> was refused over the set it was about to leave).
 _SWITCHES_TO_NAMED_SET = frozenset(
-    {"manage_portal_action", "manage_portal_component", "manage_mobile_config"}
+    {
+        "manage_portal_action",
+        "manage_portal_component",
+        "manage_mobile_config",
+        "manage_config_record",
+    }
 )
 
 
