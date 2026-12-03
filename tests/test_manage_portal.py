@@ -260,14 +260,14 @@ class TestComponentDispatch:
             )
             assert m.call_args.kwargs["name"] == "hdr"
 
-    def test_create_theme(self):
-        with patch("servicenow_mcp.services.portal_component.create_css_theme") as m:
+    def test_create_stylesheet(self):
+        with patch("servicenow_mcp.services.portal_component.create_stylesheet") as m:
             m.return_value = {"success": True}
             manage_portal_component(
                 _config(),
                 MagicMock(),
                 ManagePortalComponentParams(
-                    action="create_theme", name="dark", scope="s1", css="body{}"
+                    action="create_stylesheet", name="dark", scope="s1", css="body{}"
                 ),
             )
             assert m.call_args.kwargs["name"] == "dark"

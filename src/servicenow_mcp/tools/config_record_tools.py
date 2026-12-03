@@ -63,7 +63,15 @@ _CREATED_WITH_VERSION_S = 300
 # Field types that hold code. Written through the source tools (download, diff,
 # update_remote_from_local) or the table's own tool, never as a plain value.
 _CODE_TYPES = frozenset(
-    {"script", "script_plain", "script_server", "script_client", "html_script", "email_script"}
+    {
+        "script",
+        "script_plain",
+        "script_server",
+        "script_client",
+        "html_script",
+        "email_script",
+        "css",
+    }
 )
 
 # Tables another tool owns: it knows their dependents, sync or gate.
@@ -92,6 +100,7 @@ _OWNED_BY: Dict[str, str] = {
     "sys_update_set": "manage_changeset",
     "sp_widget": "the source tools (download, diff, update_remote_from_local)",
     "sp_angular_provider": "the source tools (download, diff, update_remote_from_local)",
+    "sp_css": "manage_portal_component action='create_stylesheet' (css body: update_code)",
     "sp_page": "manage_portal_layout",
     "sys_ux_list": "manage_ux_list",
     **{kind.table: f"manage_portal_action kind='{name}'" for name, kind in KINDS.items()},

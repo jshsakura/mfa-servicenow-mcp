@@ -6,9 +6,9 @@ import pytest
 
 from servicenow_mcp.services.portal_component import (
     create_angular_provider,
-    create_css_theme,
     create_header_footer,
     create_ng_template,
+    create_stylesheet,
     create_ui_page,
     create_widget,
 )
@@ -194,7 +194,7 @@ class TestCreateHeaderFooter:
 
 
 # ---------------------------------------------------------------------------
-# create_css_theme
+# create_stylesheet
 # ---------------------------------------------------------------------------
 class TestCreateCssTheme:
     @patch("servicenow_mcp.services.portal_component.sn_query_page", return_value=([], 0))
@@ -203,7 +203,7 @@ class TestCreateCssTheme:
         mock_auth.make_request.return_value = _mock_response(
             {"result": {"sys_id": "cs1", "name": "Dark"}}
         )
-        result = create_css_theme(mock_config, mock_auth, name="Dark", scope=SCOPE)
+        result = create_stylesheet(mock_config, mock_auth, name="Dark", scope=SCOPE)
         assert result["success"] is True
 
     @patch("servicenow_mcp.services.portal_component.sn_query_page", return_value=([], 0))
@@ -212,7 +212,7 @@ class TestCreateCssTheme:
         mock_auth.make_request.return_value = _mock_response(
             {"result": {"sys_id": "cs2", "name": "Light"}}
         )
-        result = create_css_theme(
+        result = create_stylesheet(
             mock_config, mock_auth, name="Light", scope=SCOPE, css="body{color:red}"
         )
         assert result["success"] is True
@@ -224,7 +224,7 @@ class TestCreateCssTheme:
         return_value=([{"sys_id": "dup"}], 1),
     )
     def test_duplicate_blocked(self, mock_query, mock_config, mock_auth):
-        result = create_css_theme(mock_config, mock_auth, name="Dark", scope=SCOPE)
+        result = create_stylesheet(mock_config, mock_auth, name="Dark", scope=SCOPE)
         assert result["success"] is False
 
 

@@ -262,7 +262,7 @@ def create_header_footer(
     }
 
 
-def create_css_theme(
+def create_stylesheet(
     config: ServerConfig,
     auth_manager: AuthManager,
     *,
@@ -274,7 +274,7 @@ def create_css_theme(
     if existing:
         return {
             "success": False,
-            "message": f"CSS theme '{name}' already exists in this scope.",
+            "message": f"Style sheet '{name}' already exists in this scope.",
             "existing_sys_id": existing.get("sys_id"),
         }
 
@@ -289,7 +289,7 @@ def create_css_theme(
     record = result["result"]
     return {
         "success": True,
-        "message": f"Created CSS theme: {record.get('name')}",
+        "message": f"Created style sheet: {record.get('name')}",
         **_scope_info(result),
         "sys_id": record.get("sys_id"),
         "name": record.get("name"),

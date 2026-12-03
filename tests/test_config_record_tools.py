@@ -43,6 +43,7 @@ DICTIONARY = [
     _dict_row("type", "choice", mandatory="true", choice="1"),
     _dict_row("order", "integer"),
     _dict_row("script", "script"),
+    _dict_row("css_body", "css"),
 ]
 
 
@@ -228,6 +229,7 @@ class TestWhichTables:
             (["sys_security_acl", "sys_metadata"], "security or platform"),
             (["sys_hub_flow", "sys_metadata"], "manage_flow_designer"),
             (["sys_sg_data_item", "sys_metadata"], "manage_mobile_config"),
+            (["sp_css", "sys_metadata"], "create_stylesheet"),
         ],
     )
     def test_refused_before_any_write(self, cfg, ancestry, expect):
@@ -260,6 +262,8 @@ class TestFieldChecks:
         [
             ({**NEW_TAB, "tab_nme": "x"}, "no column(s) ['tab_nme']"),
             ({**NEW_TAB, "script": "answer = true;"}, "hold code"),
+            # A CSS body is source: synced and diffed like a script, never a plain value.
+            ({**NEW_TAB, "css_body": ".x { color: red; }"}, "hold code"),
             ({"parent": PARENT_ID, "type": "related"}, "requires ['tab_name']"),
             ({**NEW_TAB, "parent": "Ticket config"}, "pass a sys_id"),
             ({**NEW_TAB, "parent": "ffff6666aaaa7777bbbb8888cccc9999"}, "no x_myapp_parent_config"),

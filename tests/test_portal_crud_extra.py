@@ -235,11 +235,11 @@ class TestManagePortalComponentDispatch:
         assert mock_create.call_args.kwargs["template"] == "<header/>"
         assert mock_create.call_args.kwargs["css"] == ".h{}"
 
-    @patch("servicenow_mcp.services.portal_component.create_css_theme")
-    def test_create_theme_with_css(self, mock_create, mock_config, mock_auth):
+    @patch("servicenow_mcp.services.portal_component.create_stylesheet")
+    def test_create_stylesheet_with_css(self, mock_create, mock_config, mock_auth):
         mock_create.return_value = {"success": True, "sys_id": "cs1"}
         params = ManagePortalComponentParams(
-            action="create_theme",
+            action="create_stylesheet",
             name="Dark",
             scope=SCOPE,
             css="body{color:red}",

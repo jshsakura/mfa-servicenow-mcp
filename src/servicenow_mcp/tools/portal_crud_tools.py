@@ -662,7 +662,7 @@ class ManagePortalComponentParams(BaseModel):
       create_widget:        name, scope
       create_provider:      name, script, scope
       create_header_footer: name, scope
-      create_theme:         name, scope
+      create_stylesheet:    name, scope (an sp_css Style Sheet; css optional)
       create_ng_template:   template_id, template, scope
       create_ui_page:       name, scope
       update_code:          table, sys_id, update_data
@@ -674,7 +674,7 @@ class ManagePortalComponentParams(BaseModel):
         "create_widget",
         "create_provider",
         "create_header_footer",
-        "create_theme",
+        "create_stylesheet",
         "create_ng_template",
         "create_ui_page",
         "update_code",
@@ -751,7 +751,7 @@ class ManagePortalComponentParams(BaseModel):
         if a in (
             "create_widget",
             "create_header_footer",
-            "create_theme",
+            "create_stylesheet",
             "create_ui_page",
         ):
             if not self.name:
@@ -793,7 +793,7 @@ _CREATE_ACTION_TABLE = {
     "clone_header_footer": "sp_header_footer",
     "create_angular_provider": "sp_angular_provider",
     "create_header_footer": "sp_header_footer",
-    "create_css_theme": "sp_css",
+    "create_stylesheet": "sp_css",
     "create_ng_template": "sp_ng_template",
     "create_ui_page": "sys_ui_page",
     "create_page": "sp_page",
@@ -996,11 +996,11 @@ def manage_portal_component(
             if v is not None:
                 kw[f] = v
         return _attach(_comp_svc.create_header_footer(config, auth_manager, **kw))
-    if a == "create_theme":
+    if a == "create_stylesheet":
         kw = {"name": params.name, "scope": params.scope}
         if params.css is not None:
             kw["css"] = params.css
-        return _attach(_comp_svc.create_css_theme(config, auth_manager, **kw))
+        return _attach(_comp_svc.create_stylesheet(config, auth_manager, **kw))
     if a == "create_ng_template":
         kw = {
             "template_id": params.template_id,
