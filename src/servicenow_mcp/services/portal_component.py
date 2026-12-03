@@ -287,12 +287,65 @@ def create_stylesheet(
         return result
 
     record = result["result"]
-    return {
+    out = {
         "success": True,
         "message": f"Created style sheet: {record.get('name')}",
         **_scope_info(result),
         "sys_id": record.get("sys_id"),
         "name": record.get("name"),
+    }
+    out.update(_css_include_of(config, auth_manager, str(record.get("sys_id") or ""), scope))
+    return out
+
+
+def _css_include_of(
+    config: ServerConfig, auth_manager: AuthManager, css_id: str, scope: str
+) -> Dict[str, Any]:
+    """The CSS include the platform adds for a new style sheet, and the call after it.
+
+    Measured on a PDI: inserting an sp_css makes the platform insert its
+    sp_css_include (source=local), captured in the same update set. Creating a
+    second one is the duplicate an agent reaches for next, so it is read back
+    and named here, with the theme link that actually remains to be made.
+    """
+    invalidate_query_cache(table="sp_css_include")
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sp_css_include",
+            query=f"sp_css={css_id}",
+            fields="sys_id,name",
+            limit=2,
+            offset=0,
+            fail_silently=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - say it was not read; never "none"
+        return {
+            "css_include": None,
+            "next": (
+                f"Could not read the CSS include ServiceNow adds for it ({exc}). Look in "
+                f"sp_css_include where sp_css={css_id} before creating one."
+            ),
+        }
+    if not rows:
+        return {
+            "css_include": None,
+            "next": (
+                "No CSS include was added for it. Create one: manage_config_record("
+                f"action='create', table='sp_css_include', scope='{scope}', fields={{'name': "
+                f"'<name>', 'source': 'local', 'sp_css': '{css_id}'}}, unique_on=['sp_css'])"
+            ),
+        }
+    include = str(rows[0].get("sys_id") or "")
+    return {
+        "css_include": include,
+        "next": (
+            "ServiceNow added its CSS include. To put it on a theme: manage_config_record("
+            f"action='create', table='m2m_sp_theme_css_include', scope='{scope}', fields="
+            f"{{'sp_theme': '<theme sys_id>', 'sp_css_include': '{include}', 'order': 100}}, "
+            "unique_on=['sp_theme', 'sp_css_include'])"
+        ),
     }
 
 

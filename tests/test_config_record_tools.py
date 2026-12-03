@@ -247,6 +247,10 @@ class TestWhichTables:
         assert expect in out["message"]
         assert server.writes == []
 
+    def test_a_stylesheet_is_only_created_elsewhere(self):
+        # Read, rename and delete stay here; only the create has a better home.
+        assert cr._table_refusal(["sp_css", "sys_metadata"]) is None
+
     def test_unreadable_hierarchy_refuses(self, cfg):
         server = FakeServer(_rows())
         out = _call(

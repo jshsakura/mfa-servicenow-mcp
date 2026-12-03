@@ -100,10 +100,14 @@ _OWNED_BY: Dict[str, str] = {
     "sys_update_set": "manage_changeset",
     "sp_widget": "the source tools (download, diff, update_remote_from_local)",
     "sp_angular_provider": "the source tools (download, diff, update_remote_from_local)",
-    "sp_css": "manage_portal_component action='create_stylesheet' (css body: update_code)",
     "sp_page": "manage_portal_layout",
     "sys_ux_list": "manage_ux_list",
     **{kind.table: f"manage_portal_action kind='{name}'" for name, kind in KINDS.items()},
+}
+# Tables whose CREATE belongs to another tool; get, update and delete stay here.
+_CREATED_WITH: Dict[str, str] = {
+    # Measured: inserting an sp_css makes the platform add its sp_css_include.
+    "sp_css": "manage_portal_component action='create_stylesheet' (it also makes the CSS include)",
 }
 _OWNED_BY_PREFIX: Tuple[Tuple[str, str], ...] = (
     ("sys_hub_", "manage_flow_designer"),
@@ -494,6 +498,8 @@ def _duplicates(config, auth_manager, table: str, body: Dict[str, str], keys: Li
 
 def _create(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str, Any]:
     table = params.table
+    if table in _CREATED_WITH:
+        return _fail(f"A new {table} is created with {_CREATED_WITH[table]}, not here.")
     desc = _describe(config, auth_manager, table)
     if desc.get("error"):
         return _fail(desc["error"])

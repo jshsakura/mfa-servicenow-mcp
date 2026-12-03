@@ -196,7 +196,7 @@ class TestCreateHeaderFooter:
 # ---------------------------------------------------------------------------
 # create_stylesheet
 # ---------------------------------------------------------------------------
-class TestCreateCssTheme:
+class TestCreateStylesheet:
     @patch("servicenow_mcp.services.portal_component.sn_query_page", return_value=([], 0))
     @patch("servicenow_mcp.services.portal_component.invalidate_query_cache")
     def test_minimal(self, mock_cache, mock_query, mock_config, mock_auth):
@@ -226,6 +226,39 @@ class TestCreateCssTheme:
     def test_duplicate_blocked(self, mock_query, mock_config, mock_auth):
         result = create_stylesheet(mock_config, mock_auth, name="Dark", scope=SCOPE)
         assert result["success"] is False
+
+    @patch("servicenow_mcp.services.portal_component.invalidate_query_cache")
+    def test_names_the_include_the_platform_added_and_the_theme_link(
+        self, mock_cache, mock_config, mock_auth
+    ):
+        # Measured: the insert makes the platform add the sp_css_include itself.
+        mock_auth.make_request.return_value = _mock_response(
+            {"result": {"sys_id": "cs3", "name": "Dark"}}
+        )
+        reads = iter([([], 0), ([{"sys_id": "inc1", "name": "Dark"}], 1)])
+        with patch(
+            "servicenow_mcp.services.portal_component.sn_query_page",
+            side_effect=lambda *a, **k: next(reads),
+        ):
+            result = create_stylesheet(mock_config, mock_auth, name="Dark", scope=SCOPE)
+        assert result["css_include"] == "inc1"
+        assert "m2m_sp_theme_css_include" in result["next"] and "inc1" in result["next"]
+
+    @patch("servicenow_mcp.services.portal_component.invalidate_query_cache")
+    def test_an_unread_include_is_not_reported_as_missing(self, mock_cache, mock_config, mock_auth):
+        mock_auth.make_request.return_value = _mock_response(
+            {"result": {"sys_id": "cs4", "name": "Dark"}}
+        )
+
+        def reads(*a, **k):
+            if k.get("table") == "sp_css_include":
+                raise RuntimeError("403")
+            return ([], 0)
+
+        with patch("servicenow_mcp.services.portal_component.sn_query_page", side_effect=reads):
+            result = create_stylesheet(mock_config, mock_auth, name="Dark", scope=SCOPE)
+        assert result["success"] is True and result["css_include"] is None
+        assert "Could not read" in result["next"]
 
 
 # ---------------------------------------------------------------------------
