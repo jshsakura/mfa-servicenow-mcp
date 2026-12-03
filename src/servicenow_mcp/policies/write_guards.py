@@ -48,8 +48,10 @@ Removed (delegated to ServiceNow / session):
   G1, G2, G5 — Update set membership/size policing. Each user's session
                writes only to their own current update set. Self-management.
 
-Deferred:
-  G4 — Optimistic locking via sys_mod_count.
+G3/G8 also accept sn_write.base_mod_count (and its manage-tool counterparts):
+a matching freshly fetched record version
+replaces the recent-editor heuristic. This is a pre-write check, not an atomic
+compare-and-write; a server-side conditional write remains a separate concern.
 """
 
 import logging
@@ -218,6 +220,7 @@ ENV_WRITE_GUARDS = "SERVICENOW_WRITE_GUARDS"  # master toggle ("off" disables al
 ENV_CONCURRENT_WINDOW_MIN = "SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN"
 ENV_CONCURRENT_GUARD = "SERVICENOW_CONCURRENT_EDIT_GUARD"  # disables G3+G8 only
 DEFAULT_CONCURRENT_WINDOW_MIN = 10
+BASE_MOD_COUNT_FIELD = "base_mod_count"
 
 # Opt-in fail-CLOSED for the concurrent-edit guard. Default is fail-open: if the
 # pre-write audit read cannot run (network error, ACL denial, 5xx), the guard
@@ -431,6 +434,22 @@ class WriteGuardContext:
         self.server = server
         self.tool_name = tool_name
         self.arguments = arguments
+        self.version_checked = False
+
+
+def supports_version_precondition(tool_name: str, schema: Dict[str, Any]) -> bool:
+    """Whether a tool has a single-record target understood by G3/G8.
+
+    The schema advertises the option for mixed-action tools; the guard rejects
+    it on actions without an existing-record target instead of silently
+    ignoring a precondition.
+    """
+    return (
+        tool_name == "sn_write"
+        or tool_name in _CONCURRENT_EDIT_REGISTRY
+        or tool_name in _CONCURRENT_EDIT_REGISTRY_SECONDARY
+        or {"table", "sys_id"} <= schema.get("properties", {}).keys()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -556,7 +575,7 @@ def _parse_http_date(date_header: Optional[str]) -> Optional[datetime]:
 def _fetch_record_audit(
     ctx: WriteGuardContext, table: str, query: str
 ) -> Tuple[Optional[Dict[str, str]], Optional[datetime]]:
-    """LIVE fetch of the record's CURRENT sys_updated_by / sys_updated_on from
+    """LIVE fetch of the record's current audit and modification count from
     ServiceNow — NOT local cache, NOT the downloaded copy. A fresh remote
     table-API read at write time (encoded `query`, e.g. ``sys_id=...`` or
     ``sys_id=...^ORnumber=...``), so the concurrent-edit decision is made against
@@ -575,7 +594,7 @@ def _fetch_record_audit(
             "sysparm_offset": 0,
             "sysparm_display_value": "false",  # sys_updated_on stays raw UTC
             "sysparm_exclude_reference_link": "true",
-            "sysparm_fields": "sys_updated_by,sys_updated_on",
+            "sysparm_fields": "sys_updated_by,sys_updated_on,sys_mod_count",
         }
         if query:
             params["sysparm_query"] = query
@@ -674,12 +693,45 @@ def _g7_publish_extra_confirm(ctx: WriteGuardContext) -> None:
 def _check_concurrent_edit(
     ctx: WriteGuardContext, table: str, query: str, label: str, *, guard: str
 ) -> None:
-    """Shared concurrent-edit core: fetch the record's FRESH remote audit (via
-    `query`) and block if a DIFFERENT user edited it within the window. Fail-open
-    on any uncertainty (audit fetch failed, no editor, unparseable timestamp) —
-    a guard must never block a legitimate write on missing data, only on a
-    confirmed clash. `label` (e.g. "incident/INC001") is for the message only."""
+    """Check a last-read version, or fall back to the recent-editor heuristic.
+
+    An explicit version needs a matching fresh audit read and fails closed on
+    uncertainty. Without one, retain the time-window check and its configured
+    fail-open/closed behaviour. The label is for the message only.
+    """
+    versioned = BASE_MOD_COUNT_FIELD in ctx.arguments
+    expected = ctx.arguments.get(BASE_MOD_COUNT_FIELD)
+    if versioned and (type(expected) is not int or expected < 0):
+        raise PolicyViolation(
+            guard, f"{ctx.tool_name}.{BASE_MOD_COUNT_FIELD} must be a non-negative integer."
+        )
+
     target, server_now = _fetch_record_audit(ctx, table, query)
+    if versioned:
+        # An explicit precondition must never fail open, even when the default
+        # time-based heuristic does. Also check self-edits and old edits: the
+        # caller asked for this exact version, not merely a quiet time window.
+        actual: Any = (target or {}).get("sys_mod_count")
+        if isinstance(actual, str) and re.fullmatch(r"[0-9]+", actual):
+            actual = int(actual)
+        if type(actual) is not int or actual < 0:
+            raise PolicyViolation(
+                guard,
+                f"Could not verify {label} against {ctx.tool_name}.{BASE_MOD_COUNT_FIELD}: "
+                f"the live read did not return a valid {table}.sys_mod_count. "
+                f"Nothing was written; re-read the record before retrying.",
+            )
+        if actual != expected:
+            raise PolicyViolation(
+                guard,
+                f"Record version changed on {label}: expected {table}.sys_mod_count="
+                f"{expected}, found {actual}. Nothing was written. Re-read the affected "
+                f"fields, reapply your change, and pass the new version as "
+                f"{ctx.tool_name}.{BASE_MOD_COUNT_FIELD}.",
+            )
+        ctx.version_checked = True
+        return
+
     if target is None:
         # Distinguish "read FAILED" from "record legitimately absent":
         # _fetch_record_audit returns (None, None) only when the request itself
@@ -723,8 +775,10 @@ def _check_concurrent_edit(
         f"Concurrent edit detected on {label}.\n"
         f"  Last edited by '{other}' ~{int(elapsed)} min ago "
         f"(window: {window} min, current user: '{me}').\n"
-        f"Someone else's change would be overwritten. Re-fetch the record, "
-        f"reapply your change, then retry — or wait out the window.",
+        f"Re-fetch {table}.sys_mod_count and the affected fields, reapply your change, "
+        f"then retry with {ctx.tool_name}.{BASE_MOD_COUNT_FIELD} set to that integer "
+        f"— or wait out the window. The version is checked against a fresh live read; "
+        f"it is not an atomic lock.",
     )
 
 
@@ -1560,6 +1614,12 @@ def run_post_confirm_guards(server: Any, tool_name: str, arguments: Dict[str, An
         real clash (override with allow_duplicate='true').
     Raises PolicyViolation on a confirmed violation."""
     if not _guards_enabled():
+        if BASE_MOD_COUNT_FIELD in arguments:
+            raise PolicyViolation(
+                "G8",
+                f"Cannot check {tool_name}.{BASE_MOD_COUNT_FIELD} while write guards are "
+                f"disabled. Enable the guards before using an explicit version precondition.",
+            )
         return
     if _is_read_only(tool_name, arguments):
         return
@@ -1572,6 +1632,13 @@ def run_post_confirm_guards(server: Any, tool_name: str, arguments: Dict[str, An
     _g3_concurrent_edit(ctx)
     _g8_generic_concurrent_edit(ctx)
     _g8_registry_concurrent_edit(ctx)
+    if BASE_MOD_COUNT_FIELD in arguments and not ctx.version_checked:
+        raise PolicyViolation(
+            "G8",
+            f"{tool_name}.{BASE_MOD_COUNT_FIELD} requires one existing-record target "
+            f"checked by the concurrent-edit guard. This action has no such target "
+            f"or that guard is disabled; remove the precondition only if it is unintended.",
+        )
     _g9_duplicate_create(ctx)
 
 
@@ -1594,5 +1661,6 @@ def strip_post_confirm_fields(
     return {
         k: v
         for k, v in arguments.items()
-        if k in kept or k not in (ALLOW_DUPLICATE_FIELD, CONFIRM_UPDATE_SET_FIELD)
+        if k in kept
+        or k not in (ALLOW_DUPLICATE_FIELD, CONFIRM_UPDATE_SET_FIELD, BASE_MOD_COUNT_FIELD)
     }
