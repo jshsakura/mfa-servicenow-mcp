@@ -662,7 +662,7 @@ class ManagePortalComponentParams(BaseModel):
       create_widget:        name, scope
       create_provider:      name, script, scope
       create_header_footer: name, scope
-      create_stylesheet:    name, scope (an sp_css Style Sheet; css optional)
+      create_stylesheet:    name, scope (an sp_css Style Sheet; css, theme optional)
       create_ng_template:   template_id, template, scope
       create_ui_page:       name, scope
       update_code:          table, sys_id, update_data
@@ -697,6 +697,10 @@ class ManagePortalComponentParams(BaseModel):
     )
     template: Optional[str] = Field(default=None)
     css: Optional[str] = Field(default=None)
+    theme: Optional[str] = Field(
+        default=None,
+        description="create_stylesheet: also put it on this theme (sp_theme name or sys_id)",
+    )
     script: Optional[str] = Field(default=None)
     client_script: Optional[str] = Field(default=None)
     link: Optional[str] = Field(default=None)
@@ -1000,6 +1004,8 @@ def manage_portal_component(
         kw = {"name": params.name, "scope": params.scope}
         if params.css is not None:
             kw["css"] = params.css
+        if params.theme:
+            kw["theme"] = params.theme
         return _attach(_comp_svc.create_stylesheet(config, auth_manager, **kw))
     if a == "create_ng_template":
         kw = {

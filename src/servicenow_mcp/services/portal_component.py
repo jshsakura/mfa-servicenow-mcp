@@ -269,6 +269,7 @@ def create_stylesheet(
     name: str,
     scope: str,
     css: Optional[str] = None,
+    theme: Optional[str] = None,
 ) -> Dict[str, Any]:
     existing = _check_duplicate(config, auth_manager, "sp_css", "name", name, scope)
     if existing:
@@ -277,6 +278,13 @@ def create_stylesheet(
             "message": f"Style sheet '{name}' already exists in this scope.",
             "existing_sys_id": existing.get("sys_id"),
         }
+    theme_row: Optional[Dict[str, Any]] = None
+    if theme:
+        # Resolved BEFORE anything is created: a theme that is not there must
+        # not leave a style sheet behind with nothing attached.
+        theme_row, problem = _resolve_theme(config, auth_manager, theme)
+        if problem:
+            return {"success": False, "message": f"Nothing was created: {problem}"}
 
     body: Dict[str, Any] = {"name": name, "sys_scope": scope}
     if css is not None:
@@ -295,6 +303,93 @@ def create_stylesheet(
         "name": record.get("name"),
     }
     out.update(_css_include_of(config, auth_manager, str(record.get("sys_id") or ""), scope))
+    if theme_row is not None:
+        out.update(_link_to_theme(config, auth_manager, theme_row, out.get("css_include")))
+    return out
+
+
+def _resolve_theme(
+    config: ServerConfig, auth_manager: AuthManager, theme: str
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """(theme row, None) for exactly one sp_theme by sys_id or name; else (None, why)."""
+    key = "sys_id" if re.fullmatch(r"[0-9a-f]{32}", theme) else "name"
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sp_theme",
+            query=f"{key}={theme}",
+            fields="sys_id,name",
+            limit=2,
+            offset=0,
+            fail_silently=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return None, f"could not read sp_theme '{theme}' ({exc})."
+    if not rows:
+        return None, f"no sp_theme with {key} '{theme}'."
+    if len(rows) > 1:
+        return None, f"more than one sp_theme is named '{theme}'; pass its sys_id."
+    return rows[0], None
+
+
+def _link_to_theme(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    theme_row: Dict[str, Any],
+    include: Optional[str],
+) -> Dict[str, Any]:
+    """Put the include on the theme, after the theme's existing style sheets."""
+    theme_id = str(theme_row.get("sys_id") or "")
+    theme_name = theme_row.get("name") or theme_id
+    if not include:
+        return {"theme_linked": False, "theme": theme_name}
+    try:
+        links, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="m2m_sp_theme_css_include",
+            query=f"sp_theme={theme_id}",
+            fields="sys_id,sp_css_include,order",
+            limit=200,
+            offset=0,
+            fail_silently=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - unread links: do not guess an order
+        return {
+            "theme_linked": False,
+            "theme": theme_name,
+            "next": f"Could not read {theme_name}'s style sheets ({exc}); link it by hand.",
+        }
+    orders = []
+    for link in links:
+        if str(link.get("sp_css_include") or "") == include:
+            return {
+                "theme_linked": True,
+                "theme": theme_name,
+                "theme_link": link.get("sys_id"),
+                "next": f"Already on theme '{theme_name}'.",
+            }
+        try:
+            orders.append(int(link.get("order") or 0))
+        except ValueError:
+            pass
+    order = max(orders, default=0) + 100
+    result = _create_record(
+        config,
+        auth_manager,
+        "m2m_sp_theme_css_include",
+        {"sp_theme": theme_id, "sp_css_include": include, "order": order},
+    )
+    if not result["success"]:
+        return {"theme_linked": False, "theme": theme_name, "theme_error": result.get("message")}
+    out: Dict[str, Any] = {
+        "theme_linked": True,
+        "theme": theme_name,
+        "theme_link": result["result"].get("sys_id"),
+        "theme_order": order,
+    }
+    out["next"] = f"On theme '{theme_name}' at order {order}."
     return out
 
 

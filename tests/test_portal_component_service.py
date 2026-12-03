@@ -373,3 +373,86 @@ class TestCreateUiPage:
         mock_auth.make_request.side_effect = Exception("API error")
         result = create_ui_page(mock_config, mock_auth, name="new_page", scope=SCOPE)
         assert result["success"] is False
+
+
+# ---------------------------------------------------------------------------
+# create_stylesheet theme=...: one call puts it on the theme
+# ---------------------------------------------------------------------------
+THEME_ID = "aaaa1111bbbb2222cccc3333dddd4444"
+
+
+def _reads(tables):
+    def read(*a, **k):
+        rows = tables.get(k.get("table"), [])
+        if isinstance(rows, Exception):
+            raise rows
+        return (rows, len(rows))
+
+    return read
+
+
+def _created(mock_auth, *results):
+    mock_auth.make_request.side_effect = [_mock_response({"result": r}) for r in results]
+
+
+class TestStylesheetOnATheme:
+    @patch("servicenow_mcp.services.portal_component.invalidate_query_cache")
+    def test_linked_after_the_themes_existing_style_sheets(self, _c, mock_config, mock_auth):
+        _created(mock_auth, {"sys_id": "cs1", "name": "Dark"}, {"sys_id": "lnk1"})
+        tables = {
+            "sp_css": [],
+            "sp_theme": [{"sys_id": THEME_ID, "name": "Brand"}],
+            "sp_css_include": [{"sys_id": "inc1"}],
+            "m2m_sp_theme_css_include": [
+                {"sys_id": "l0", "sp_css_include": "other", "order": "300"}
+            ],
+        }
+        with patch(
+            "servicenow_mcp.services.portal_component.sn_query_page", side_effect=_reads(tables)
+        ):
+            result = create_stylesheet(
+                mock_config, mock_auth, name="Dark", scope=SCOPE, theme="Brand"
+            )
+        assert result["theme_linked"] is True and result["theme_order"] == 400
+        link_body = mock_auth.make_request.call_args_list[1][1]["json"]
+        assert link_body == {"sp_theme": THEME_ID, "sp_css_include": "inc1", "order": 400}
+
+    def test_an_unknown_theme_creates_nothing(self, mock_config, mock_auth):
+        tables = {"sp_css": [], "sp_theme": []}
+        with patch(
+            "servicenow_mcp.services.portal_component.sn_query_page", side_effect=_reads(tables)
+        ):
+            result = create_stylesheet(
+                mock_config, mock_auth, name="Dark", scope=SCOPE, theme="Nope"
+            )
+        assert result["success"] is False and "Nothing was created" in result["message"]
+        mock_auth.make_request.assert_not_called()
+
+    def test_two_themes_with_that_name_ask_for_the_sys_id(self, mock_config, mock_auth):
+        tables = {"sp_css": [], "sp_theme": [{"sys_id": "t1"}, {"sys_id": "t2"}]}
+        with patch(
+            "servicenow_mcp.services.portal_component.sn_query_page", side_effect=_reads(tables)
+        ):
+            result = create_stylesheet(
+                mock_config, mock_auth, name="Dark", scope=SCOPE, theme="Brand"
+            )
+        assert result["success"] is False and "sys_id" in result["message"]
+        mock_auth.make_request.assert_not_called()
+
+    @patch("servicenow_mcp.services.portal_component.invalidate_query_cache")
+    def test_unread_links_are_not_guessed(self, _c, mock_config, mock_auth):
+        _created(mock_auth, {"sys_id": "cs1", "name": "Dark"})
+        tables = {
+            "sp_css": [],
+            "sp_theme": [{"sys_id": THEME_ID, "name": "Brand"}],
+            "sp_css_include": [{"sys_id": "inc1"}],
+            "m2m_sp_theme_css_include": RuntimeError("403"),
+        }
+        with patch(
+            "servicenow_mcp.services.portal_component.sn_query_page", side_effect=_reads(tables)
+        ):
+            result = create_stylesheet(
+                mock_config, mock_auth, name="Dark", scope=SCOPE, theme=THEME_ID
+            )
+        assert result["success"] is True and result["theme_linked"] is False
+        assert mock_auth.make_request.call_count == 1
