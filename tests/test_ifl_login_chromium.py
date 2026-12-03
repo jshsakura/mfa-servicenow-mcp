@@ -201,3 +201,157 @@ def test_a_signed_in_form_with_a_user_name_field_is_not_a_login(window: Any) -> 
         assert login._wait_for_login_form(page) is False
     finally:
         site.close()
+
+
+# ---------------------------------------------------------------------------
+# A page still loading: nothing is typed until it settles
+# ---------------------------------------------------------------------------
+# Measured on a PDI: a signed-out request stops at session_timeout.do (8 s to
+# DOMContentLoaded) before a script sends it on to the login page, and a
+# password filled while that was still running came back as session_timeout.do
+# — reported as "the password is wrong" for a password that was right. Here the
+# password page is only ready once its load event has fired (a slow image holds
+# it back), and a submit made before that is answered the same way.
+
+SLOW_PASSWORD_PAGE = """<!doctype html><html><head><title>Enter your password</title></head><body>
+<form method="post" action="/login.do">
+  <input id="ready" name="ready" type="hidden" value="">
+  <input id="user_password" name="user_password" type="password">
+  <button id="sysverb_ifl_password_login" type="submit">Log In</button>
+</form>
+<img src="/slow.png">
+<script>window.addEventListener('load', function () {
+  document.getElementById('ready').value = '1';
+});</script></body></html>"""
+
+TIMED_OUT = """<!doctype html><html><head><title>Session timed out</title></head><body>
+<script>setTimeout(function () { location.href = '/ifl_password_login.do'; }, 600);</script>
+</body></html>"""
+
+
+class _LoadingSite:
+    def __init__(self, expire_first_posts: int = 0, image_delay_s: float = 1.5) -> None:
+        self.posts: List[dict] = []
+        self.expire_first_posts = expire_first_posts
+        site = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                pass
+
+            def _send(self, body: str, status: int = 200, headers: Any = ()) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html")
+                for k, v in headers:
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def do_GET(self) -> None:
+                path = urlparse(self.path).path
+                if path == "/slow.png":
+                    import time
+
+                    time.sleep(image_delay_s)
+                    self.send_response(404)
+                    self.end_headers()
+                elif path == "/session_timeout.do":
+                    self._send(TIMED_OUT)
+                else:
+                    self._send(SLOW_PASSWORD_PAGE)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+                site.posts.append(form)
+                expired = len(site.posts) <= site.expire_first_posts or form.get("ready") != "1"
+                if expired:
+                    self._send("", 302, [("Location", "/session_timeout.do")])
+                elif form.get("user_password") == "s3cret":
+                    self._send(SIGNED_IN)
+                else:
+                    self._send(REFUSED.format(user=""))
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+
+
+def _open_without_waiting(page: Any, url: str) -> None:
+    # Hand the page over while it is still loading, as a window that has just
+    # opened does.
+    page.goto(url, wait_until="commit")
+
+
+def test_nothing_is_typed_until_the_page_has_loaded(window: Any, tmp_path: Any) -> None:
+    port, page = window
+    site = _LoadingSite()
+    try:
+        _open_without_waiting(page, f"{site.url}/ifl_password_login.do")
+        result = login.auto_login(
+            _state(port, site),
+            credentials=("alice", "s3cret"),
+            marker_path=str(tmp_path / "m.json"),
+        )
+        assert result["status"] == "submitted", result
+        assert [p.get("ready") for p in site.posts] == ["1"]
+        assert page.title() == "Home"
+    finally:
+        site.close()
+
+
+def test_a_submit_answered_with_session_timeout_is_filled_once_more(
+    window: Any, tmp_path: Any
+) -> None:
+    port, page = window
+    site = _LoadingSite(expire_first_posts=1, image_delay_s=0.2)
+    try:
+        page.goto(f"{site.url}/ifl_password_login.do")
+        result = login.auto_login(
+            _state(port, site),
+            credentials=("alice", "s3cret"),
+            marker_path=str(tmp_path / "m.json"),
+        )
+        assert result["status"] == "submitted", result
+        assert len(site.posts) == 2
+    finally:
+        site.close()
+
+
+def test_session_timeout_every_time_is_not_called_a_wrong_password(
+    window: Any, tmp_path: Any
+) -> None:
+    port, page = window
+    site = _LoadingSite(expire_first_posts=99, image_delay_s=0.2)
+    marker = str(tmp_path / "m.json")
+    try:
+        page.goto(f"{site.url}/ifl_password_login.do")
+        result = login.auto_login(
+            _state(port, site), credentials=("alice", "s3cret"), marker_path=marker
+        )
+        assert result["status"] == "expired", result
+        assert len(site.posts) == 2  # retried once, never more
+        assert "did not say the password is wrong" in login.describe(result)
+        # Not a refusal, so the next window open may try again.
+        assert not login.already_attempted(marker, _state(port, site))
+    finally:
+        site.close()
+
+
+def test_a_wrong_password_after_loading_is_still_a_refusal(window: Any, tmp_path: Any) -> None:
+    port, page = window
+    site = _LoadingSite(image_delay_s=0.2)
+    marker = str(tmp_path / "m.json")
+    try:
+        page.goto(f"{site.url}/ifl_password_login.do")
+        result = login.auto_login(
+            _state(port, site), credentials=("alice", "wrong"), marker_path=marker
+        )
+        assert result["status"] == "rejected", result
+        assert len(site.posts) == 1
+        assert login.already_attempted(marker, _state(port, site))
+    finally:
+        site.close()

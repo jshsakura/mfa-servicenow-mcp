@@ -128,6 +128,20 @@ CREDENTIAL_VERDICT_S = 8.0
 _VERDICT_POLL_S = 0.5
 _VERDICT_STABLE_READS = 3
 
+# Nothing is typed until the page has finished loading and stopped moving.
+# Measured on a PDI: a signed-out request lands on session_timeout.do first,
+# whose DOMContentLoaded alone took 8 s, and only then does a script send it on
+# to the login page (~11 s in). A password filled while that chain was still
+# running was answered with session_timeout.do — the instance threw the submit
+# away; it never said the password was wrong, and the person had to type it.
+PAGE_SETTLE_S = 15.0
+_SETTLE_POLL_S = 0.5
+_SETTLE_STABLE_READS = 2
+SESSION_TIMEOUT_PATH = "/session_timeout.do"
+# A submit answered with session_timeout.do is filled again once, after the
+# page has settled. Only that answer: a refusal is never retried.
+_EXPIRED_RETRIES = 1
+
 # CSS unions of the shared selector tuples — one wait_for_selector instead of
 # one per candidate, which would multiply the timeout above by six.
 _PASSWORD_UNION = ", ".join(PASSWORD_SELECTORS)
@@ -298,6 +312,86 @@ def _login_targets(page: Any) -> Sequence[Any]:
     except Exception as exc:  # noqa: BLE001 - a detached frame must not abort login
         logger.debug("Could not enumerate frames for login: %s", exc)
     return targets
+
+
+def _is_session_timeout(url: str) -> bool:
+    try:
+        return (urlparse(str(url)).path or "").lower() == SESSION_TIMEOUT_PATH
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _settle(page: Any, timeout_s: Optional[float] = None) -> bool:
+    """Has the page finished loading and stopped navigating? False if it never did.
+
+    Settled = the load event has fired and the URL held still across
+    consecutive reads, and that URL is not session_timeout.do, which is only a
+    stop on the way to the login page.
+    """
+    deadline = time.time() + (PAGE_SETTLE_S if timeout_s is None else timeout_s)
+    last: Optional[str] = None
+    steady = 0
+    while True:
+        remaining_ms = max(1, int((deadline - time.time()) * 1000))
+        try:
+            page.wait_for_load_state("load", timeout=remaining_ms)
+            url = str(page.url)
+        except Exception as exc:  # noqa: BLE001 - still loading at the deadline
+            logger.debug("The login page did not finish loading: %s", exc)
+            return False
+        if url == last and not _is_session_timeout(url):
+            steady += 1
+            if steady >= _SETTLE_STABLE_READS:
+                return True
+        else:
+            steady = 0
+        last = url
+        if time.time() >= deadline:
+            return False
+        time.sleep(_SETTLE_POLL_S)
+
+
+class _Navigations:
+    """Every main-frame URL the page goes through while this is open."""
+
+    def __init__(self, page: Any) -> None:
+        self.page = page
+        self.urls: List[str] = []
+
+    def _seen(self, frame: Any) -> None:
+        try:
+            if frame is self.page.main_frame:
+                self.urls.append(str(frame.url))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def __enter__(self) -> "_Navigations":
+        try:
+            self.page.on("framenavigated", self._seen)
+        except Exception as exc:  # noqa: BLE001 - the final URL is still read
+            logger.debug("Could not watch the login page's navigations: %s", exc)
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            self.page.remove_listener("framenavigated", self._seen)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _submit_expired(page: Any, navigations: _Navigations, accepted: Optional[bool]) -> bool:
+    """Was the submit answered with session_timeout.do rather than judged?
+
+    Standing on it now, or passed through it on the way back to a login form.
+    A login that went through and stayed gone is an acceptance, whatever it
+    passed on the way.
+    """
+    try:
+        if _is_session_timeout(str(page.url)):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return accepted is not True and any(_is_session_timeout(u) for u in navigations.urls)
 
 
 def _wait_for_login_form(page: Any) -> bool:
@@ -605,6 +699,8 @@ def auto_login(
             if page is None:
                 return {"status": refusal}
 
+            if not _settle(page):
+                return {"status": "not_settled", "url": str(page.url)}
             if not _wait_for_login_form(page):
                 return {"status": "no_login_form", "url": str(page.url)}
 
@@ -612,25 +708,53 @@ def auto_login(
             # click and the response, the next one must not try again.
             record_attempt(marker_path, state)
 
-            step_one = _ifl_identifier_step(_login_targets(page))
-            if step_one is not None:
-                if not _submit_ifl_identifier(step_one, username):
-                    release_attempt(marker_path)
-                    return {"status": "fields_not_found", "url": str(page.url)}
-                step = _await_ifl_password_step(page, state.instance_host)
-                if step != "ready":
-                    # Only the username went anywhere: nothing was refused, so
-                    # the attempt is handed back.
-                    release_attempt(marker_path)
-                    return {"status": f"identifier_{step}", "user": username, "url": str(page.url)}
+            attempt = 0
+            while True:
+                attempt += 1
+                step_one = _ifl_identifier_step(_login_targets(page))
+                if step_one is not None:
+                    if not _submit_ifl_identifier(step_one, username):
+                        release_attempt(marker_path)
+                        return {"status": "fields_not_found", "url": str(page.url)}
+                    step = _await_ifl_password_step(page, state.instance_host)
+                    if step != "ready":
+                        # Only the username went anywhere: nothing was refused,
+                        # so the attempt is handed back.
+                        release_attempt(marker_path)
+                        return {
+                            "status": f"identifier_{step}",
+                            "user": username,
+                            "url": str(page.url),
+                        }
+                    if not _settle(page):
+                        release_attempt(marker_path)
+                        return {"status": "not_settled", "url": str(page.url)}
 
-            outcome = _fill_and_submit(page, username, password)
-            if not outcome["filled"]:
-                return {"status": "fields_not_found", "url": str(page.url)}
-            if not outcome["submitted"]:
-                return {"status": "filled", "user": username}
+                with _Navigations(page) as navigations:
+                    outcome = _fill_and_submit(page, username, password)
+                    if not outcome["filled"]:
+                        return {"status": "fields_not_found", "url": str(page.url)}
+                    if not outcome["submitted"]:
+                        return {"status": "filled", "user": username}
+                    accepted = _credentials_accepted(page)
 
-            accepted = _credentials_accepted(page)
+                if not _submit_expired(page, navigations, accepted):
+                    break
+                # session_timeout.do is not a verdict on the password: the form
+                # was thrown away unread. Not counted as a refusal.
+                logger.info(
+                    "Debug window auto-login: the submit was answered with "
+                    "session_timeout.do (attempt %d)",
+                    attempt,
+                )
+                if (
+                    attempt > _EXPIRED_RETRIES
+                    or not _settle(page)
+                    or not _wait_for_login_form(page)
+                ):
+                    release_attempt(marker_path)
+                    return {"status": "expired", "user": username, "url": str(page.url)}
+
             if accepted is None:
                 return {"status": "unverified", "user": username, "via": outcome["via"]}
             if not accepted:
@@ -702,7 +826,7 @@ def needs_the_person(page: Any, instance_host: str = "") -> bool:
         return False
     if not url.startswith("http"):
         return False
-    if _is_login_page_url(url):
+    if _is_login_page_url(url) or _is_session_timeout(url):
         return True
     host = (urlparse(url).hostname or "").lower()
     if instance_host and host and host != instance_host.lower():
@@ -820,6 +944,17 @@ def describe(result: Dict[str, Any]) -> Optional[str]:
             f"The instance did not accept the saved credentials for '{result.get('user')}' — "
             "the login form is still showing. Fix the password in the config, then close "
             "the window and open it again."
+        )
+    if status == "expired":
+        return (
+            f"Submitted the credentials for '{result.get('user')}', but the instance answered "
+            "with session_timeout.do (the login page had expired). It did not say the password "
+            "is wrong. Sign in in the window."
+        )
+    if status == "not_settled":
+        return (
+            f"The login page kept loading for {int(PAGE_SETTLE_S)} s, so no password was "
+            "typed. Sign in in the window."
         )
     if status == "unverified":
         return (

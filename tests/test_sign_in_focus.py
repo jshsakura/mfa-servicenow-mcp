@@ -43,6 +43,7 @@ class TestNeedsThePerson:
             f"https://{HOST}/login.do",
             f"https://{HOST}/validate_multifactor_auth_code.do",
             f"https://{HOST}/multi_factor_auth_view.do?sysparm_x=1",
+            f"https://{HOST}/session_timeout.do",
         ],
     )
     def test_login_and_mfa_urls(self, url):

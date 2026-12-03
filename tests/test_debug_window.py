@@ -1970,6 +1970,9 @@ class FakePage(FakeTarget):
             return object()
         raise RuntimeError("timeout waiting for selector")
 
+    def wait_for_load_state(self, state=None, timeout=None):
+        return None
+
 
 # ---------------------------------------------------------------------------
 # login.py — credentials, the one-attempt claim, filling
