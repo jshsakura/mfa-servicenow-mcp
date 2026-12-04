@@ -70,6 +70,13 @@ def held_number(base_key: str) -> int:
     return _held.get(base_key, 1)
 
 
+def owned_number(base_key: str) -> Optional[int]:
+    """The window this process leased for ``base_key`` itself; None if none (or shared)."""
+    if base_key in _owned and base_key not in _shared:
+        return _held.get(base_key)
+    return None
+
+
 def is_shared(base_key: str) -> bool:
     """True when every window was held and this process fell back to window 1."""
     return base_key in _shared
@@ -302,6 +309,7 @@ __all__ = [
     "lease_is_mine",
     "lease_path",
     "number_of",
+    "owned_number",
     "owned_windows",
     "release",
     "window_suffix",

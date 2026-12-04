@@ -526,6 +526,34 @@ def test_switching_windows_releases_the_old_lease(auth, tmp_path, procs, live_wi
     assert _holder(tmp_path, 4) == os.getpid()
 
 
+def test_a_free_number_never_launches_a_second_window_for_this_terminal(
+    auth, tmp_path, procs, live_windows
+):
+    # Measured: window 2 in use, then window=4 asked for one page -> a new window.
+    live_windows.update([_prior_window(tmp_path, 2, 501, _HOME)])
+    assert window.choose_window_slot(auth, 2) is None
+
+    out = window.choose_window_slot(auth, 4)
+
+    assert out["error"] == "WINDOW_ALREADY_OPEN" and out["window"] == 2
+    assert "new_tab=true" in out["message"]
+    assert out["tabs"][0]["title"] == "Dashboard"
+    assert _holder(tmp_path, 2) == os.getpid()  # still ours, nothing released
+    assert not (tmp_path / f"debug_slot_{BASE}__w4.lease").exists()
+
+
+def test_switching_to_a_window_that_is_already_open_still_works(
+    auth, tmp_path, procs, live_windows
+):
+    live_windows.update(
+        [_prior_window(tmp_path, 2, 501, _HOME), _prior_window(tmp_path, 3, 502, _STUDIO)]
+    )
+    assert window.choose_window_slot(auth, 2) is None
+
+    assert window.choose_window_slot(auth, 3) is None
+    assert _holder(tmp_path, 3) == os.getpid()
+
+
 def test_no_such_window_number(auth, procs, live_windows):
     assert window.choose_window_slot(auth, 9)["error"] == "WINDOW_NOT_AVAILABLE"
 
