@@ -2695,14 +2695,33 @@ def diff_local_component(
         return _scan_download_root(config, auth_manager, path)
 
     # Component mode: detailed diff for a specific file or widget dir
+    resolved_by_name = False
     try:
         resolved = _resolve_local_path(path)
+    except _UnmappedComponent as e:
+        # Same as the push: no local file names its sys_id, so ask the server
+        # by name (0 or several matches refuse). Measured: a folder written by
+        # hand stopped here with "not found in _map.json" and no next step.
+        # With no anchor the diff below says so; it never reads as "in sync".
+        found = _resolve_cross_instance_target(
+            config, auth_manager, e.partial, config.instance_url.rstrip("/")
+        )
+        if isinstance(found, dict):
+            found["message"] = (
+                "Not in the local map, so it was looked up by name on the server: "
+                + str(found.get("message") or "")
+            )
+            return found
+        resolved = found
+        resolved_by_name = True
     except ValueError as e:
         return {"error": str(e)}
 
     origin = (resolved.instance_url or "").rstrip("/")
     active = config.instance_url.rstrip("/")
-    if params.cross_instance and origin and origin != active:
+    if resolved_by_name and (params.cross_instance or not origin or origin == active):
+        pass  # already resolved on the active instance, under its own sys_id
+    elif params.cross_instance and origin and origin != active:
         # The same comparison the promotion gate makes: this copy against the
         # same-named record on the active instance, under that record's own sys_id.
         target = _resolve_cross_instance_target(config, auth_manager, resolved, active)

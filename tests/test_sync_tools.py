@@ -4432,6 +4432,61 @@ class TestContentFirstDriftGate:
         assert result["error"] == "TARGET_NOT_FOUND"
         assert result["message"].startswith("Not in the local map")
 
+    @patch("servicenow_mcp.tools.sync_tools._resolve_target_by_name")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_diff_of_a_folder_missing_from_the_map_looks_it_up_by_name(
+        self, mock_fetch, mock_by_name, mock_config, mock_auth, download_root
+    ):
+        """Measured: a hand-made folder stopped the diff at 'not found in
+        _map.json' with no next step. Now the diff runs, and says unanchored."""
+        table_dir = download_root / "global" / "sp_widget"
+        widget_dir = table_dir / "my-widget"
+        (table_dir / "_map.json").write_text("{}", encoding="utf-8")
+        self._drop_anchor(widget_dir)
+        (widget_dir / "script.js").write_text("var x = 2; // mine", encoding="utf-8")
+        mock_by_name.return_value = [
+            {"sys_id": "wid-1", "name": "my-widget", "sys_scope.scope": "global"}
+        ]
+        mock_fetch.return_value = {
+            "sys_id": "wid-1",
+            "name": "my-widget",
+            "script": "var x = 1;",
+            "sys_updated_on": "2026-07-30 12:00:00",
+            "sys_updated_by": "admin",
+            "sys_created_by": "admin",
+            "sys_scope": "global",
+            "sys_mod_count": "3",
+        }
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(widget_dir / "script.js")),
+        )
+
+        assert "error" not in result, result
+        assert result["component"]["sys_id"] == "wid-1"
+        assert "No sync anchor" in (result["conflict_warning"] or "")
+        assert mock_fetch.call_args[0][3] == "wid-1"
+
+    @patch("servicenow_mcp.tools.sync_tools._resolve_target_by_name")
+    def test_diff_by_name_lookup_with_no_match_says_so(
+        self, mock_by_name, mock_config, mock_auth, download_root
+    ):
+        table_dir = download_root / "global" / "sp_widget"
+        (table_dir / "_map.json").write_text("{}", encoding="utf-8")
+        self._drop_anchor(table_dir / "my-widget")
+        mock_by_name.return_value = []
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(table_dir / "my-widget" / "script.js")),
+        )
+
+        assert result["error"] == "TARGET_NOT_FOUND"
+        assert result["message"].startswith("Not in the local map")
+
     @staticmethod
     def _rename_to_unsafe_name(download_root):
         """A record whose name is not folder-safe: map/meta keyed 'my widget',
