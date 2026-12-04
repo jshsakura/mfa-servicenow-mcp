@@ -2312,6 +2312,51 @@ def test_a_page_that_cannot_be_read_proves_nothing(_fast_verdict):
     assert login._credentials_accepted(page) is None
 
 
+class _NavigatingVerdictPage(_VerdictPage):
+    """The submit navigates: the first reads hit a destroyed document."""
+
+    def __init__(self, readings, destroyed_reads):
+        super().__init__(readings)
+        self.destroyed_reads = destroyed_reads
+        self.load_waits = 0
+
+    def evaluate(self, script):
+        if self.destroyed_reads:
+            self.destroyed_reads -= 1
+            raise RuntimeError(
+                "Page.evaluate: Execution context was destroyed, "
+                "most likely because of a navigation"
+            )
+        return super().evaluate(script)
+
+    def wait_for_load_state(self, state=None, timeout=None):
+        self.load_waits += 1
+
+
+def test_the_navigation_a_submit_causes_is_not_an_unread_page(_fast_verdict):
+    # Measured on PDI: a login that worked came back "unverified" because the
+    # first read after the submit landed on the document the submit destroyed.
+    page = _NavigatingVerdictPage([False, False, False, False], destroyed_reads=2)
+
+    assert login._credentials_accepted(page) is True
+    assert page.load_waits == 2
+
+
+def test_a_refusal_after_the_navigation_is_still_a_refusal(_fast_verdict):
+    # login.do answers a wrong password by navigating back to the form.
+    page = _NavigatingVerdictPage([True], destroyed_reads=1)
+
+    assert login._credentials_accepted(page) is False
+
+
+def test_a_page_that_closes_proves_nothing(_fast_verdict):
+    page = _NavigatingVerdictPage([False], destroyed_reads=99)
+    page.is_closed = lambda: True
+
+    assert login._credentials_accepted(page) is None
+    assert page.load_waits == 0
+
+
 def test_an_accepted_login_hands_the_attempt_back(tmp_path):
     # The bug this fixes: a window that signed in successfully at 09:00 had no
     # attempt left when its session expired at 14:00, for a login that never

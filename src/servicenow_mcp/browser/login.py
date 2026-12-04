@@ -484,6 +484,14 @@ def _fill_and_submit(page: Any, username: str, password: str) -> Dict[str, Any]:
     return {"filled": False, "submitted": False, "via": None}
 
 
+def _page_closed(page: Any) -> bool:
+    """True only when the page says it is closed; unknown reads as open."""
+    try:
+        return bool(page.is_closed())
+    except Exception:  # noqa: BLE001 - no answer: let the deadline decide
+        return False
+
+
 def _credentials_accepted(page: Any) -> Optional[bool]:
     """Did the instance refuse what we submitted? True=no, False=yes, None=unread.
 
@@ -502,8 +510,23 @@ def _credentials_accepted(page: Any) -> Optional[bool]:
         try:
             page.evaluate("1")
         except Exception as exc:  # noqa: BLE001 - an unreadable page proves nothing
-            logger.debug("Could not read the page after submitting the login: %s", exc)
-            return None
+            # A submit navigates, and a navigation destroys the document being
+            # read. Measured on PDI: "Execution context was destroyed" right
+            # after a login that worked, reported as unverified. That is the
+            # page moving, not an answer: read the next document. Still
+            # unreadable at the deadline proves nothing either way.
+            if _page_closed(page) or time.time() >= deadline:
+                logger.debug("Could not read the page after submitting the login: %s", exc)
+                return None
+            clear_reads = 0
+            try:
+                page.wait_for_load_state(
+                    "load", timeout=max(1, int((deadline - time.time()) * 1000))
+                )
+            except Exception:  # noqa: BLE001 - the loop's deadline decides
+                pass
+            time.sleep(_VERDICT_POLL_S)
+            continue
         # Step 1 of the identifier-first login counts as the form standing: a
         # refusal that sends the window back to "enter your username" must not
         # read as the form having gone away.
