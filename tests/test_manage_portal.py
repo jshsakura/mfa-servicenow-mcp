@@ -327,3 +327,26 @@ class TestConfirmGate:
         from servicenow_mcp.server import ServiceNowMCP
 
         assert ServiceNowMCP._tool_requires_confirmation("manage_portal_component") is True
+
+
+def test_update_page_writes_and_clears_the_tab_title_pattern():
+    from unittest.mock import MagicMock, patch
+
+    from servicenow_mcp.tools.portal_crud_tools import (
+        ManagePortalLayoutParams,
+        manage_portal_layout,
+    )
+
+    for value in ("%title", ""):
+        with patch("servicenow_mcp.services.portal_layout.update_page") as m:
+            m.return_value = {"success": True}
+            manage_portal_layout(
+                MagicMock(),
+                MagicMock(),
+                ManagePortalLayoutParams(
+                    action="update_page",
+                    sys_id="aaaa1111bbbb2222cccc3333dddd4444",
+                    dynamic_title_structure=value,
+                ),
+            )
+        assert m.call_args.kwargs["dynamic_title_structure"] == value

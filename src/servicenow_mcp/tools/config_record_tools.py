@@ -54,7 +54,7 @@ _SYS_ID = re.compile(r"^[0-9a-f]{32}$")
 _TABLE = re.compile(r"^[a-z][a-z0-9_]*$")
 _GET_LIMIT_MAX = 50
 _META = (
-    "sys_id,sys_scope,sys_mod_count,sys_created_on,sys_update_name,"
+    "sys_id,sys_scope,sys_mod_count,sys_created_on,sys_created_by,sys_update_name,"
     "sys_package.name,sys_package.sys_class_name"
 )
 # A record made through a local update set gets its first version at creation.
@@ -423,7 +423,21 @@ def _not_ours(config, auth_manager, table: str, row: Dict[str, Any]) -> Optional
             and abs(version_at - created) <= _CREATED_WITH_VERSION_S
         ):
             return None
-    return refusal + " (no local update set created it)"
+    if not first:
+        return refusal + " (no version history: an untouched delivered record has none)"
+    if _raw(first[0].get("source_table")) != "sys_update_set":
+        # First written by an install or upgrade: that IS a delivery record.
+        return refusal + " (its first version came from an install, not a local update set)"
+    # Versions, none at creation: delivered-then-edited, or made on another instance
+    # and moved in. Nothing read says which, so neither is asserted.
+    package = _raw(row.get("sys_package.name")) or "unknown package"
+    return (
+        f"This record sits in '{package}' and was created "
+        f"{_raw(row.get('sys_created_on')) or '(unknown date)'} by "
+        f"{_raw(row.get('sys_created_by')) or '(unknown user)'}, but no local update set "
+        "recorded that creation — a delivered record edited later, or one moved here "
+        "from another instance; which was not read. Ask the user whether they made it."
+    )
 
 
 def _display_column(desc: Dict[str, Any]) -> str:

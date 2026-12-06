@@ -5484,6 +5484,37 @@ def test_a_servicenow_owned_widget_is_not_pushed_without_approval(
     assert "replace_widget" in options[1]["calls"][1]
 
 
+@patch(
+    "servicenow_mcp.utils.record_origin.record_origin",
+    return_value={
+        **_SN_OWNED,
+        "history": "no_local_birth",
+        "created_on": "2026-11-16 07:58:16",
+        "created_by": "alice",
+    },
+)
+@patch("servicenow_mcp.tools.sync_tools._write_sync_meta")
+@patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+@patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+def test_a_widget_moved_in_from_another_instance_is_not_called_delivered(
+    mock_fetch, mock_update, _meta, _origin, mock_config, mock_auth, download_root
+):
+    # Made by the user on one instance, XML-imported into another: edited here,
+    # not created here. The gate still asks, but must not claim ServiceNow made it.
+    _push_mocks(mock_fetch, mock_update)
+    path = download_root / "global" / "sp_widget" / "my-widget" / "script.js"
+
+    result = update_remote_from_local(
+        mock_config, mock_auth, PushLocalComponentParams(path=str(path))
+    )
+
+    assert result["error"] == "SERVICENOW_OWNED"
+    mock_update.assert_not_called()
+    assert "delivered by ServiceNow" not in result["message"]
+    assert "2026-11-16 07:58:16 by alice" in result["message"]
+    assert "another instance" in result["message"]
+
+
 @patch("servicenow_mcp.utils.record_origin.record_origin", return_value=_SN_OWNED)
 @patch("servicenow_mcp.tools.sync_tools._write_sync_meta")
 @patch("servicenow_mcp.tools.sync_tools.update_portal_component")

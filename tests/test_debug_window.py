@@ -6128,3 +6128,55 @@ def test_busy_others_anywhere_sees_every_instance_but_not_this_session(tmp_path)
     busy = tab_owner.busy_others_anywhere(path)
 
     assert sorted(b["host"] for b in busy) == ["dev.example.com", "test.example.com"]
+
+
+def test_a_window_action_drops_cached_reads(monkeypatch):
+    # A Save click or an eval'd PATCH changes records the MCP never sees; a read
+    # right after used to answer from the 30 s cache with the pre-change body.
+    from servicenow_mcp.tools import sn_api
+
+    key = sn_api._cache_key(
+        "https://dev.example.com",
+        "sp_page",
+        "id=x",
+        "f",
+        1,
+        0,
+        display_value=False,
+        no_count=False,
+        orderby=None,
+    )
+    sn_api._cache_put(key, "stale")
+    monkeypatch.setattr(tools, "find_window", lambda auth_manager: None)
+
+    tools.act_in_debug_window(
+        MagicMock(), MagicMock(), tools.ActInDebugWindowParams(actions=[{"action": "reload"}])
+    )
+
+    assert sn_api._cache_get(key) is None
+
+
+def test_an_inspect_with_an_expression_drops_cached_reads_and_a_plain_one_does_not(monkeypatch):
+    from servicenow_mcp.tools import sn_api
+
+    key = sn_api._cache_key(
+        "https://dev.example.com",
+        "sp_page",
+        "id=y",
+        "f",
+        1,
+        0,
+        display_value=False,
+        no_count=False,
+        orderby=None,
+    )
+    monkeypatch.setattr(tools, "find_window", lambda auth_manager: None)
+
+    sn_api._cache_put(key, "kept")
+    tools.inspect_debug_window(MagicMock(), MagicMock(), tools.InspectDebugWindowParams())
+    assert sn_api._cache_get(key) == "kept"
+
+    tools.inspect_debug_window(
+        MagicMock(), MagicMock(), tools.InspectDebugWindowParams(evaluate="1")
+    )
+    assert sn_api._cache_get(key) is None

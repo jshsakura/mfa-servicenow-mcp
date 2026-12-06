@@ -4150,6 +4150,29 @@ def update_remote_from_local(
     return ack
 
 
+def _owned_message(resolved: "_ResolvedComponent", origin: Dict[str, Any]) -> str:
+    """Say only what was read: the package always, delivery only when nothing argues against it."""
+    what = f"{resolved.table}/{resolved.name}"
+    package = origin.get("package")
+    if origin.get("history") != "no_local_birth":
+        return (
+            f"{what} is delivered by ServiceNow ({package}). Nothing was pushed. "
+            "Ask the user which option."
+        )
+    # Edited here, but not created here: delivered-then-edited and made-elsewhere-
+    # then-moved-in look the same from this instance. Calling it "delivered" sent
+    # the user into an upgrade warning about a widget they wrote themselves.
+    return (
+        f"{what} sits in ServiceNow's '{package}' scope. It was created "
+        f"{origin.get('created_on') or '(unknown date)'} by "
+        f"{origin.get('created_by') or '(unknown user)'}, and no local update set on this "
+        "instance recorded that creation — so it is either a delivered record edited "
+        "later, or one made on another instance and moved here. Which, was not read. "
+        "Nothing was pushed. Ask the user whether they made it: if so, edit in place "
+        "(no upgrade carries it); if not, clone."
+    )
+
+
 def _servicenow_owned_decision(
     resolved: "_ResolvedComponent",
     path: Path,
@@ -4189,10 +4212,7 @@ def _servicenow_owned_decision(
     return {
         "success": False,
         "error": "SERVICENOW_OWNED",
-        "message": (
-            f"{resolved.table}/{resolved.name} is delivered by ServiceNow "
-            f"({origin.get('package')}). Nothing was pushed. Ask the user which option."
-        ),
+        "message": _owned_message(resolved, origin),
         "component": {"table": resolved.table, "sys_id": resolved.sys_id, "name": resolved.name},
         "origin": origin,
         "decision_required": {"options": options},

@@ -335,7 +335,15 @@ def scaffold_page(
 # manage_portal_layout — page + container/row/column + widget instance ops
 # ---------------------------------------------------------------------------
 
-_PAGE_UPDATE_FIELDS = ("title", "description", "css", "internal", "public", "draft")
+_PAGE_UPDATE_FIELDS = (
+    "title",
+    "description",
+    "css",
+    "internal",
+    "public",
+    "draft",
+    "dynamic_title_structure",
+)
 _ROUTE_UPDATE_FIELDS = ("route_to_page", "portals", "roles", "order", "active", "description")
 
 
@@ -379,6 +387,9 @@ class ManagePortalLayoutParams(BaseModel):
     internal: Optional[bool] = Field(default=None)
     public: Optional[bool] = Field(default=None)
     draft: Optional[bool] = Field(default=None)
+    dynamic_title_structure: Optional[str] = Field(
+        default=None, description="Browser tab title pattern, e.g. '%title'; '' clears it"
+    )
     category: Optional[str] = Field(default=None)
     scope: Optional[str] = Field(
         default=None, description="sys_scope sys_id (create_page, create_route)"
@@ -529,7 +540,15 @@ def manage_portal_layout(
             "title": params.title,
             "scope": params.scope,
         }
-        for f in ("description", "css", "internal", "public", "draft", "category"):
+        for f in (
+            "description",
+            "css",
+            "internal",
+            "public",
+            "draft",
+            "category",
+            "dynamic_title_structure",
+        ):
             v = getattr(params, f)
             if v is not None:
                 kw[f] = v

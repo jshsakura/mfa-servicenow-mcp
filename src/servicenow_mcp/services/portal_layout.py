@@ -113,6 +113,7 @@ def create_page(
     public: bool = False,
     draft: bool = False,
     category: Optional[str] = None,
+    dynamic_title_structure: Optional[str] = None,
 ) -> Dict[str, Any]:
     existing = _check_duplicate(config, auth_manager, "sp_page", "id", page_id)
     if existing:
@@ -140,6 +141,8 @@ def create_page(
         body["draft"] = "true"
     if category:
         body["category"] = category
+    if dynamic_title_structure:
+        body["dynamic_title_structure"] = dynamic_title_structure
 
     result = _create_record(config, auth_manager, "sp_page", body)
     if not result["success"]:
@@ -167,6 +170,7 @@ def update_page(
     internal: Optional[bool] = None,
     public: Optional[bool] = None,
     draft: Optional[bool] = None,
+    dynamic_title_structure: Optional[str] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     body: Dict[str, Any] = {}
@@ -182,6 +186,8 @@ def update_page(
         body["public"] = str(public).lower()
     if draft is not None:
         body["draft"] = str(draft).lower()
+    if dynamic_title_structure is not None:
+        body["dynamic_title_structure"] = dynamic_title_structure
 
     if not body:
         return {"success": False, "message": "No fields to update"}

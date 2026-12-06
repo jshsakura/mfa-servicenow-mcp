@@ -156,7 +156,11 @@ def _born_here(config: Any, auth_manager: Any, row: Dict[str, Any]) -> Dict[str,
     except Exception as exc:  # noqa: BLE001 - no proof, said as such
         if _is_auth_error(exc):
             raise
-        return {"born_here": False, "why": f"version history not readable: {exc}"}
+        return {
+            "born_here": False,
+            "history": "unread",
+            "why": f"version history not readable: {exc}",
+        }
     for version in versions:
         at = _when(version.get("sys_created_on"))
         if (
@@ -175,11 +179,17 @@ def _born_here(config: Any, auth_manager: Any, row: Dict[str, Any]) -> Dict[str,
     if not versions:
         return {
             "born_here": False,
+            "history": "none",
             "why": "no version history (an untouched baseline record has none)",
         }
     capped = len(versions) >= _VERSION_PAGE
     return {
         "born_here": False,
+        # Versions exist, none at creation: a delivered record edited later, OR a
+        # record made elsewhere and moved in (XML import keeps its creation date
+        # and leaves no trace here). Both stay gated; neither may be CALLED
+        # delivered, because nothing read says which.
+        "history": "no_local_birth",
         "why": "no local version at creation"
         + (f" in the {_VERSION_PAGE} versions read (history is longer)" if capped else ""),
     }
@@ -217,6 +227,9 @@ def record_origin(config: Any, auth_manager: Any, table: str, sys_id: str) -> Di
             out["created_in_vendor_scope"] = birth["why"]
         else:
             out["delivery_basis"] = f"package is a ServiceNow store app; {birth['why']}"
+            out["history"] = birth.get("history", "unread")
+            out["created_on"] = _plain(rows[0].get("sys_created_on"))
+            out["created_by"] = _plain(rows[0].get("sys_created_by"))
     return out
 
 

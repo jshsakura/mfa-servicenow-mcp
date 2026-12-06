@@ -818,6 +818,20 @@ def open_debug_window(
     return result
 
 
+def _forget_cached_reads() -> None:
+    """Drop every cached query page after the window may have written.
+
+    A click on Save or an eval'd XHR changes records the MCP never sees, and
+    sn_query answers from a 30 s cache: a read right after the change returned
+    the value from before it (measured — same call, answered in 1 ms with the
+    pre-PATCH body). Which table changed is unknowable from here, so all of it
+    goes; the cost is a re-fetch, never a stale row.
+    """
+    from servicenow_mcp.tools.sn_api import invalidate_query_cache
+
+    invalidate_query_cache()
+
+
 @register_tool(
     name="inspect_debug_window",
     params=InspectDebugWindowParams,
@@ -826,6 +840,18 @@ def open_debug_window(
     return_type=dict,
 )
 def inspect_debug_window(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    params: InspectDebugWindowParams,
+) -> Dict[str, Any]:
+    try:
+        return _inspect_debug_window(config, auth_manager, params)
+    finally:
+        if params.evaluate:
+            _forget_cached_reads()
+
+
+def _inspect_debug_window(
     config: ServerConfig,
     auth_manager: AuthManager,
     params: InspectDebugWindowParams,
@@ -1022,6 +1048,18 @@ def _lean_steps(steps: Any) -> List[Any]:
     return_type=dict,
 )
 def act_in_debug_window(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    params: ActInDebugWindowParams,
+) -> Dict[str, Any]:
+    try:
+        return _act_in_debug_window(config, auth_manager, params)
+    finally:
+        if True:
+            _forget_cached_reads()
+
+
+def _act_in_debug_window(
     config: ServerConfig,
     auth_manager: AuthManager,
     params: ActInDebugWindowParams,

@@ -201,3 +201,17 @@ def test_a_plugin_record_is_never_asked():
 def test_a_login_failure_on_the_history_read_is_raised():
     with pytest.raises(ValueError, match="LOGIN_CANCELLED_BY_USER"):
         _origin_with(ValueError("LOGIN_CANCELLED_BY_USER (x): timed out"))
+
+
+def test_a_record_edited_here_but_not_born_here_is_marked_ambiguous():
+    # Delivered-then-edited and made-elsewhere-then-moved-in look the same here.
+    out, _ = _origin_with([_version("2026-11-13 09:00:00")])
+    assert out["verdict"] == ro.SERVICENOW
+    assert out["history"] == "no_local_birth"
+    assert out["created_on"] == "2026-11-12 01:04:10"
+    assert out["created_by"] == "alice"
+
+
+def test_no_history_at_all_is_marked_none():
+    out, _ = _origin_with([])
+    assert out["history"] == "none"

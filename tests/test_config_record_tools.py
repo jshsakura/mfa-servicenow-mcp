@@ -561,7 +561,11 @@ class TestRecordsMadeInsideAStoreApp:
             record_id=self.MADE_HERE,
             fields={"order": "45"},
         )
-        assert out["success"] is False and "no local update set created it" in out["message"]
+        assert out["success"] is False
+        # Edited here, created elsewhere-or-shipped: which was not read, so the
+        # refusal must not assert delivery.
+        assert "no local update set recorded that creation" in out["message"]
+        assert "ships with" not in out["message"]
         assert server.writes == []
 
     def test_a_first_version_from_an_install_is_not(self, cfg):
