@@ -607,8 +607,15 @@ def build_plan(
 
 
 def side_effects(
-    config: Any, auth_manager: Any, table: str, ancestry: Sequence[str]
+    config: Any,
+    auth_manager: Any,
+    table: str,
+    ancestry: Sequence[str],
+    operation: str = "update",
 ) -> Dict[str, Any]:
+    """Count what each row's save fires. ``operation`` is update or insert: an
+    insert fires the on-insert rules, and counting the on-update ones for it
+    answered a question nobody asked."""
     out: Dict[str, Any] = {}
     collections = ",".join(ancestry)
     for key, tbl in (("business_rules", "sys_script"), ("notifications", "sysevent_email_action")):
@@ -617,7 +624,7 @@ def side_effects(
                 config,
                 auth_manager,
                 tbl,
-                f"collectionIN{collections}^active=true^action_update=true",
+                f"collectionIN{collections}^active=true^action_{operation}=true",
             )
         except Exception as e:  # noqa: BLE001
             if _is_auth_error(e):
@@ -625,9 +632,10 @@ def side_effects(
             out[key] = None
     out["flows"] = "not counted"
     out["note"] = (
-        "Every row's update fires these (counts of active on-update rules/notifications on "
-        f"{table} and its parents; None = could not read). Flows are not counted: "
-        f"get_table_automation(table='{table}', operation='update') lists everything."
+        f"Every row's {operation} fires these (counts of active on-{operation} "
+        f"rules/notifications on {table} and its parents; None = could not read). Flows are "
+        f"not counted: get_table_automation(table='{table}', operation='{operation}') "
+        "lists everything."
     )
     return out
 

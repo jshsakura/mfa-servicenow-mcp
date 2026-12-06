@@ -1197,7 +1197,10 @@ def _create_table(config, auth_manager, p: ManageDictionaryParams) -> Dict[str, 
         back = []
         out["message"] = f"Table write sent but the re-read failed ({e}); UNVERIFIED."
     if back:
-        out["table"] = _shape_table(back[0])
+        # sys_db_object.label is the platform's own copy (it title-cases it, e.g.
+        # "MCP" -> "Mcp"); what users see is the sys_documentation label, read
+        # back below. Showing the row's copy here read as a wrong label.
+        out["table"] = {k: v for k, v in _shape_table(back[0]).items() if k != "label"}
         bad = _mismatch(back[0], {k: v for k, v in data.items() if k != "label"})
         if bad:
             out["success"] = False
@@ -1251,6 +1254,32 @@ def _create_table(config, auth_manager, p: ManageDictionaryParams) -> Dict[str, 
         out["success"] = False
         out["label_error"] = f"{e} — the table exists; finish labels with set_label."
     out["labels_written"] = label_results
+    if label_results:
+        # A write is not a label: read them back and report what is stored.
+        try:
+            _fresh()
+            stored = {
+                _s(r.get("language")): _s(r.get("label"))
+                for r in _read(
+                    config,
+                    auth_manager,
+                    "sys_documentation",
+                    f"name={p.table}^elementISEMPTY",
+                    _DOC_FIELDS,
+                    50,
+                )
+            }
+            out["labels"] = {lang: stored.get(lang, "") for lang in wanted}
+            off = {
+                lang: {"requested": text, "actual": stored.get(lang, "")}
+                for lang, text in wanted.items()
+                if stored.get(lang) != text
+            }
+            if off:
+                out["success"] = False
+                out["labels_not_applied"] = off
+        except Exception as e:
+            out["labels"] = f"UNVERIFIED: re-read failed ({e})"
     out["update_set_capture"] = _table_capture(config, auth_manager, sys_id)
 
     if columns and out["success"]:

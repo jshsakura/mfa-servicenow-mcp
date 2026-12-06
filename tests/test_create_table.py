@@ -20,6 +20,7 @@ class World:
         self.writes = []
         self.read_fails = False
         self.capture = [{"update_set.name": "Sprint 12 fixes", "update_set.state": "in progress"}]
+        self.store_label = lambda text: text
 
     def read(self, config, auth, table, query, fields, limit=50):
         if self.read_fails:
@@ -36,10 +37,13 @@ class World:
 
     def write(self, config, auth, method, table, sys_id, data):
         self.writes.append((method, table, dict(data)))
+        if table == "sys_documentation" and method == "POST":
+            self.docs.append({"sys_id": "doc2", **data, "label": self.store_label(data["label"])})
         if table == "sys_db_object":
             self.tables[data["name"]] = {
                 "sys_id": NEW_ID,
-                "label": data["label"],
+                # The platform title-cases its own copy: "MCP" -> "Mcp".
+                "label": data["label"].title(),
                 "create_access_controls": data["create_access_controls"],
                 "is_extendable": data["is_extendable"],
                 "super_class": data.get("super_class", ""),
@@ -154,3 +158,18 @@ def test_columns_run_through_create_field_and_stop_at_the_first_failure(world, m
     assert out["success"] is False
     assert out["columns"][1] == {"element": "u_b", "success": False, "message": "type missing"}
     assert out["columns_not_attempted"] == ["u_c"]
+
+
+def test_labels_are_read_back_not_assumed(world):
+    out = _call(label="MCP Widget Log", labels={"ko": "위젯 로그"}, confirm_table="u_widget_log")
+    assert out["success"] is True, out
+    assert out["labels"] == {"en": "MCP Widget Log", "ko": "위젯 로그"}
+    # The row's own title-cased copy is not shown as the table's label.
+    assert "label" not in out["table"]
+
+
+def test_a_label_stored_differently_is_a_failure(world):
+    world.store_label = lambda text: text[:2]
+    out = _call(labels={"ko": "위젯 로그"}, confirm_table="u_widget_log")
+    assert out["success"] is False
+    assert out["labels_not_applied"] == {"ko": {"requested": "위젯 로그", "actual": "위젯"}}

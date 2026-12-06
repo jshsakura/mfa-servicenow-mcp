@@ -182,7 +182,7 @@ def manage_data_update(
                     "Pass the fields that identify a row to make a re-run insert only what is missing."
                 )
             view["side_effects"] = svc.side_effects(
-                config, auth_manager, plan["table"], plan["ancestry"]
+                config, auth_manager, plan["table"], plan["ancestry"], operation="insert"
             )
             view["next"] = (
                 "Show this to the user. Only on their go-ahead: manage_data_update("

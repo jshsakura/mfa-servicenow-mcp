@@ -993,3 +993,11 @@ def test_insert_takes_no_query_or_rows():
         ManageDataUpdateParams(
             action="preview", table="x_myapp_order", query="a=1", set={"a": 2}, unique_on=["a"]
         )
+
+
+def test_side_effects_count_the_operation_asked(monkeypatch, config, auth):
+    seen = []
+    monkeypatch.setattr(svc, "_count", lambda c, a, t, q: seen.append(q) or 0)
+    out = svc.side_effects(config, auth, "x_myapp_order", ["x_myapp_order"], operation="insert")
+    assert all("action_insert=true" in q for q in seen) and len(seen) == 2
+    assert "on-insert" in out["note"] and "operation='insert'" in out["note"]
