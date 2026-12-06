@@ -1025,6 +1025,49 @@ def _record_sync_meta(
     )
 
 
+def _settle_matching_anchor(
+    table_dir: Path,
+    name: str,
+    sys_id: str,
+    fields: Dict[str, Path],
+    remote_record: Dict[str, Any],
+    stored_shas: Dict[str, str],
+) -> bool:
+    """Bring a stale anchor up to date when every field was just PROVEN equal to
+    the live record. Returns True when it wrote.
+
+    The offline edit count (``sn_health``) says "unpushed edit" whenever a file's
+    sha differs from its anchor. A body that reached the server by another road
+    (a push from another tool, the same change made in the UI, a deploy) leaves
+    the file equal to the server and the anchor old, so the count stayed up
+    forever while every live diff said identical. Only the caller's live,
+    whole-record comparison may clear it, and only when no field differs: the
+    same rule as refresh, which records shas only for fields in sync.
+    """
+    local = {}
+    for field_name, fpath in fields.items():
+        try:
+            local[field_name] = field_sha(fpath.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return False
+    if not local or all(stored_shas.get(f) == sha for f, sha in local.items()):
+        return False
+    try:
+        _record_sync_meta(
+            table_dir,
+            name,
+            sys_id,
+            str(remote_record.get("sys_updated_on") or ""),
+            _display_str(remote_record.get("sys_updated_by")),
+            str(remote_record.get("sys_mod_count") or ""),
+            {**stored_shas, **local},
+        )
+    except OSError as exc:
+        logger.warning("verdict: could not settle the anchor of %s: %s", name, exc)
+        return False
+    return True
+
+
 def _is_download_root(path: Path) -> bool:
     """Check if path looks like a download root (has _settings.json or scope subdirs with tables)."""
     if (path / "_settings.json").exists():
@@ -2557,6 +2600,7 @@ def _verdict_scan(config: ServerConfig, auth_manager: AuthManager, root: Path) -
                 remote_by_work[idx][sid] = rec
 
     # Pass 3: verdicts (pure local content comparison).
+    anchors_settled: List[str] = []
     for idx, (table_name, table_dir, map_data) in enumerate(work):
         remote_by_id = remote_by_work[idx]
         table_sync_meta = _read_sync_meta(table_dir)
@@ -2570,13 +2614,16 @@ def _verdict_scan(config: ServerConfig, auth_manager: AuthManager, root: Path) -
             if remote_record is None:
                 attention.append({"table": table_name, "name": name, "verdict": "missing_remote"})
                 continue
+            stored_shas = _meta_for(table_sync_meta, name, sys_id).get("field_shas", {})
             field_rows, states, sidecars = _component_field_verdicts(
-                fields,
-                remote_record,
-                _meta_for(table_sync_meta, name, sys_id).get("field_shas", {}),
+                fields, remote_record, stored_shas
             )
             if not field_rows:
                 in_sync += 1
+                if _settle_matching_anchor(
+                    table_dir, name, sys_id, fields, remote_record, stored_shas
+                ):
+                    anchors_settled.append(f"{table_name}/{name}")
                 continue
             row: Dict[str, Any] = {
                 "table": table_name,
@@ -2599,6 +2646,12 @@ def _verdict_scan(config: ServerConfig, auth_manager: AuthManager, root: Path) -
         "took_ms": int((time.perf_counter() - started) * 1000),
         "http_requests": http_requests,
     }
+    if anchors_settled:
+        result["anchors_settled"] = anchors_settled
+        result["anchors_settled_note"] = (
+            "These matched the live record but their sync anchor was older, so the "
+            "offline count in sn_health listed them as unpushed edits. Anchor updated."
+        )
     if len(attention) > _VERDICT_ATTENTION_CAP:
         result["truncated"] = (
             f"{len(attention) - _VERDICT_ATTENTION_CAP} more component(s) need attention — "
@@ -2880,6 +2933,10 @@ def diff_local_component(
         }
         if field_rows:
             vres["fields"] = field_rows
+        elif _settle_matching_anchor(
+            table_dir, resolved.name, resolved.sys_id, resolved.fields, remote_record, _stored_shas
+        ):
+            vres["anchor_settled"] = True
         if sidecars:
             vres["conflict_sidecars"] = sidecars
         if three_way:

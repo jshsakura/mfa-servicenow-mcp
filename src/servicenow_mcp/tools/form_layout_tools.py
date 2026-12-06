@@ -206,10 +206,19 @@ def _layout(config, auth_manager, table: str, view: str) -> Dict[str, Any]:
     if view_id is None:
         raise LookupError(f"view {view!r} is not one sys_ui_view row on this instance")
     forms = _read(config, auth_manager, "sys_ui_form", f"name={table}^view={view_id}", "sys_id", 5)
+    if not forms:
+        # A new table has no form until one is saved. Layout rows written over the
+        # Table API are never captured in an update set (measured: sys_ui_section is
+        # update_synch_custom), so building the first form here would not travel.
+        raise LookupError(
+            f"{table} has no {view!r} form yet — a new table gets one only when its layout "
+            f"is first saved. Open /{table}.do?sys_id=-1 (open_debug_window), use Configure > "
+            "Form Layout, Save once; then this tool edits it"
+        )
     if len(forms) != 1:
         raise LookupError(
             f"{table} has {len(forms)} sys_ui_form rows for view {view!r}; this tool edits a "
-            "form that exists exactly once (save its layout once in the UI first)"
+            "form that exists exactly once"
         )
     form_id = _s(forms[0].get("sys_id"))
     links = _read(

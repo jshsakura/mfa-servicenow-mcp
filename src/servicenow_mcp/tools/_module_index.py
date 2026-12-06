@@ -30,6 +30,7 @@ TOOL_MODULE_INDEX = {
     "get_widget_bundle": "portal_tools",
     "get_widget_instance": "portal_management_tools",
     "inspect_debug_window": "browser_debug_tools",
+    "manage_acl": "acl_tools",
     "manage_approval": "approval_tools",
     "manage_asset": "asset_tools",
     "manage_business_rule": "business_rule_tools",

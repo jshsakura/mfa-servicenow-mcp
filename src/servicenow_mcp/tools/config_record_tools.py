@@ -82,7 +82,7 @@ _OWNED_BY: Dict[str, str] = {
     "sys_ui_policy_action": "manage_ui_policy",
     "sys_dictionary": "manage_dictionary",
     "sys_dictionary_override": "manage_dictionary",
-    "sys_db_object": "manage_dictionary",
+    "sys_db_object": "manage_dictionary action='create_table'",
     "sys_choice": "manage_choice",
     "sys_ui_section": "manage_form_layout",
     "sys_ui_element": "manage_form_layout",

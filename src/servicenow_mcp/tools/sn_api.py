@@ -1965,6 +1965,10 @@ def _deep_api_probes(config: ServerConfig, auth_manager: AuthManager) -> Dict[st
 # content-checked per call. Advisory surface only — the push gates re-verify
 # live at upload time, so an early stop can never hide a real conflict there.
 _WORKSPACE_SCAN_BUDGET = 500
+# Trees discovered past this are reported as not checked, never silently dropped.
+_WORKSPACE_TREE_CAP = 30
+# Edit paths named per health call; the rest are counted.
+_WORKSPACE_EDIT_PATHS = 20
 
 
 def _workspace_snapshot() -> Dict[str, Any]:
@@ -1988,34 +1992,58 @@ def _workspace_snapshot() -> Dict[str, Any]:
         if not roots:
             return {}
         edits = 0
+        edit_paths: List[str] = []
         conflicts = 0
         conflict_paths: List[str] = []
         trees = 0
+        trees_skipped = 0
+        unhashed = 0
         budget = _WORKSPACE_SCAN_BUDGET
         seen_trees: set = set()
         # The budget bounds file HASHING, not tree coverage. Breaking out of the
         # walk on it would stop looking for conflicts in every later tree — and a
         # conflict is a decision somebody still owes, so it must not go unlisted
         # because an earlier tree was large. Spotting one is an exists() call.
+        # A tree past the cap is UNREAD, not clean: it is counted and said, never
+        # dropped from the total the way a silent cap of 10 used to drop it.
         for root in roots:
-            if trees >= 10:
-                break
-            for tree in _discover_trees(root, 10 - trees):
+            for tree in _discover_trees(root, 10_000):
                 key = str(tree)
                 if key in seen_trees:
                     continue
                 seen_trees.add(key)
+                if trees >= _WORKSPACE_TREE_CAP:
+                    trees_skipped += 1
+                    continue
                 local = _scan_tree_local(tree, component_budget=max(0, budget))
                 budget -= local["hashed"]
+                unhashed += max(0, local["components"] - local["hashed"])
                 trees += 1
                 edits += len(local["your_edits"])
+                edit_paths.extend(f"{tree}/{e}" for e in local["your_edits"])
                 conflicts += len(local["unresolved_conflicts"])
                 conflict_paths.extend(local.get("conflict_paths") or [])
-        if not edits and not conflicts:
+        if not edits and not conflicts and not trees_skipped and not unhashed:
             return {}
         out: Dict[str, Any] = {"downloaded_trees": trees}
+        if trees_skipped or unhashed:
+            out["not_checked"] = (
+                f"{trees_skipped} more tree(s) and {unhashed} component(s) were not read "
+                "by this offline glance — unknown, not clean. diff_local_component("
+                "path='<tree root>', verdict=True) checks them."
+            )
         if edits:
             out["unpushed_local_edits"] = edits
+            # Named, so the count can be acted on: a bare number sent the reader
+            # hunting through every tree for files the scan already had in hand.
+            out["unpushed_paths"] = edit_paths[:_WORKSPACE_EDIT_PATHS]
+            if len(edit_paths) > _WORKSPACE_EDIT_PATHS:
+                out["unpushed_paths_more"] = len(edit_paths) - _WORKSPACE_EDIT_PATHS
+            out["unpushed_hint"] = (
+                "Offline: the file differs from its sync anchor. If a verdict diff says "
+                "the component is identical to the server, that diff updates the anchor "
+                "and the count drops."
+            )
         if conflicts:
             out["unresolved_conflicts"] = conflicts
             # A conflict is a QUESTION nobody has answered yet — you and the

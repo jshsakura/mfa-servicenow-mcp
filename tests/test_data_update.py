@@ -829,3 +829,167 @@ def test_a_response_that_fits_writes_no_file(fake, config, auth):
         set={"state": "2"},
     )
     assert "full_list" not in out
+
+
+# --- Insert ------------------------------------------------------------------
+
+
+@pytest.fixture
+def posting(fake, auth):
+    """The fake also takes POST (insert) and DELETE (revert of an insert)."""
+    made: List[Dict[str, Any]] = []
+    deleted: List[str] = []
+    patch_only = fake.make_request
+
+    def request(method, url, **kw):
+        if method == "POST":
+            n = len(made) + 1
+            row = {"sys_id": f"aaaa1111bbbb2222cccc3333dddd{n + 100:04d}", "sys_mod_count": "0"}
+            row.update(kw["json"])
+            if fake.fail_patch_on == "post":
+                resp = MagicMock()
+                resp.raise_for_status.side_effect = RuntimeError("403 data policy")
+                return resp
+            fake.tables["x_myapp_order"].append(row)
+            made.append(row)
+            resp = MagicMock()
+            resp.raise_for_status.return_value = None
+            resp.json.return_value = {"result": dict(row)}
+            return resp
+        if method == "DELETE":
+            sid = url.rsplit("/", 1)[-1]
+            fake.tables["x_myapp_order"] = [
+                r for r in fake.tables["x_myapp_order"] if r["sys_id"] != sid
+            ]
+            deleted.append(sid)
+            resp = MagicMock()
+            resp.raise_for_status.return_value = None
+            return resp
+        return patch_only(method, url, **kw)
+
+    auth.make_request.side_effect = request
+    return {"made": made, "deleted": deleted}
+
+
+NEW_ROWS = [
+    {"number": "ORD1", "region": "east", "state": "Open"},
+    {"number": "ORD9", "region": "north", "state": "1"},
+]
+
+
+def test_insert_preview_skips_rows_already_there_by_unique_on(fake, config, auth, posting):
+    r = preview(config, auth, table="x_myapp_order", insert=NEW_ROWS, unique_on=["number"])
+    assert r["success"] is True, r
+    assert r["will_insert"] == 1 and r["already_present"] == 1
+    assert r["sample"][0]["after"] == {"number": "ORD9", "region": "north", "state": "1"}
+    assert posting["made"] == []
+
+
+def test_insert_without_unique_on_says_a_rerun_duplicates(fake, config, auth, posting):
+    r = preview(config, auth, table="x_myapp_order", insert=NEW_ROWS[1:])
+    assert "no_unique_on_note" in r
+
+
+@pytest.mark.parametrize(
+    "rows,unique,error",
+    [
+        ([{"number": "X", "nope": "1"}], None, "UNKNOWN_COLUMN"),
+        ([{"sys_id": A, "number": "X"}], None, "SYSTEM_FIELD"),
+        ([{"region": "x"}], ["number"], "KEY_MISSING"),
+        ([{"number": "X"}, {"number": "X"}], ["number"], "DUPLICATE_ROW"),
+        ([{"number": "X", "state": "Bogus"}], None, "UNKNOWN_CHOICE"),
+    ],
+)
+def test_insert_gates_refuse_before_any_write(fake, config, auth, posting, rows, unique, error):
+    r = preview(config, auth, table="x_myapp_order", insert=rows, unique_on=unique)
+    assert r["success"] is False and r["error"] == error
+    assert posting["made"] == []
+
+
+def test_insert_refuses_when_existing_keys_cannot_be_read(fake, config, auth, posting, monkeypatch):
+    real = fake.query_page
+
+    def flaky(config, auth, *, table, query, **kw):
+        if query.startswith("numberIN"):
+            raise RuntimeError("timeout")
+        return real(config, auth, table=table, query=query, **kw)
+
+    monkeypatch.setattr(svc, "sn_query_page", flaky)
+    r = preview(config, auth, table="x_myapp_order", insert=NEW_ROWS, unique_on=["number"])
+    assert r["error"] == "KEYS_UNVERIFIED"
+
+
+def test_insert_apply_writes_the_previewed_rows_and_revert_deletes_only_unedited(
+    fake, config, auth, posting
+):
+    rows = [{"number": "ORD8", "region": "north"}, {"number": "ORD9", "region": "south"}]
+    p = preview(config, auth, table="x_myapp_order", insert=rows, unique_on=["number"])
+    stale = run(
+        config,
+        auth,
+        action="apply",
+        table="x_myapp_order",
+        insert=rows,
+        unique_on=["number"],
+        preview_token=p["preview_token"],
+        confirm_count=1,
+    )
+    assert stale["error"] == "PREVIEW_STALE" and posting["made"] == []
+    done = run(
+        config,
+        auth,
+        action="apply",
+        table="x_myapp_order",
+        insert=rows,
+        unique_on=["number"],
+        preview_token=p["preview_token"],
+        confirm_count=2,
+    )
+    assert done["success"] is True and done["inserted"] == 2, done
+    first, second = posting["made"]
+
+    # A re-run of the same insert finds both and writes nothing.
+    again = preview(config, auth, table="x_myapp_order", insert=rows, unique_on=["number"])
+    assert again["will_insert"] == 0 and again["already_present"] == 2
+
+    # Someone edits the second row; the revert must leave it.
+    second["region"] = "edited"
+    rv = run(config, auth, action="preview_revert", snapshot=done["snapshot"])
+    assert rv["will_delete"] == 1 and rv["changed_since_count"] == 1
+    out = run(
+        config,
+        auth,
+        action="revert",
+        snapshot=done["snapshot"],
+        preview_token=rv["preview_token"],
+        confirm_count=1,
+    )
+    assert out["success"] is True and out["deleted"] == 1
+    assert posting["deleted"] == [first["sys_id"]]
+
+
+def test_insert_stops_at_the_first_failed_row(fake, config, auth, posting):
+    fake.fail_patch_on = "post"
+    rows = [{"number": "ORD8"}]
+    p = preview(config, auth, table="x_myapp_order", insert=rows)
+    r = run(
+        config,
+        auth,
+        action="apply",
+        table="x_myapp_order",
+        insert=rows,
+        preview_token=p["preview_token"],
+        confirm_count=1,
+    )
+    assert r["success"] is False and r["error"] == "STOPPED_AT_FAILURE" and r["inserted"] == 0
+
+
+def test_insert_takes_no_query_or_rows():
+    with pytest.raises(ValueError, match="insert creates rows"):
+        ManageDataUpdateParams(
+            action="preview", table="x_myapp_order", insert=[{"a": "1"}], query="a=1"
+        )
+    with pytest.raises(ValueError, match="insert only"):
+        ManageDataUpdateParams(
+            action="preview", table="x_myapp_order", query="a=1", set={"a": 2}, unique_on=["a"]
+        )

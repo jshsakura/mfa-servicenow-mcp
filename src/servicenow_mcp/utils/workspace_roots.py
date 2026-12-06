@@ -6,8 +6,8 @@ output_dir) here, so offline surfaces (the sn_health workspace snapshot) look
 where the user really downloads — never just an assumed ./temp.
 
 Best-effort by design: recording or reading must never fail a download or a
-health check. LRU-capped; entries whose directory no longer exists are pruned
-on read.
+health check. LRU-capped; entries whose directory no longer exists are skipped on read
+and removed on the next record.
 """
 
 from __future__ import annotations
@@ -49,6 +49,9 @@ def record_download_root(root: Path) -> None:
         key = str(Path(root).expanduser().resolve())
         state = _read_state()
         state[key] = datetime.now(timezone.utc).isoformat()
+        # A root whose folder is gone (a deleted scratch dir) is dropped here too,
+        # so the file stops carrying paths nobody can open.
+        state = {k: v for k, v in state.items() if k == key or Path(k).is_dir()}
         if len(state) > _MAX_ROOTS:
             # LRU: drop the oldest entries beyond the cap.
             oldest = sorted(state, key=lambda k: state[k])[: len(state) - _MAX_ROOTS]

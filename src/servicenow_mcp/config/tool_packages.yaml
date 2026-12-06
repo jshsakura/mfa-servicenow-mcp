@@ -181,6 +181,7 @@ platform_developer:
     - manage_session_context
     - manage_ui_policy
     - manage_dictionary
+    - manage_acl
     - manage_form_layout
     - manage_list_layout
     - manage_portal_layout
@@ -246,8 +247,10 @@ itsm_developer:
   # Assignment/approval rules and field choices — configuration, no scripts
   - manage_task_rule
   - manage_choice
-  # Table columns + labels (sys_dictionary / sys_documentation); no type change or delete
+  # Tables, columns + labels (sys_db_object / sys_dictionary / sys_documentation)
   - manage_dictionary
+  # Table/field ACLs and their roles; writes need elevated security_admin
+  - manage_acl
   # Form layout: sections and field placement (sys_ui_section / sys_ui_element)
   - manage_form_layout
   # List columns (sys_ui_list / sys_ui_list_element)
@@ -407,6 +410,7 @@ full:
     - manage_task_rule
     - manage_choice
     - manage_dictionary
+    - manage_acl
     - manage_form_layout
     - manage_list_layout
     - get_repo_change_report

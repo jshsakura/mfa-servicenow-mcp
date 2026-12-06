@@ -399,6 +399,7 @@ MANAGE_READ_ACTIONS: Dict[str, frozenset] = {
     "manage_problem": frozenset({"get"}),
     "manage_task_rule": frozenset({"list", "get"}),
     "manage_choice": frozenset({"list"}),
+    "manage_acl": frozenset({"list"}),
     "manage_dictionary": frozenset({"get"}),
     "manage_form_layout": frozenset({"get"}),
     "manage_list_layout": frozenset({"get"}),

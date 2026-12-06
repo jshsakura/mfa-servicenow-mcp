@@ -1,4 +1,4 @@
-"""manage_dictionary — add a column to a table, label it, adjust it. Never deletes.
+"""manage_dictionary — create a table, add a column to it, label it, adjust it.
 
 A field is a ``sys_dictionary`` row; inserting one makes the platform create the
 physical column, the same as saving the Dictionary form. Its label lives apart,
@@ -11,8 +11,14 @@ instance it lands on grows it), so create_field never writes on the first call:
 it runs every check and returns a preview, and only a re-send naming the exact
 column — ``confirm_column='<table>.<element>'`` — creates it.
 
-Out of scope on purpose: changing a column's type, deleting a column, creating
-a table. Each can destroy data already stored and is a human decision.
+create_table follows the same two-step rule (``confirm_table='<table>'``) and
+can take the table's columns in the same call; each column then goes through
+create_field's own checks. A table is a ``sys_db_object`` row; inserting one
+makes the platform build the table, its collection dictionary entry and its
+label, all captured in the current update set.
+
+Out of scope on purpose: changing a column's type, deleting a table. Each can
+destroy data already stored and is a human decision.
 
 Every write is re-read. The dictionary row alone does not prove a column — an
 unknown field in a query is DROPPED, not rejected — so the column is proven by
@@ -29,7 +35,7 @@ from pydantic import BaseModel, Field, model_validator
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.utils.config import ServerConfig
 from servicenow_mcp.utils.encoded_query import safe_value
-from servicenow_mcp.utils.query_fields import table_ancestry
+from servicenow_mcp.utils.query_fields import forget_columns, table_ancestry
 from servicenow_mcp.utils.registry import register_tool
 
 from .sn_api import invalidate_query_cache, sn_count, sn_query_page
@@ -44,21 +50,41 @@ _DICT_FIELDS = (
 )
 _DOC_FIELDS = "sys_id,name,element,language,label,plural,hint"
 _SETTABLE = ("max_length", "default_value", "mandatory", "read_only", "comments")
+_COLUMN_KEYS = frozenset(
+    {
+        "element",
+        "internal_type",
+        "column_label",
+        "labels",
+        "reference",
+        "choice",
+        "max_length",
+        "default_value",
+        "mandatory",
+        "read_only",
+        "comments",
+    }
+)
 
 
 class ManageDictionaryParams(BaseModel):
     """Table columns (sys_dictionary) and their labels (sys_documentation)."""
 
-    action: Literal["get", "create_field", "set_label", "update_field", "delete_field"] = Field(...)
+    action: Literal[
+        "get", "create_field", "set_label", "update_field", "delete_field", "create_table"
+    ] = Field(...)
     table: str = Field(..., description="Table, e.g. sc_req_item")
-    element: str = Field(..., description="Column name; a new one on a non-x_ table starts u_")
+    element: str = Field(
+        default="", description="Column name; a new one on a non-x_ table starts u_"
+    )
 
     internal_type: Optional[str] = Field(
         default=None, description="create_field: type, e.g. string, integer, reference, choice"
     )
     column_label: Optional[str] = Field(default=None, description="create_field: label (en)")
     labels: Optional[Dict[str, str]] = Field(
-        default=None, description="create_field: other languages, e.g. {'ko': '요청 사유'}"
+        default=None,
+        description="create_field/create_table: other languages, e.g. {'ko': '요청 사유'}",
     )
     reference: Optional[str] = Field(default=None, description="create_field: referenced table")
     choice: Optional[int] = Field(
@@ -75,8 +101,10 @@ class ManageDictionaryParams(BaseModel):
     )
 
     language: str = Field(default="en", description="set_label: language code")
-    label: Optional[str] = Field(default=None, description="set_label: label text")
-    plural: Optional[str] = Field(default=None, description="set_label: plural label")
+    label: Optional[str] = Field(
+        default=None, description="set_label: label text; create_table: the table's en label"
+    )
+    plural: Optional[str] = Field(default=None, description="set_label/create_table: plural")
     hint: Optional[str] = Field(default=None, description="set_label: hover hint")
     confirm_delete: Optional[str] = Field(
         default=None,
@@ -93,6 +121,25 @@ class ManageDictionaryParams(BaseModel):
     confirm_inherited: Optional[str] = Field(
         default=None,
         description="update_field: table the column is defined on when not `table`; approves it",
+    )
+
+    extends: Optional[str] = Field(
+        default=None, description="create_table: parent table name (e.g. task); omit for none"
+    )
+    extensible: Optional[bool] = Field(
+        default=None, description="create_table: other tables may extend this one"
+    )
+    create_access_controls: Optional[bool] = Field(
+        default=None,
+        description="create_table: required. true = platform adds a u_<table>_user role + ACLs",
+    )
+    columns: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="create_table: columns to add, each a create_field set (element, "
+        "internal_type, column_label, labels, reference, ...)",
+    )
+    confirm_table: Optional[str] = Field(
+        default=None, description="create_table: the table name after reading the preview"
     )
 
     dry_run: bool = Field(default=False)
@@ -122,6 +169,20 @@ class ManageDictionaryParams(BaseModel):
             {"table", "element", "language", "label", "plural", "hint", "dry_run"}
         ),
         "delete_field": frozenset({"table", "element", "confirm_delete", "confirm_data_loss"}),
+        "create_table": frozenset(
+            {
+                "table",
+                "label",
+                "plural",
+                "labels",
+                "extends",
+                "extensible",
+                "create_access_controls",
+                "columns",
+                "confirm_table",
+                "dry_run",
+            }
+        ),
         "update_field": frozenset(
             {
                 "table",
@@ -139,12 +200,46 @@ class ManageDictionaryParams(BaseModel):
 
     @model_validator(mode="after")
     def _validate_per_action(self) -> "ManageDictionaryParams":
-        if not _NAME.match(self.table) or not _NAME.match(self.element):
-            raise ValueError("table and element must be lowercase table/column names")
+        a = self.action
+        if not _NAME.match(self.table):
+            raise ValueError("table must be a lowercase table name")
+        if a != "create_table" and not self.element:
+            raise ValueError(f"element is required for action='{a}'")
+        if self.element and not _NAME.match(self.element):
+            raise ValueError("element must be a lowercase column name")
         if self.max_length is not None and self.max_length < 1:
             raise ValueError("max_length must be positive")
-        a = self.action
-        if a == "create_field":
+        if a == "create_table":
+            if not self.table.startswith(("u_", "x_")):
+                raise ValueError(
+                    "a new table starts with u_ (or x_<scope>_ in a scoped app), like the "
+                    "Table form names it"
+                )
+            if not (self.label or "").strip():
+                raise ValueError("create_table needs label (the table's English label)")
+            if self.create_access_controls is None:
+                raise ValueError(
+                    "create_table needs create_access_controls: true makes the platform add a "
+                    "u_<table>_user role and four ACLs, false adds none — ask which"
+                )
+            if self.extends is not None and not _NAME.match(self.extends):
+                raise ValueError("extends must be a table name")
+            for lang, text in (self.labels or {}).items():
+                if not _LANG.match(lang) or not str(text).strip():
+                    raise ValueError("labels maps a language code to a non-empty label")
+            seen = set()
+            for i, col in enumerate(self.columns or []):
+                if not isinstance(col, dict) or not col.get("element"):
+                    raise ValueError(f"columns[{i}] needs element")
+                if col["element"] in seen:
+                    raise ValueError(f"columns lists {col['element']} twice")
+                seen.add(col["element"])
+                bad = set(col) - _COLUMN_KEYS
+                if bad:
+                    raise ValueError(f"columns[{i}]: unknown key(s) {sorted(bad)}")
+                # The same checks a create_field call gets, before anything is written.
+                ManageDictionaryParams(action="create_field", table=self.table, **col)
+        elif a == "create_field":
             if not self.table.startswith("x_") and not self.element.startswith(("u_", "x_")):
                 raise ValueError(
                     "a new column on a table outside your own scoped app starts with u_ "
@@ -714,6 +809,7 @@ def _create_field(config, auth_manager, p: ManageDictionaryParams) -> Dict[str, 
         return _fail(f"Failed to create the field: {e}")
     out: Dict[str, Any] = {"success": True, "sys_id": sys_id}
     _fresh()
+    forget_columns()
     if form_before is not None:
         out["form_placement_undo"] = _undo_form_placement(
             config, auth_manager, p.table, p.element, form_before
@@ -985,10 +1081,225 @@ def _update_field(config, auth_manager, p: ManageDictionaryParams) -> Dict[str, 
     return out
 
 
+# ---------------------------------------------------------------------------
+# create_table
+# ---------------------------------------------------------------------------
+
+_TABLE_FIELDS = "sys_id,name,label,super_class,is_extendable,create_access_controls,user_role"
+
+
+def _table_row(config, auth_manager, table: str) -> List[Dict[str, Any]]:
+    return _read(config, auth_manager, "sys_db_object", f"name={table}", _TABLE_FIELDS, 2)
+
+
+def _table_capture(config, auth_manager, sys_id: str) -> Dict[str, Any]:
+    try:
+        rows = _read(
+            config,
+            auth_manager,
+            "sys_update_xml",
+            f"name=sys_db_object_{sys_id}",
+            "update_set.name,update_set.state",
+            1,
+        )
+    except Exception as e:
+        return {"checked": False, "error": str(e)}
+    if not rows:
+        return {"checked": True, "found": False}
+    return {
+        "checked": True,
+        "found": True,
+        "update_set": _s(rows[0].get("update_set.name")),
+        "update_set_state": _s(rows[0].get("update_set.state")),
+    }
+
+
+def _create_table(config, auth_manager, p: ManageDictionaryParams) -> Dict[str, Any]:
+    # table_ancestry answers [table] for a table nobody declared, so absence is
+    # read off sys_db_object itself — a failed read refuses, never "free name".
+    try:
+        existing = _table_row(config, auth_manager, p.table)
+    except Exception as e:
+        return _fail(f"Could not read sys_db_object for {p.table}: {e}. Nothing written.")
+    if existing:
+        return _fail(
+            f"Table {p.table} already exists. Nothing written. Add columns with create_field.",
+            table=_shape_table(existing[0]),
+        )
+    parent_id = ""
+    if p.extends:
+        try:
+            parents = _table_row(config, auth_manager, p.extends)
+        except Exception as e:
+            return _fail(f"Could not read {p.extends}: {e}. Nothing written.")
+        if not parents:
+            return _fail(f"Parent table {p.extends!r} does not exist. Nothing written.")
+        if _s(parents[0].get("is_extendable")) != "true":
+            # The Table form's "Extends table" picker offers only extensible tables.
+            return _fail(f"{p.extends} is not extensible (is_extendable=false). Nothing written.")
+        parent_id = _s(parents[0].get("sys_id"))
+
+    data: Dict[str, Any] = {
+        "name": p.table,
+        "label": (p.label or "").strip(),
+        "create_access_controls": "true" if p.create_access_controls else "false",
+        "is_extendable": "true" if p.extensible else "false",
+    }
+    if parent_id:
+        data["super_class"] = parent_id
+    wanted = {"en": data["label"], **{k: v.strip() for k, v in (p.labels or {}).items()}}
+    columns = list(p.columns or [])
+    if p.dry_run or p.confirm_table != p.table:
+        preview: Dict[str, Any] = {
+            "would_create": {
+                "sys_db_object": data,
+                "labels": wanted,
+                "columns": [c["element"] for c in columns],
+            },
+            "note": (
+                "The table, its collection entry and labels are captured in your current "
+                "update set. "
+                + (
+                    f"create_access_controls=true: the platform also adds a {p.table}_user "
+                    "role and create/read/write/delete ACLs requiring it."
+                    if p.create_access_controls
+                    else "create_access_controls=false: no role and no ACLs — without ACLs "
+                    "only admins can read the table; add them with manage_acl."
+                )
+                + " Each column then gets create_field's own checks; the first one that "
+                "fails stops the rest and is reported."
+            ),
+        }
+        if p.dry_run:
+            return {"success": True, "dry_run": True, **preview}
+        wrong = f" ({p.confirm_table!r} does not name it)" if p.confirm_table else ""
+        return {
+            "success": False,
+            "approval_required": True,
+            "message": f"Nothing written{wrong}. Review the preview, then re-send the same call "
+            f"with confirm_table={p.table!r} to create the table.",
+            **preview,
+        }
+
+    try:
+        sys_id = _write(config, auth_manager, "POST", "sys_db_object", None, data)
+    except Exception as e:
+        return _fail(f"Failed to create the table: {e}")
+    _fresh()
+    invalidate_query_cache(table="sys_db_object")
+    forget_columns()
+    out: Dict[str, Any] = {"success": True, "sys_id": sys_id}
+
+    # Re-read what the create claims: the row, the physical table, the labels.
+    try:
+        back = _table_row(config, auth_manager, p.table)
+    except Exception as e:
+        back = []
+        out["message"] = f"Table write sent but the re-read failed ({e}); UNVERIFIED."
+    if back:
+        out["table"] = _shape_table(back[0])
+        bad = _mismatch(back[0], {k: v for k, v in data.items() if k != "label"})
+        if bad:
+            out["success"] = False
+            out["not_applied"] = bad
+    elif "message" not in out:
+        out["success"] = False
+        out["message"] = "The sys_db_object row was not returned on re-read; UNVERIFIED."
+    try:
+        out["rows"] = sn_count(config, auth_manager, p.table, "")
+        out["physical_table"] = "readable"
+    except Exception as e:
+        out["success"] = False
+        out["physical_table"] = f"not readable: {e}"
+
+    label_results: Dict[str, str] = {}
+    try:
+        have = {
+            _s(r.get("language")): r
+            for r in _read(
+                config,
+                auth_manager,
+                "sys_documentation",
+                f"name={p.table}^elementISEMPTY",
+                _DOC_FIELDS,
+                50,
+            )
+        }
+        for lang, text in wanted.items():
+            row = have.get(lang)
+            patch = {"label": text, **({"plural": p.plural.strip()} if p.plural else {})}
+            if lang != "en":
+                patch.pop("plural", None)
+            if row is None:
+                _write(
+                    config,
+                    auth_manager,
+                    "POST",
+                    "sys_documentation",
+                    None,
+                    {"name": p.table, "element": "", "language": lang, **patch},
+                )
+                label_results[lang] = "created"
+            elif any(_s(row.get(k)) != v for k, v in patch.items()):
+                _write(
+                    config, auth_manager, "PATCH", "sys_documentation", _s(row.get("sys_id")), patch
+                )
+                label_results[lang] = "updated"
+            else:
+                label_results[lang] = "present"
+    except Exception as e:
+        out["success"] = False
+        out["label_error"] = f"{e} — the table exists; finish labels with set_label."
+    out["labels_written"] = label_results
+    out["update_set_capture"] = _table_capture(config, auth_manager, sys_id)
+
+    if columns and out["success"]:
+        done: List[Dict[str, Any]] = []
+        for col in columns:
+            cp = ManageDictionaryParams(
+                action="create_field",
+                table=p.table,
+                confirm_column=f"{p.table}.{col['element']}",
+                **col,
+            )
+            res = _create_field(config, auth_manager, cp)
+            done.append(
+                {
+                    "element": col["element"],
+                    "success": bool(res.get("success")),
+                    **(
+                        {}
+                        if res.get("success")
+                        else {
+                            "message": res.get("message")
+                            or res.get("form_layout_note")
+                            or res.get("label_error")
+                            or "see manage_dictionary(action='get') for this column"
+                        }
+                    ),
+                }
+            )
+            if not res.get("success"):
+                out["success"] = False
+                out["columns_not_attempted"] = [
+                    c["element"] for c in columns[len(done) :]  # noqa: E203
+                ]
+                break
+        out["columns"] = done
+    elif columns:
+        out["columns_not_attempted"] = [c["element"] for c in columns]
+    return out
+
+
+def _shape_table(row: Dict[str, Any]) -> Dict[str, Any]:
+    out = {f: _s(row.get(f)) for f in _TABLE_FIELDS.split(",")}
+    return {k: v for k, v in out.items() if v != ""}
+
+
 @register_tool(
     "manage_dictionary",
     params=ManageDictionaryParams,
-    description="Table columns (sys_dictionary) + labels: get, create_field (with en/other labels), set_label, update_field, delete_field (custom, guarded). No type change.",
+    description="Tables + columns (sys_db_object/sys_dictionary) + labels: create_table (with columns), get, create_field, set_label, update_field, delete_field. No type change.",
     serialization="raw_dict",
     return_type=Dict[str, Any],
 )
@@ -1003,5 +1314,6 @@ def manage_dictionary(
         "set_label": _set_label,
         "update_field": _update_field,
         "delete_field": _delete_field,
+        "create_table": _create_table,
     }[params.action]
     return action(config, auth_manager, params)

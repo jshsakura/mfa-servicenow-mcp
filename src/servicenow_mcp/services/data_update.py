@@ -34,7 +34,12 @@ The gates, all of which run on preview AND again on apply
    Apply stops at the first failed row. ``preview_revert``/``revert`` restore
    from the snapshot, skipping (and naming) rows someone has changed since.
 
-What it does NOT do: insert, delete, per-row computed logic, or suppressing
+Insert (``build_insert_plan``/``execute_insert``) runs the same table and value
+gates, refuses a duplicate of a row already there by ``unique_on`` (so a re-run
+inserts only what is missing — the Background Script's "missing rows only"),
+and its revert deletes exactly the rows it created, skipping any edited since.
+
+What it does NOT do: delete arbitrary rows, per-row computed logic, or suppressing
 business rules (``setWorkflow(false)`` has no Table API equivalent — every row
 fires the table's update rules and notifications, and the preview says how
 many there are).
@@ -1003,8 +1008,8 @@ def preview_view(plan_result: Dict[str, Any]) -> Dict[str, Any]:
     plan = plan_result["plan"]
     dist: Dict[str, Dict[str, int]] = {}
     for p in plan:
-        for f, v in p["before"].items():
-            key = _dist_key(v, p["after"][f])
+        for f, after in p["after"].items():
+            key = _dist_key(p["before"].get(f, ""), after)
             dist.setdefault(f, {})
             dist[f][key] = dist[f].get(key, 0) + 1
     view: Dict[str, Any] = {
@@ -1093,3 +1098,342 @@ def fit(view: Dict[str, Any], budget: Optional[int] = None) -> Dict[str, Any]:
             "full_list is every row and field, for the user to open."
         )
     return view
+
+
+# ---------------------------------------------------------------------------
+# Insert — new rows, same gates, a revert that deletes only what it made
+# ---------------------------------------------------------------------------
+
+_KEY_CHUNK = 100
+
+
+def _existing_keys(
+    config: Any,
+    auth_manager: Any,
+    table: str,
+    unique_on: Sequence[str],
+    keys: List[Tuple[str, ...]],
+) -> set:
+    """Key tuples already present. Raises on any failed read — never "none found"."""
+    first = unique_on[0]
+    wanted = sorted({k[0] for k in keys})
+    plain = [v for v in wanted if "," not in v and "^" not in v]
+    queries = [
+        f"{first}IN" + ",".join(plain[i : i + _KEY_CHUNK])  # noqa: E203
+        for i in range(0, len(plain), _KEY_CHUNK)
+    ]
+    # A value holding a comma cannot ride in an IN list; ask for it alone.
+    queries += [f"{first}={v}" for v in wanted if v not in plain]
+    have: set = set()
+    for q in queries:
+        for r in _read_rows(config, auth_manager, table, q, list(unique_on), HARD_MAX_ROWS * 5):
+            have.add(tuple(_raw(r.get(f)) for f in unique_on))
+    return have
+
+
+def build_insert_plan(
+    config: Any,
+    auth_manager: Any,
+    *,
+    table: str,
+    records: List[Dict[str, Any]],
+    unique_on: Optional[List[str]] = None,
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Dict[str, Any]:
+    """Gates for new rows; returns the plan or a refusal. Reads only."""
+    cap = min(max(int(max_rows or DEFAULT_MAX_ROWS), 1), HARD_MAX_ROWS)
+    ancestry, refusal = check_table(config, auth_manager, table)
+    if refusal:
+        return refusal
+    assert ancestry is not None
+    if not records:
+        return _refuse("NOTHING_TO_SET", "insert is empty.")
+    if len(records) > cap:
+        return _refuse(
+            "OVER_CAP",
+            f"{len(records)} rows exceed max_rows={cap} (hard limit {HARD_MAX_ROWS}).",
+        )
+    bad = [i for i, r in enumerate(records) if not isinstance(r, dict) or not r]
+    if bad:
+        return _refuse("BAD_ROW", f"insert[{bad[0]}] is not a field→value map.")
+    if any("sys_id" in r for r in records):
+        return _refuse("SYSTEM_FIELD", "New rows take no sys_id; the server assigns it.")
+    targets = [dict(r) for r in records]
+    refusal = check_values(config, auth_manager, table, ancestry, targets)
+    if refusal:
+        return refusal
+    invalidate_query_cache(table=table)
+
+    unique = list(unique_on or [])
+    skipped = 0
+    keep = list(range(len(targets)))
+    if unique:
+        columns = table_columns(config, auth_manager, table) or set()
+        missing_cols = [f for f in unique if f not in columns]
+        if missing_cols:
+            return _refuse("UNKNOWN_COLUMN", f"unique_on names no column {missing_cols}.")
+        keys: List[Tuple[str, ...]] = []
+        for i, t in enumerate(targets):
+            key = tuple(str(t.get(f) or "") for f in unique)
+            if not all(key):
+                return _refuse(
+                    "KEY_MISSING", f"insert[{i}] has no value for every unique_on field {unique}."
+                )
+            keys.append(key)
+        dup = next((k for k in keys if keys.count(k) > 1), None)
+        if dup:
+            return _refuse("DUPLICATE_ROW", f"Two rows share the unique_on key {dup}.")
+        try:
+            have = _existing_keys(config, auth_manager, table, unique, keys)
+        except Exception as e:  # noqa: BLE001
+            if _is_auth_error(e):
+                raise
+            return _refuse(
+                "KEYS_UNVERIFIED",
+                f"Could not read which keys {table} already holds ({e}); inserting blind "
+                "could duplicate them.",
+            )
+        keep = [i for i, k in enumerate(keys) if k not in have]
+        skipped = len(targets) - len(keep)
+
+    label = _label_column(config, auth_manager, table)
+    plan: List[Dict[str, Any]] = []
+    for n, i in enumerate(keep):
+        entry: Dict[str, Any] = {"sys_id": f"new-{n + 1:04d}", "before": {}, "after": targets[i]}
+        if label and targets[i].get(label):
+            entry["label"] = targets[i][label]
+        plan.append(entry)
+    return {
+        "success": True,
+        "operation": "insert",
+        "table": table,
+        "ancestry": list(ancestry),
+        "fields": sorted({f for t in targets for f in t}),
+        "matched": len(targets),
+        "unchanged": skipped,
+        "unique_on": unique,
+        "plan": plan,
+        "token": _token(config.instance_url, table, plan),
+    }
+
+
+def _snapshot_start(
+    config: Any, plan_result: Dict[str, Any], operation: str, reverts: Optional[str]
+) -> Tuple[Optional[str], Optional[Path], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    table = plan_result["table"]
+    now = datetime.now(timezone.utc)
+    snapshot_id = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{table}-{plan_result['token'][:8]}"
+    snap: Dict[str, Any] = {
+        "instance": config.instance_url,
+        "table": table,
+        "operation": operation,
+        "created_at": now.isoformat(),
+        "token": plan_result["token"],
+        "status": "started",
+        "reverts": reverts,
+        "rows": [dict(p, applied=False) for p in plan_result["plan"]],
+    }
+    try:
+        path = snapshot_path(config.instance_url, snapshot_id)
+        atomic_write_text(path, json.dumps(snap, ensure_ascii=False, indent=1))
+    except Exception as e:  # noqa: BLE001
+        return (
+            None,
+            None,
+            None,
+            _refuse(
+                "SNAPSHOT_FAILED",
+                f"The snapshot could not be written ({e}), so no row was touched.",
+            ),
+        )
+    return snapshot_id, path, snap, None
+
+
+def _snapshot_finish(path: Path, snap: Dict[str, Any], failed: Any) -> Optional[str]:
+    snap["status"] = "failed" if failed else "complete"
+    snap["finished_at"] = datetime.now(timezone.utc).isoformat()
+    try:
+        atomic_write_text(path, json.dumps(snap, ensure_ascii=False, indent=1))
+    except Exception as e:  # noqa: BLE001
+        return f"The final snapshot could not be saved ({e}); the started one is on disk."
+    return None
+
+
+def execute_insert(config: Any, auth_manager: Any, plan_result: Dict[str, Any]) -> Dict[str, Any]:
+    """Snapshot first, then POST row by row; stop at the first failure."""
+    table = plan_result["table"]
+    snapshot_id, path, snap, refusal = _snapshot_start(config, plan_result, "insert", None)
+    if refusal:
+        return refusal
+    assert snap is not None and path is not None
+    base = f"{config.instance_url}/api/now/table/{table}"
+    failed: Optional[Dict[str, Any]] = None
+    server_changed: List[Dict[str, Any]] = []
+    done = 0
+    for entry in snap["rows"]:
+        try:
+            resp = auth_manager.make_request(
+                "POST",
+                base,
+                json=entry["after"],
+                params={"sysparm_exclude_reference_link": "true"},
+                headers=auth_manager.get_headers(),
+                timeout=config.timeout,
+            )
+            resp.raise_for_status()
+            result = (resp.json() or {}).get("result") or {}
+            created = _raw(result.get("sys_id"))
+            if not _SYS_ID.match(created or ""):
+                raise RuntimeError("the response named no created sys_id")
+        except Exception as e:  # noqa: BLE001
+            failed = {"row": entry["sys_id"], "error": str(e)[:300]}
+            break
+        stored = {f: _raw(result.get(f)) for f in entry["after"]}
+        entry.update(
+            applied=True,
+            created=created,
+            stored=stored,
+            mod_count=_raw(result.get("sys_mod_count")),
+        )
+        done += 1
+        diff = {
+            f: {"sent": entry["after"][f], "stored": stored[f]}
+            for f in entry["after"]
+            if stored[f] != entry["after"][f]
+        }
+        if diff:
+            server_changed.append({"sys_id": created, "fields": diff})
+    write_note = _snapshot_finish(path, snap, failed)
+    invalidate_query_cache(table=table)
+    out: Dict[str, Any] = {
+        "success": failed is None,
+        "table": table,
+        "inserted": done,
+        "planned": len(snap["rows"]),
+        "skipped_existing": plan_result.get("unchanged", 0),
+        "snapshot": snapshot_id,
+        "revert": f"manage_data_update(action='preview_revert', snapshot='{snapshot_id}')",
+    }
+    if failed:
+        out["error"] = "STOPPED_AT_FAILURE"
+        out["failed_row"] = failed
+        out["not_attempted"] = len(snap["rows"]) - done - 1
+        out["message"] = (
+            f"Row {failed['row']} failed; {done} row(s) before it were inserted and the rest "
+            "were not attempted. A re-run with the same unique_on inserts only what is missing."
+        )
+    if server_changed:
+        out["server_changed"] = brief(server_changed[:_SAMPLE])
+        out["server_changed_count"] = len(server_changed)
+        out["server_changed_note"] = (
+            "The stored value differs from what was sent on these rows (a business rule or "
+            "a field rule). Report them; do not call those rows done."
+        )
+    if write_note:
+        out["snapshot_note"] = write_note
+    return out
+
+
+def build_insert_revert_plan(
+    config: Any, auth_manager: Any, snap: Dict[str, Any]
+) -> Dict[str, Any]:
+    """The rows an insert created and nobody has edited since — the only ones safe to delete."""
+    table = str(snap.get("table") or "")
+    ancestry, refusal = check_table(config, auth_manager, table)
+    if refusal:
+        return refusal
+    made = [r for r in (snap.get("rows") or []) if r.get("applied") and r.get("created")]
+    if not made:
+        return _refuse("NOTHING_TO_REVERT", "The snapshot records no inserted rows.")
+    fields = sorted({f for r in made for f in r.get("stored", {})})
+    invalidate_query_cache(table=table)
+    current = _read_rows(
+        config,
+        auth_manager,
+        table,
+        "sys_idIN" + ",".join(r["created"] for r in made),
+        fields + ["sys_mod_count"],
+        HARD_MAX_ROWS,
+    )
+    by_id = {_raw(r.get("sys_id")): r for r in current}
+    plan: List[Dict[str, Any]] = []
+    conflicts: List[Dict[str, Any]] = []
+    missing: List[str] = []
+    for r in made:
+        row = by_id.get(r["created"])
+        if row is None:
+            missing.append(r["created"])
+            continue
+        now = {f: _raw(row.get(f)) for f in r.get("stored", {})}
+        same_count = str(r.get("mod_count") or "") in ("", _raw(row.get("sys_mod_count")))
+        if now == r.get("stored") and same_count:
+            plan.append(
+                {"sys_id": r["created"], "before": now, "after": {}, "label": r.get("label", "")}
+            )
+        else:
+            conflicts.append(
+                {
+                    "sys_id": r["created"],
+                    "label": r.get("label", ""),
+                    "now": now,
+                    "inserted": r["stored"],
+                }
+            )
+    return {
+        "success": True,
+        "operation": "delete_inserted",
+        "table": table,
+        "ancestry": list(ancestry or []),
+        "fields": fields,
+        "matched": len(made),
+        "unchanged": len(missing),
+        "plan": plan,
+        "conflicts": conflicts,
+        "missing": missing,
+        "token": _token(config.instance_url, table, plan),
+    }
+
+
+def execute_delete_inserted(
+    config: Any, auth_manager: Any, plan_result: Dict[str, Any], *, reverts: str
+) -> Dict[str, Any]:
+    table = plan_result["table"]
+    snapshot_id, path, snap, refusal = _snapshot_start(
+        config, plan_result, "delete_inserted", reverts
+    )
+    if refusal:
+        return refusal
+    assert snap is not None and path is not None
+    base = f"{config.instance_url}/api/now/table/{table}"
+    failed: Optional[Dict[str, Any]] = None
+    done = 0
+    for entry in snap["rows"]:
+        try:
+            resp = auth_manager.make_request(
+                "DELETE",
+                f"{base}/{entry['sys_id']}",
+                headers=auth_manager.get_headers(),
+                timeout=config.timeout,
+            )
+            resp.raise_for_status()
+        except Exception as e:  # noqa: BLE001
+            failed = {"sys_id": entry["sys_id"], "error": str(e)[:300]}
+            break
+        entry["applied"] = True
+        done += 1
+    write_note = _snapshot_finish(path, snap, failed)
+    invalidate_query_cache(table=table)
+    out: Dict[str, Any] = {
+        "success": failed is None,
+        "table": table,
+        "deleted": done,
+        "planned": len(snap["rows"]),
+        "snapshot": snapshot_id,
+    }
+    if failed:
+        out["error"] = "STOPPED_AT_FAILURE"
+        out["failed_row"] = failed
+        out["not_attempted"] = len(snap["rows"]) - done - 1
+    if write_note:
+        out["snapshot_note"] = write_note
+    return out

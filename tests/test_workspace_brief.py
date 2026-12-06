@@ -288,3 +288,71 @@ class TestConflictIsAQuestionNotANotice:
         nxt = _workspace_snapshot()["next"]
         assert "offline" in nxt
         assert "re-verifies" in nxt
+
+
+class TestStaleAnchorAndUnreadTrees:
+    """A count the reader cannot act on, a cap that hides trees, and an anchor
+    nothing ever advanced: each turned 'unknown' or 'already on the server' into
+    'you have unpushed work'."""
+
+    def test_health_names_each_unpushed_file(self, workspace, monkeypatch):
+        from servicenow_mcp.tools.sn_api import _workspace_snapshot
+
+        script = workspace / "test" / "x_app" / "sp_widget" / "my-widget" / "script.js"
+        script.write_text("var x = 1; // my edit", encoding="utf-8")
+        monkeypatch.chdir(workspace.parent)
+
+        snap = _workspace_snapshot()
+        assert snap["unpushed_paths"] == [
+            f"{workspace / 'test' / 'x_app'}/sp_widget/my-widget:script.js"
+        ]
+
+    def test_trees_past_the_cap_are_reported_unread_not_clean(self, workspace, monkeypatch):
+        from servicenow_mcp.tools import sn_api
+
+        monkeypatch.setattr(sn_api, "_WORKSPACE_TREE_CAP", 0)
+        monkeypatch.chdir(workspace.parent)
+        snap = sn_api._workspace_snapshot()
+        assert snap["downloaded_trees"] == 0
+        assert "1 more tree(s)" in snap["not_checked"] and "not clean" in snap["not_checked"]
+
+    def test_a_file_proven_equal_to_live_settles_its_anchor(self, workspace, monkeypatch):
+        from servicenow_mcp.tools.sn_api import _workspace_snapshot
+        from servicenow_mcp.tools.sync_tools import _read_sync_meta, _settle_matching_anchor
+
+        table_dir = workspace / "test" / "x_app" / "sp_widget"
+        script = table_dir / "my-widget" / "script.js"
+        # Same body reached the server by another road: file == live, anchor old.
+        script.write_text("var x = 2;", encoding="utf-8")
+        monkeypatch.chdir(workspace.parent)
+        assert _workspace_snapshot()["unpushed_local_edits"] == 1
+
+        live = {
+            "script": "var x = 2;",
+            "sys_updated_on": "2025-02-01 09:00:00",
+            "sys_mod_count": "7",
+        }
+        stored = _read_sync_meta(table_dir)["my-widget"]["field_shas"]
+        assert _settle_matching_anchor(
+            table_dir, "my-widget", "wid-1", {"script": script}, live, stored
+        )
+        entry = _read_sync_meta(table_dir)["my-widget"]
+        assert entry["field_shas"]["script"] == field_sha("var x = 2;")
+        assert entry["sys_mod_count"] == "7"
+        assert _workspace_snapshot() == {}
+        # Already current: nothing to write.
+        assert not _settle_matching_anchor(
+            table_dir, "my-widget", "wid-1", {"script": script}, live, entry["field_shas"]
+        )
+
+    def test_recording_a_root_drops_folders_that_are_gone(self, tmp_path):
+        from servicenow_mcp.utils import workspace_roots as wr
+
+        gone = tmp_path / "scratch"
+        gone.mkdir()
+        wr.record_download_root(gone)
+        gone.rmdir()
+        kept = tmp_path / "kept"
+        kept.mkdir()
+        wr.record_download_root(kept)
+        assert list(json.loads(wr._state_file().read_text())) == [str(kept.resolve())]
