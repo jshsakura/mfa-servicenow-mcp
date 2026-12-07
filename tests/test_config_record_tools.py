@@ -226,7 +226,10 @@ class TestWhichTables:
             (["sys_script", "sys_metadata"], "manage_business_rule"),
             (["sp_instance_menu", "sp_instance", "sys_metadata"], "kind='menu'"),
             (["x_custom_instance", "sp_instance", "sys_metadata"], "kind='instance'"),
-            (["sys_security_acl", "sys_metadata"], "security or platform"),
+            (["sys_security_acl", "sys_metadata"], "manage_acl"),
+            (["sys_translated_text"], "kind='translation'"),
+            (["sys_app", "sys_scope", "sys_metadata"], "security or platform"),
+            (["sys_auth_profile", "sys_metadata"], "security or platform"),
             (["sys_hub_flow", "sys_metadata"], "manage_flow_designer"),
             (["sys_sg_data_item", "sys_metadata"], "manage_mobile_config"),
             (["sp_css", "sys_metadata"], "create_stylesheet"),
@@ -674,6 +677,11 @@ def _property(sys_id, name, value, ptype="boolean"):
             "sys_package.sys_class_name": "sys_plugins",
         },
     )
+
+
+def test_navigator_menus_are_configuration_not_platform():
+    for table in ("sys_app_application", "sys_app_module"):
+        assert cr._table_refusal([table, "sys_metadata"]) is None
 
 
 class TestSystemProperties:

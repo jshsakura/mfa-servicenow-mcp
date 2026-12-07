@@ -98,6 +98,10 @@ _OWNED_BY: Dict[str, str] = {
     "sys_ws_definition": "manage_scripted_rest",
     "sys_ws_operation": "manage_scripted_rest",
     "sys_update_set": "manage_changeset",
+    "sys_security_acl": (
+        "manage_acl (roles, condition, active, description; a script body goes through "
+        "manage_portal_component action='update_code')"
+    ),
     "sp_page": "manage_portal_layout",
     "sys_ux_list": "manage_ux_list",
     **{kind.table: f"manage_portal_action kind='{name}'" for name, kind in KINDS.items()},
@@ -133,7 +137,6 @@ _REFUSED_PREFIX = (
     "ldap_",
     "saml",
     "sso_",
-    "sys_app",
     "sys_scope",
     "sys_store_app",
     "sys_plugins",
@@ -301,16 +304,25 @@ def _owner_of(table: str) -> Optional[str]:
     return None
 
 
+# Exact names: the app records themselves. A prefix would also take the
+# navigator's menus and modules (sys_app_application, sys_app_module), which are
+# ordinary configuration — a menu create was refused as "platform" that way.
+_REFUSED_TABLES = frozenset({"sys_app"})
+
+
 def _table_refusal(ancestry: List[str]) -> Optional[str]:
     """None when this tool may write the table; else why not."""
     table = ancestry[0]
+    owner = _owner_of(table)
+    if owner:
+        return f"{table} is written with {owner}, not here."
     if "sys_metadata" not in ancestry:
         return (
             f"{table} is not a configuration table (it does not extend sys_metadata), so its "
             "rows are data, not config. Use the table's own tool or manage_data_update."
         )
     for name in ancestry[:-1] if ancestry[-1] == "sys_metadata" else ancestry:
-        if name.startswith(_REFUSED_PREFIX):
+        if name in _REFUSED_TABLES or name.startswith(_REFUSED_PREFIX):
             return f"{table} is a security or platform table; this tool does not write it."
         owner = _owner_of(name)
         if owner:
