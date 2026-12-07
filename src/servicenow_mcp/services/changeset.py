@@ -191,7 +191,9 @@ def _enter_set_app(
         session_app = _get_current(config, auth_manager, _APP_ENDPOINT)
     except Exception as exc:  # noqa: BLE001 - reported, the server still decides
         return {"switched": False, "note": f"session app could not be read: {exc}"}
-    if not session_app.get("sys_id") or session_app.get("sys_id") == set_app:
+    if session_app.get("sys_id") == set_app:
+        return {"switched": False, "in_app": True}
+    if not session_app.get("sys_id"):
         return {"switched": False}
     try:
         prev_set: Optional[Dict[str, Any]] = _get_current(config, auth_manager, _UPDATESET_ENDPOINT)
@@ -1232,30 +1234,57 @@ def change_entries(
     if problems:
         return _refuse(" ".join(problems), **preview)
 
-    # 6. Write, one entry at a time; stop at the first failure.
+    # 6. Write, one entry at a time; stop at the first failure. Each write runs
+    # from the entry's own app. Measured three times (two instances): the same
+    # PATCH/DELETE on sys_update_xml answered 403 "ACL Exception ... due to
+    # security constraints" while the session sat in another app, and succeeded
+    # right after set_app to the entry's app. The current app is per user, so a
+    # parallel session in a scoped app made every global entry unwritable, even
+    # from the UI. Switching does not move capture: sys_update_xml is not tracked.
     headers = auth_manager.get_headers()
     headers["Content-Type"] = "application/json"
     done: List[str] = []
     failure: Optional[Dict[str, Any]] = None
+    switches: List[Dict[str, Any]] = []
+    groups: Dict[str, List[str]] = {}
     for i in ids:
-        url = f"{config.api_url}/table/sys_update_xml/{i}"
+        groups.setdefault(_ref_value(by_id[i].get("application")), []).append(i)
+    in_entry_app = False
+    for app, group in groups.items():
+        entered = _enter_set_app(config, auth_manager, "", app or None, subject=f"entry {group[0]}")
+        if "refusal" in entered:
+            failure = {
+                "sys_id": group[0],
+                "error": entered["refusal"]["message"],
+                "reason": "APP_SWITCH_FAILED",
+            }
+            break
+        in_entry_app = bool(entered.get("switched") or entered.get("in_app"))
         try:
-            if moving:
-                response = auth_manager.make_request(
-                    "PATCH", url, json={"update_set": target_changeset_id}, headers=headers
-                )
-            else:
-                response = auth_manager.make_request("DELETE", url, headers=headers)
-            response.raise_for_status()
-            done.append(i)
-        except Exception as exc:
-            # The status line alone ("403: Forbidden") left the caller guessing at
-            # scope; the server's body usually says which rule refused it.
-            told = _write_failure("writing an entry of", changeset_id, exc)
-            failure = {"sys_id": i, "error": str(exc)}
-            for key in ("http_status", "server_message", "error", "refused_by"):
-                if told.get(key) is not None:
-                    failure["reason" if key == "error" else key] = told[key]
+            for i in group:
+                url = f"{config.api_url}/table/sys_update_xml/{i}"
+                try:
+                    if moving:
+                        response = auth_manager.make_request(
+                            "PATCH", url, json={"update_set": target_changeset_id}, headers=headers
+                        )
+                    else:
+                        response = auth_manager.make_request("DELETE", url, headers=headers)
+                    response.raise_for_status()
+                    done.append(i)
+                except Exception as exc:
+                    # The status line alone ("403: Forbidden") left the caller guessing
+                    # at scope; the server's body usually says which rule refused it.
+                    told = _write_failure("writing an entry of", changeset_id, exc)
+                    failure = {"sys_id": i, "error": str(exc)}
+                    for key in ("http_status", "server_message", "error", "refused_by"):
+                        if told.get(key) is not None:
+                            failure["reason" if key == "error" else key] = told[key]
+                    break
+        finally:
+            if entered.get("switched"):
+                switches.append(_leave_set_app(config, auth_manager, entered))
+        if failure:
             break
     invalidate_query_cache(table="sys_update_xml")
 
@@ -1293,13 +1322,25 @@ def change_entries(
             )
             + "). The rest were not touched."
         )
-        if not moving and failure.get("http_status") in (401, 403):
-            # Measured: an instance that denies DELETE on sys_update_xml ("ACL
-            # Exception Delete Failed") still accepts the PATCH a move makes. So
-            # the entry can leave the set by parking it, which also keeps it.
-            app = _ref_value(by_id[failure["sys_id"]].get("application")) or "the entry's app"
+        app = _ref_value(by_id[failure["sys_id"]].get("application")) or "the entry's app"
+        if failure.get("http_status") in (401, 403) and not in_entry_app:
+            # Not proven to be in the entry's app (no browser session to switch,
+            # or the session app unreadable): that alone answers this 403.
             message += (
-                " This instance does not let entries be deleted, but it lets them be moved: "
+                f" The session could not be put in the entry's app ({app}), and the server "
+                "refuses a write to an entry from another app. Switching the app needs a "
+                "browser session."
+            )
+            preview["next"] = [
+                f"manage_session_context(action='set_app', app_id='{app}', confirm='approve'), "
+                "then the same call"
+            ]
+        elif not moving and failure.get("http_status") in (401, 403):
+            # Refused from the entry's own app, so this is the instance's delete rule.
+            # A move needs only update rights, so the entry can still leave the set
+            # by parking it, which also keeps it.
+            message += (
+                " Deleting was refused from the entry's own app. Moving may still be allowed: "
                 "park the entry instead (see next)."
             )
             preview["next"] = [
@@ -1331,5 +1372,7 @@ def change_entries(
         "not_done": [i for i in ids if i not in done],
         "failure": failure,
         "verification": verification,
+        **({"session_application": switches[-1]} if switches else {}),
+        **({"session_restores": switches} if len(switches) > 1 else {}),
         **preview,
     }

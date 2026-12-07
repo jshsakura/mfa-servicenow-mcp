@@ -65,6 +65,8 @@ class FakeInstance:
         self.refusal_body: Optional[dict] = None
         self.ignore_writes = False
         self.fail_reads_after_write = False
+        self.session_app: Optional[str] = None  # set by the `browser` fixture
+        self.app_calls: List[str] = []
 
     @staticmethod
     def _entry(sys_id, name, update_set, by=ME):
@@ -106,6 +108,16 @@ class FakeInstance:
         sys_id = url.rsplit("/", 1)[-1]
         self.writes.append((method, sys_id, json))
         response = MagicMock()
+        entry = self.entries.get(sys_id) or {}
+        if self.session_app is not None and entry.get("application") != self.session_app:
+            # As the server did: a write to an entry from another app's session.
+            self.fail_write_on = sys_id
+            self.refusal_body = {
+                "error": {
+                    "message": "Operation Failed",
+                    "detail": "ACL Exception Update Failed due to security constraints",
+                }
+            }
         if sys_id == self.fail_write_on:
             err = RuntimeError("HTTP 403 Forbidden")
             if self.refusal_body is not None:
@@ -133,6 +145,34 @@ def inst():
         patch("servicenow_mcp.tools.sn_api._authenticated_user", return_value=ME),
     ):
         yield fake
+
+
+@pytest.fixture
+def browser(inst):
+    """A browser session whose current app the writes depend on."""
+    from servicenow_mcp.tools import session_context_tools as sct
+
+    inst.session_app = APP2
+
+    def get_current(config, auth, endpoint):
+        if endpoint == sct._APP_ENDPOINT:
+            return {"sys_id": inst.session_app, "name": f"app {inst.session_app[-4:]}"}
+        return {"sys_id": "aaaa1111bbbb2222cccc3333dddd8888", "name": "their set"}
+
+    def ensure_app(config, auth, app_id):
+        inst.app_calls.append(app_id)
+        if app_id == inst.session_app:
+            return {"switched": False, "already_current": True}
+        inst.session_app = app_id
+        return {"switched": True, "success": True}
+
+    with (
+        patch.object(sct, "_is_browser_auth", return_value=True),
+        patch.object(sct, "_get_current", get_current),
+        patch.object(sct, "ensure_current_app", ensure_app),
+        patch.object(sct, "ensure_current_update_set", return_value={"switched": True}),
+    ):
+        yield inst
 
 
 def _call(inst, **kwargs):
@@ -392,10 +432,9 @@ class TestFailures:
         assert result["failure"]["server_message"] == "Operation Failed — ACL Exception"
         assert result["failure"]["reason"] == "WRITE_REFUSED"
         assert "server said: Operation Failed — ACL Exception" in result["message"]
-        # Measured: DELETE denied, the PATCH of a move accepted. The answer is to park.
-        assert "park the entry" in result["message"]
-        assert f"application='{APP}'" in result["next"][0]
-        assert "move_file" in result["next"][1] and "state='ignore'" in result["next"][2]
+        # No browser session, so the session could not be put in the entry's app.
+        assert "could not be put in the entry's app" in result["message"]
+        assert f"app_id='{APP}'" in result["next"][0]
 
     def test_unreadable_read_back_is_not_verified(self, inst):
         inst.fail_reads_after_write = True
@@ -409,3 +448,37 @@ class TestFailures:
         result = _move(inst, [E1])
         assert result["verified"] is False and result["success"] is False
         assert result["verification"]["mismatched"] == [E1]
+
+
+class TestWritesFromTheEntrysApp:
+    """Measured: 403 "ACL Exception ... Failed" while the session sat in another
+    app, success right after set_app to the entry's app, three times over."""
+
+    def test_a_move_from_another_apps_session_switches_writes_and_goes_back(self, browser):
+        result = _move(browser, [E1, E2])
+        assert result["success"] is True, result
+        assert browser.app_calls == [APP, APP2]
+        assert browser.session_app == APP2
+        assert result["session_application"]["restored"] is True
+
+    def test_a_remove_spanning_two_apps_writes_each_from_its_own(self, browser):
+        browser.entries[E2]["application"] = APP2
+        result = _remove(browser, [E1, E2], confirm_remove="Sprint 12 fixes")
+        assert result["success"] is True, result
+        assert E1 not in browser.entries and E2 not in browser.entries
+        assert browser.session_app == APP2
+
+    def test_a_session_already_in_the_entrys_app_does_not_switch(self, browser):
+        browser.session_app = APP
+        result = _move(browser, [E1])
+        assert result["success"] is True and browser.app_calls == []
+        assert "session_application" not in result
+
+    def test_a_delete_refused_from_the_entrys_own_app_names_the_parking_route(self, browser):
+        browser.session_app = APP
+        browser.fail_write_on = E1
+        browser.refusal_body = {"error": {"message": "Operation Failed", "detail": "ACL"}}
+        result = _remove(browser, [E1], confirm_remove="Sprint 12 fixes")
+        assert result["success"] is False and "park the entry" in result["message"]
+        assert f"application='{APP}'" in result["next"][0]
+        assert "move_file" in result["next"][1] and "state='ignore'" in result["next"][2]
