@@ -1161,8 +1161,8 @@ def change_entries(
             return _refuse(
                 f"'{target.get('name')}' already holds an entry for some of these records. "
                 "Moving would put two versions of one record in one set, and the commit would "
-                "decide which wins. Resolve that first, for example by removing the one that "
-                "should not ship.",
+                "decide which wins. Resolve that first: take the one that should not ship out of "
+                "its set (move_file it to a parking set, or remove_file it).",
                 already_in_target=[
                     {"sys_id": c.get("sys_id"), "record": c.get("target_name") or c.get("name")}
                     for c in clashes
@@ -1205,7 +1205,7 @@ def change_entries(
                 f"confirm_remove='{source_name}' (the source set's name)."
             )
 
-    preview = {
+    preview: Dict[str, Any] = {
         "action": action,
         "source": {"sys_id": changeset_id, "name": source_name},
         "target": ({"sys_id": target_changeset_id, "name": target.get("name")} if moving else None),
@@ -1293,6 +1293,23 @@ def change_entries(
             )
             + "). The rest were not touched."
         )
+        if not moving and failure.get("http_status") in (401, 403):
+            # Measured: an instance that denies DELETE on sys_update_xml ("ACL
+            # Exception Delete Failed") still accepts the PATCH a move makes. So
+            # the entry can leave the set by parking it, which also keeps it.
+            app = _ref_value(by_id[failure["sys_id"]].get("application")) or "the entry's app"
+            message += (
+                " This instance does not let entries be deleted, but it lets them be moved: "
+                "park the entry instead (see next)."
+            )
+            preview["next"] = [
+                f"manage_changeset(action='create', name='<parking set name>', "
+                f"application='{app}', confirm='approve'): a set of the entry's application",
+                f"manage_changeset(action='move_file', changeset_id='{changeset_id}', "
+                "target_changeset_id='<the parking set>', entry_ids=[...], confirm='approve')",
+                "manage_changeset(action='update', changeset_id='<the parking set>', "
+                "state='ignore', confirm='approve'), so it never ships",
+            ]
     elif not verification["determined"]:
         message = (
             f"{len(done)} entries were {verb}, but reading them back failed, so this is not "

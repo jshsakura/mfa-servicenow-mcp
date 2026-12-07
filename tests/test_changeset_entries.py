@@ -392,6 +392,10 @@ class TestFailures:
         assert result["failure"]["server_message"] == "Operation Failed — ACL Exception"
         assert result["failure"]["reason"] == "WRITE_REFUSED"
         assert "server said: Operation Failed — ACL Exception" in result["message"]
+        # Measured: DELETE denied, the PATCH of a move accepted. The answer is to park.
+        assert "park the entry" in result["message"]
+        assert f"application='{APP}'" in result["next"][0]
+        assert "move_file" in result["next"][1] and "state='ignore'" in result["next"][2]
 
     def test_unreadable_read_back_is_not_verified(self, inst):
         inst.fail_reads_after_write = True

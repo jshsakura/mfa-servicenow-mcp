@@ -851,3 +851,11 @@ class TestLeanReads:
         assert qp.call_args.kwargs["fields"] == ch.CHANGE_LISTING_FIELDS
         assert qp.call_args.kwargs["fail_silently"] is False
         assert "manage_change(action='get'" in result["full_record"]
+
+
+def test_press_takes_the_key_from_value_when_key_is_absent():
+    # Logged four times: press(value='Enter') refused with "needs a key".
+    (step,) = actions.normalize([{"action": "press", "selector": "#q", "value": "Enter"}])
+    assert step["key"] == "Enter" and step["value"] is None
+    with pytest.raises(ValueError, match="needs a key"):
+        actions.normalize([{"action": "press"}])

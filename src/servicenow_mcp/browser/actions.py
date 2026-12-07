@@ -657,6 +657,10 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
             }
         if name in ACTIONS_NEEDING_VALUE and raw.get("value") is None:
             raise ValueError(f"Action {index} ('{name}') needs a value.")
+        if name == "press" and not raw.get("key") and raw.get("value"):
+            # Callers send press(value='Enter') as often as key='Enter' (four
+            # refusals in one day's logs); press has no other use for value.
+            raw = {**raw, "key": raw["value"], "value": None}
         if name == "press" and not raw.get("key"):
             raise ValueError(f"Action {index} ('press') needs a key, e.g. 'Enter'.")
         if name == "drag" and not raw.get("to"):
