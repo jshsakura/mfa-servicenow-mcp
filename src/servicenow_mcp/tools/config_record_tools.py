@@ -122,7 +122,6 @@ _REFUSED_PREFIX = (
     "sys_security_",
     "sys_user",
     "sys_group",
-    "sys_properties",
     "sys_auth",
     "oauth_",
     "sys_certificate",
@@ -141,6 +140,55 @@ _REFUSED_PREFIX = (
     "sys_package",
     "sys_update_",
 )
+
+
+# System properties are written here, because setting one is what a property is
+# for — but one that governs login, sessions, access or crypto changes who can do
+# what, so it needs its name said back (confirm_property), and a password-type
+# value is never echoed.
+_PROPERTY_TABLE = "sys_properties"
+_SENSITIVE_PROPERTY = re.compile(
+    r"secur|authent|\bauth\b|basicauth|login|logout|password|passwd|session|sso|saml|oauth|"
+    r"mfa|multifactor|ldap|cert|crypt|cors|csrf|ip_access|ip\.range|acl|impersonat|elevat|"
+    r"sandbox|whitelist|allowlist|trusted|token|secret|credential",
+    re.IGNORECASE,
+)
+_SECRET_PROPERTY_TYPES = frozenset({"password", "password2"})
+# Setting a delivered property's value is the property's purpose, not a
+# customization of the platform: the ownership refusal is for everything else.
+_PROPERTY_VALUE_COLUMNS = frozenset({"value"})
+
+
+def _property_gate(name: str, ptype: str, approval: Optional[str]) -> Optional[str]:
+    """None when the property may be written now; else what to send back."""
+    if not (_SENSITIVE_PROPERTY.search(name) or ptype in _SECRET_PROPERTY_TYPES):
+        return None
+    if (approval or "").strip() == name:
+        return None
+    return (
+        f"'{name}' governs security or sign-in (name or type '{ptype or '?'}'); changing it "
+        f"changes who can do what. Ask the user, then re-send with confirm_property='{name}'. "
+        "Nothing was written."
+    )
+
+
+def _unmask_check(result: Dict[str, Any], ptype: str) -> Dict[str, Any]:
+    """A password-type value is stored encrypted: its read-back cannot match, so say so."""
+    if ptype not in _SECRET_PROPERTY_TYPES:
+        return result
+    missing = [m for m in result.get("missing", []) if not m.startswith("value is ")]
+    result["missing"] = missing
+    result["complete"] = not missing
+    result["value_check"] = "not compared: a password-type value is stored encrypted"
+    if not missing and result.get("success"):
+        result["message"] = f"Updated {result.get('table')} {result.get('sys_id')}"
+    return result
+
+
+def _masked(changes: Dict[str, Any], ptype: str) -> Dict[str, Any]:
+    if ptype not in _SECRET_PROPERTY_TYPES or "value" not in changes:
+        return changes
+    return {**changes, "value": {"from": "<hidden>", "to": "<hidden>"}}
 
 
 class ManageConfigRecordParams(BaseModel):
@@ -180,11 +228,19 @@ class ManageConfigRecordParams(BaseModel):
     confirm_count: Optional[int] = Field(
         default=None, description="delete: record count from that preview (1)"
     )
+    confirm_property: Optional[str] = Field(
+        default=None,
+        description="sys_properties: the property's name, approving a security/sign-in property",
+    )
 
     _FIELDS_BY_ACTION: ClassVar[Dict[str, frozenset]] = {
         "get": frozenset({"table", "record_id", "query", "columns", "limit"}),
-        "create": frozenset({"table", "fields", "unique_on", "scope", "update_set", "dry_run"}),
-        "update": frozenset({"table", "record_id", "fields", "update_set", "dry_run"}),
+        "create": frozenset(
+            {"table", "fields", "unique_on", "scope", "update_set", "dry_run", "confirm_property"}
+        ),
+        "update": frozenset(
+            {"table", "record_id", "fields", "update_set", "dry_run", "confirm_property"}
+        ),
         "preview_delete": frozenset({"table", "record_id"}),
         "delete": frozenset({"table", "record_id", "update_set", "preview_token", "confirm_count"}),
     }
@@ -545,6 +601,12 @@ def _create(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
         return _fail(f"Nothing was created: {e}")
     if bad:
         return _fail(f"Nothing was created: {bad}")
+    if table == _PROPERTY_TABLE:
+        held = _property_gate(
+            str(body.get("name") or ""), str(body.get("type") or ""), params.confirm_property
+        )
+        if held:
+            return _fail(held, error="PROPERTY_APPROVAL_REQUIRED")
     if dupes:
         return _fail(
             f"Nothing was created: {table} already has a row with the same "
@@ -558,7 +620,13 @@ def _create(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
             "operation": "create",
             "table": table,
             "scope": scope_name,
-            "fields": body,
+            "fields": (
+                {**body, "value": "<hidden>"}
+                if table == _PROPERTY_TABLE
+                and str(body.get("type") or "") in _SECRET_PROPERTY_TYPES
+                and "value" in body
+                else body
+            ),
         }
     gate = _gate_update_set(config, auth_manager, params.update_set, scope_id)
     if gate.get("error"):
@@ -597,25 +665,33 @@ def _update(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
     if desc.get("error"):
         return _fail(desc["error"])
     body = {k: _raw(v) for k, v in params.fields.items()}
+    is_property = table == _PROPERTY_TABLE
+    extra = {"name", "type"} if is_property else set()
     try:
         rows = _read(
             config,
             auth_manager,
             table,
             f"sys_id={params.record_id}",
-            ",".join(sorted({*_META.split(","), *body})),
+            ",".join(sorted({*_META.split(","), *body, *extra})),
             1,
         )
         if not rows:
             return _fail(f"No {table} record {params.record_id}.")
-        bad = _not_ours(config, auth_manager, table, rows[0]) or _check_fields(
-            config, auth_manager, desc, body, creating=False
-        )
+        value_only = is_property and set(body) <= _PROPERTY_VALUE_COLUMNS
+        bad = (
+            None if value_only else _not_ours(config, auth_manager, table, rows[0])
+        ) or _check_fields(config, auth_manager, desc, body, creating=False)
     except Exception as e:
         return _fail(f"Nothing was changed: {e}")
     if bad:
         return _fail(f"Nothing was changed: {bad}")
     row = rows[0]
+    ptype = str(_raw(row.get("type")) or "") if is_property else ""
+    if is_property:
+        held = _property_gate(str(_raw(row.get("name")) or ""), ptype, params.confirm_property)
+        if held:
+            return _fail(held, error="PROPERTY_APPROVAL_REQUIRED")
     changes = {
         k: {"from": _raw(row.get(k)), "to": v}
         for k, v in body.items()
@@ -630,7 +706,7 @@ def _update(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
             "operation": "update",
             "table": table,
             "sys_id": params.record_id,
-            "changes": changes,
+            "changes": _masked(changes, ptype),
         }
     gate = _gate_update_set(
         config, auth_manager, params.update_set, _raw(row.get("sys_scope")) or "global"
@@ -642,7 +718,9 @@ def _update(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
     except Exception as e:
         logger.error("Error updating %s %s: %s", table, params.record_id, e)
         return _fail(f"Error updating {table}: {e}", **gate)
-    return _write_result(config, auth_manager, table, params.record_id, body, "Updated", gate)
+    return _unmask_check(
+        _write_result(config, auth_manager, table, params.record_id, body, "Updated", gate), ptype
+    )
 
 
 # More reference columns than this pointing at one table is not a config table

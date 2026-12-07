@@ -646,3 +646,98 @@ class TestWidgetColumns:
         )
         assert out["success"] is False and "create_widget" in out["message"]
         assert server.writes == []
+
+
+PROP_OOTB = "ffff6666aaaa7777bbbb8888cccc9999"
+PROP_SECURE = "aaaa7777bbbb8888cccc9999dddd0000"
+PROP_SECRET = "bbbb8888cccc9999dddd0000eeee1111"
+PROPS = [
+    _dict_row("name", table="sys_properties"),
+    _dict_row("value", table="sys_properties"),
+    _dict_row("type", "choice", table="sys_properties"),
+    _dict_row("description", table="sys_properties"),
+]
+
+
+def _property(sys_id, name, value, ptype="boolean"):
+    return (
+        "sys_properties",
+        {
+            "sys_id": sys_id,
+            "name": name,
+            "value": value,
+            "type": ptype,
+            "description": "",
+            "sys_scope": "global",
+            "sys_mod_count": "0",
+            "sys_package.name": "Service Catalog",
+            "sys_package.sys_class_name": "sys_plugins",
+        },
+    )
+
+
+class TestSystemProperties:
+    """A delivered property's value is set here; security ones need their name said back."""
+
+    def _server(self):
+        return FakeServer(
+            _rows(
+                more=[
+                    *(("sys_dictionary", r) for r in PROPS),
+                    _property(PROP_OOTB, "glide.sc.enable.save_as_draft.portal.x", "true"),
+                    _property(PROP_SECURE, "glide.security.strict_mode", "true"),
+                    _property(PROP_SECRET, "x_myapp.api_key", "old", ptype="password2"),
+                ]
+            )
+        )
+
+    def _update(self, server, cfg, rid, **kw):
+        return _call(
+            server,
+            cfg,
+            ancestry=["sys_properties", "sys_metadata"],
+            action="update",
+            table="sys_properties",
+            record_id=rid,
+            **kw,
+        )
+
+    def test_a_delivered_propertys_value_is_written(self, cfg):
+        server = self._server()
+        out = self._update(server, cfg, PROP_OOTB, fields={"value": "false"})
+        assert out["success"] and out["complete"], out
+        assert server.writes[-1][2] == {"value": "false"}
+
+    def test_other_columns_of_a_delivered_property_stay_refused(self, cfg):
+        server = self._server()
+        out = self._update(server, cfg, PROP_OOTB, fields={"description": "mine"})
+        assert out["success"] is False and "ships with" in out["message"]
+        assert server.writes == []
+
+    def test_a_security_property_needs_its_name_said_back(self, cfg):
+        server = self._server()
+        out = self._update(server, cfg, PROP_SECURE, fields={"value": "false"})
+        assert out["error"] == "PROPERTY_APPROVAL_REQUIRED" and server.writes == []
+        assert "confirm_property='glide.security.strict_mode'" in out["message"]
+
+        out = self._update(
+            server,
+            cfg,
+            PROP_SECURE,
+            fields={"value": "false"},
+            confirm_property="glide.security.strict_mode",
+        )
+        assert out["success"], out
+        assert server.writes[-1][2] == {"value": "false"}
+
+    def test_a_password_value_is_never_echoed(self, cfg):
+        server = self._server()
+        out = self._update(
+            server,
+            cfg,
+            PROP_SECRET,
+            fields={"value": "s3cr3t-new"},
+            confirm_property="x_myapp.api_key",
+            dry_run=True,
+        )
+        assert out["dry_run"] and "s3cr3t" not in str(out) and "old" not in str(out["changes"])
