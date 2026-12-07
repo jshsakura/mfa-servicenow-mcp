@@ -305,6 +305,7 @@ def _validate_portal_component_update_data(
             f"Unsupported update fields for {normalized_table}: {', '.join(invalid_fields)}. "
             f"Allowed fields: {allowed}"
             + (_INSTANCE_OPTIONS_HINT if "widget_parameters" in invalid_fields else "")
+            + _other_columns_hint(normalized_table, invalid_fields)
         )
 
     normalized_data: Dict[str, str] = {}
@@ -315,6 +316,18 @@ def _validate_portal_component_update_data(
         normalized_data[field_name] = value
 
     return normalized_data
+
+
+def _other_columns_hint(table: str, fields: List[str]) -> str:
+    """Where the refused columns ARE written. This tool edits source only, so a
+    widget's roles or category used to be refused with nowhere named to go."""
+    fields = [f for f in fields if f != "widget_parameters"]  # _INSTANCE_OPTIONS_HINT's
+    if not fields:
+        return ""
+    from .config_record_tools import _owner_of  # lazy: config_record imports portal tools
+
+    owner = _owner_of(table) or "manage_config_record action='update'"
+    return f" {', '.join(fields)} are not source: write them with {owner}."
 
 
 _INSTANCE_OPTIONS_HINT = (

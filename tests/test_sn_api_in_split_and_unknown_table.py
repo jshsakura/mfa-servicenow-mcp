@@ -293,3 +293,14 @@ class TestClippedFieldFingerprint:
 
     def test_an_unclipped_read_carries_no_fingerprint_block(self, config):
         assert "clipped_fields" not in self._read(config, "short")
+
+
+def test_the_response_budget_fits_under_the_client_cap():
+    # Claude Code refuses a result over 25,000 tokens; CSS and non-Latin text run
+    # near two characters a token. The old 200,000/50,000 overran it twelve times.
+    from servicenow_mcp.tools import sn_api
+
+    assert sn_api.MAX_TOTAL_RESPONSE_SIZE <= 50_000
+    assert sn_api.MAX_FIELD_CHARS <= sn_api.MAX_TOTAL_RESPONSE_SIZE
+    rows, notice = sn_api.truncate_results([{"css": "x" * 30_000} for _ in range(3)])
+    assert len(rows) == 1 and "1/3 records" in notice

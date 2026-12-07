@@ -98,8 +98,6 @@ _OWNED_BY: Dict[str, str] = {
     "sys_ws_definition": "manage_scripted_rest",
     "sys_ws_operation": "manage_scripted_rest",
     "sys_update_set": "manage_changeset",
-    "sp_widget": "the source tools (download, diff, update_remote_from_local)",
-    "sp_angular_provider": "the source tools (download, diff, update_remote_from_local)",
     "sp_page": "manage_portal_layout",
     "sys_ux_list": "manage_ux_list",
     **{kind.table: f"manage_portal_action kind='{name}'" for name, kind in KINDS.items()},
@@ -108,6 +106,11 @@ _OWNED_BY: Dict[str, str] = {
 _CREATED_WITH: Dict[str, str] = {
     # Measured: inserting an sp_css makes the platform add its sp_css_include.
     "sp_css": "manage_portal_component action='create_stylesheet' (it also makes the CSS include)",
+    # A widget's code goes through the source tools; its other columns (roles,
+    # category, description) had no writer at all, and a session wrote them from
+    # the debug browser with a hand-built REST call instead.
+    "sp_widget": "manage_portal_component action='create_widget'",
+    "sp_angular_provider": "manage_portal_component action='create_provider'",
 }
 _OWNED_BY_PREFIX: Tuple[Tuple[str, str], ...] = (
     ("sys_hub_", "manage_flow_designer"),
@@ -337,6 +340,18 @@ def _check_fields(
         hints = {u: near_matches(u, list(columns)) for u in unknown}
         hints = {u: m for u, m in hints.items() if m}
         return f"{table} has no column(s) {unknown}" + (f" (did you mean {hints})" if hints else "")
+    # Whatever the source tools download and push is theirs, whatever its type: a
+    # widget's template is html_template and its option_schema a plain string, so
+    # the code-type check below would let them through and around the sync anchor.
+    from .portal_tools import portal_component_editable_fields  # lazy: large module
+
+    source = sorted(set(body) & portal_component_editable_fields().get(table, set()))
+    if source:
+        return (
+            f"{source} are {table} source; change them with the source tools (download, "
+            "diff_local_component, update_remote_from_local) or manage_portal_component "
+            "action='update_code'. Leave them out to write the other columns here."
+        )
     code = sorted(c for c in body if columns[c].get("internal_type") in _CODE_TYPES)
     if code:
         return (

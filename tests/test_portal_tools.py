@@ -1767,3 +1767,14 @@ def test_fetch_field_parallel_fail_open_on_error(mock_qp):
     mock_qp.side_effect = _side
     out = _fetch_field_by_sys_id_parallel(None, None, table="t", sys_ids=["a", "b"], field="script")
     assert out == {"a": "ok", "b": ""}  # failed id maps to "" — fail-open, no crash
+
+
+def test_a_refused_widget_column_names_where_it_is_written():
+    # roles/category were refused with nowhere named to go; a session then wrote
+    # them from the debug browser with a hand-built REST call.
+    from servicenow_mcp.tools.portal_tools import _validate_portal_component_update_data
+
+    with pytest.raises(ValueError, match="manage_config_record action='update'"):
+        _validate_portal_component_update_data("sp_widget", {"roles": "snc_internal"})
+    with pytest.raises(ValueError, match="manage_business_rule"):
+        _validate_portal_component_update_data("sys_script", {"when": "before"})

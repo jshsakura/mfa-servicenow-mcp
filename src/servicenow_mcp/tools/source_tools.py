@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from servicenow_mcp.auth._login_call_scope import carry_call_scope
 from servicenow_mcp.auth.auth_manager import AuthManager
@@ -915,11 +915,31 @@ SOURCE_CONFIG: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _type_of(name: Any) -> Any:
+    """A table name (sp_widget) as its source type (widget); anything else unchanged.
+
+    Callers name the table far more often than the type: 36 searches in the logs
+    passed tables=['sp_widget'] and got nothing run."""
+    if not isinstance(name, str):
+        return name
+    key = name.strip().lower()
+    if key in SOURCE_CONFIG or key == SOURCE_TYPE_ALL:
+        return key
+    for source_type, cfg in SOURCE_CONFIG.items():
+        if cfg.get("table") == key:
+            return source_type
+    return name
+
+
 class SearchServerCodeParams(BaseModel):
     query: str = Field(..., description="Text to search in names, identifiers, and source fields")
     source_type: SourceType = Field(
         default="all",
         description="Source type to search; 'all' covers every supported type.",
+    )
+    tables: Optional[List[str]] = Field(
+        default=None,
+        description="Several tables or types to search, e.g. ['sp_widget','sys_script_include']",
     )
     limit: int = Field(
         default=5,
@@ -930,6 +950,33 @@ class SearchServerCodeParams(BaseModel):
     max_snippet_length: int = Field(
         default=300, description="Maximum snippet size returned for each match"
     )
+
+    @field_validator("source_type", mode="before")
+    @classmethod
+    def _table_as_type(cls, value: Any) -> Any:
+        return _type_of(value)
+
+    @field_validator("tables", mode="before")
+    @classmethod
+    def _tables_as_types(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            # A client that never loaded the schema sends the list as text.
+            text = value.strip()
+            try:
+                value = json.loads(text) if text.startswith("[") else text.split(",")
+            except ValueError:
+                value = text.strip("[]").replace('"', "").split(",")
+        names = [str(v).strip() for v in value if str(v).strip()]
+        types = [_type_of(n) for n in names]
+        unknown = [n for n, t in zip(names, types, strict=True) if t not in SOURCE_CONFIG]
+        if unknown:
+            raise ValueError(
+                f"tables has no source type for {unknown}; searchable tables: "
+                + ", ".join(sorted(c["table"] for c in SOURCE_CONFIG.values()))
+            )
+        return list(dict.fromkeys(types))
 
 
 class GetMetadataSourceParams(BaseModel):
@@ -942,6 +989,11 @@ class GetMetadataSourceParams(BaseModel):
         default=DEFAULT_FIELD_LENGTH,
         description=f"Maximum length for each returned source field. Clamped to {MAX_FIELD_LENGTH}.",
     )
+
+    @field_validator("source_type", mode="before")
+    @classmethod
+    def _table_as_type(cls, value: Any) -> Any:
+        return _type_of(value)
 
 
 class ExtractTableDependenciesParams(BaseModel):
@@ -1491,9 +1543,12 @@ def search_server_code(
         return {"success": False, "message": str(exc), "results": []}
 
     limit = _clamp_limit(params.limit)
-    source_types = (
-        DEFAULT_SOURCE_TYPE_ORDER if normalized_type == SOURCE_TYPE_ALL else [normalized_type]
-    )
+    if params.tables:
+        source_types = list(params.tables)
+    else:
+        source_types = (
+            DEFAULT_SOURCE_TYPE_ORDER if normalized_type == SOURCE_TYPE_ALL else [normalized_type]
+        )
     results: List[Dict[str, Any]] = []
     searched_types: List[str] = []
     unfiltered_types: List[Dict[str, Any]] = []

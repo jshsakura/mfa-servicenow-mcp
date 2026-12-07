@@ -351,6 +351,18 @@ _ARGUMENT_ALIASES = {
     "sysparm_offset": "offset",
     "sysparm_display_value": "display_value",
 }
+# Per tool: the names callers reach for when they have not seen the schema (a
+# deferred tool is often called before it is loaded). Counted in the logs: these
+# were refused 60 times, every one answered by the same call under the real name.
+# Only unambiguous renames; the tool's own validator maps a table to its type.
+_TOOL_ARGUMENT_ALIASES: Dict[str, Dict[str, str]] = {
+    "get_metadata_source": {"sys_id": "source_id", "name": "source_id", "table": "source_type"},
+    "search_server_code": {
+        "table": "tables",
+        "source_types": "tables",
+        "types": "tables",
+    },
+}
 
 
 def _normalize_arguments(
@@ -369,8 +381,9 @@ def _normalize_arguments(
     if not isinstance(properties, dict):
         return arguments
     normalized: Dict[str, Any] = {}
+    tool_aliases = _TOOL_ARGUMENT_ALIASES.get(tool_name, {})
     for key, value in arguments.items():
-        target = _ARGUMENT_ALIASES.get(key.lower(), key)
+        target = tool_aliases.get(key.lower()) or _ARGUMENT_ALIASES.get(key.lower(), key)
         if target in properties and target not in arguments:
             normalized[target] = value
         else:
@@ -1900,7 +1913,9 @@ class ServiceNowMCP:
         from servicenow_mcp.policies.write_guards import strip_post_confirm_fields
 
         with self._scoped_active_instance(cross_instance_ctx):
-            run_write_guards(self, name, arguments)
+            run_write_guards(
+                self, name, arguments, preview=self._is_guarded_dry_run(name, arguments)
+            )
         arguments = strip_guard_fields(arguments)
 
         # Safety check for mutating actions: require confirmation

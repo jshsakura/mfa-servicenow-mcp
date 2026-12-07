@@ -572,3 +572,77 @@ class TestRecordsMadeInsideAStoreApp:
         server = self._server("sys_upgrade_history", "2026-12-03 00:20:58")
         out = _call(server, cfg, action="preview_delete", table=TABLE, record_id=self.MADE_HERE)
         assert out["success"] is False and "skip upgrades" in out["message"]
+
+
+WIDGET_ID = "ffff6666aaaa7777bbbb8888cccc9999"
+WIDGET_ROWS = [
+    *(
+        ("sys_dictionary", _dict_row(e, t, table="sp_widget"))
+        for e, t in (
+            ("name", "string"),
+            ("roles", "user_roles"),
+            ("category", "string"),
+            ("template", "html_template"),
+            ("option_schema", "string"),
+        )
+    ),
+    (
+        "sp_widget",
+        {
+            "sys_id": WIDGET_ID,
+            "name": "My widget",
+            "sys_scope": SCOPE_ID,
+            "sys_mod_count": "1",
+            "sys_package.name": "Global",
+            "sys_package.sys_class_name": "sys_scope",
+        },
+    ),
+]
+
+
+class TestWidgetColumns:
+    """A widget's code goes through the source tools; its other columns come here.
+
+    roles/category/description had no writer at all: manage_portal_component edits
+    source only, and this tool refused the whole table, so a session wrote them from
+    the debug browser with a hand-built REST call."""
+
+    def _update(self, cfg, fields):
+        server = FakeServer(_rows(more=WIDGET_ROWS))
+        out = _call(
+            server,
+            cfg,
+            ancestry=["sp_widget", "sys_metadata"],
+            action="update",
+            table="sp_widget",
+            record_id=WIDGET_ID,
+            fields=fields,
+        )
+        return server, out
+
+    def test_roles_and_category_are_written_here(self, cfg):
+        server, out = self._update(cfg, {"roles": "snc_internal", "category": "other"})
+        assert out["complete"] is True, out
+        assert server.writes[0][2] == {"roles": "snc_internal", "category": "other"}
+
+    @pytest.mark.parametrize("field", ["template", "option_schema"])
+    def test_source_columns_go_to_the_source_tools(self, cfg, field):
+        # template is html_template and option_schema a string: neither is a code
+        # type, so only the source-field check keeps them off this path.
+        server, out = self._update(cfg, {field: "x"})
+        assert out["success"] is False and "update_remote_from_local" in out["message"]
+        assert server.writes == []
+
+    def test_a_new_widget_is_created_elsewhere(self, cfg):
+        server = FakeServer(_rows(more=WIDGET_ROWS))
+        out = _call(
+            server,
+            cfg,
+            ancestry=["sp_widget", "sys_metadata"],
+            action="create",
+            table="sp_widget",
+            scope="global",
+            fields={"name": "x"},
+        )
+        assert out["success"] is False and "create_widget" in out["message"]
+        assert server.writes == []

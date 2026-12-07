@@ -1528,10 +1528,18 @@ _LAST_SEEN_UPDATE_SET: Dict[str, Tuple[str, str, str]] = {}
 # ---------------------------------------------------------------------------
 
 
-def run_write_guards(server: Any, tool_name: str, arguments: Dict[str, Any]) -> None:
+def run_write_guards(
+    server: Any, tool_name: str, arguments: Dict[str, Any], *, preview: bool = False
+) -> None:
     """Local pre-confirm guards (G6, G7) — NO network. Raises PolicyViolation on
     first failure. Called from server._call_tool_impl BEFORE the confirm gate so
     structural violations fail with a specific message.
+
+    ``preview`` is a dry_run the dry-run guard holds to no write. G6 still runs (a
+    write that will be refused must not preview as one that would go out); G7 does
+    not: its second approval is for a publish, and a preview publishes nothing.
+    Demanding it made `commit dry_run=true` unreachable without the approval the
+    preview was meant to inform.
 
     Concurrent-edit detection (G3/G8) is intentionally NOT here: it makes a live
     audit fetch, so it must run only AFTER the confirm gate passes — see
@@ -1546,7 +1554,8 @@ def run_write_guards(server: Any, tool_name: str, arguments: Dict[str, Any]) -> 
     ctx = WriteGuardContext(server, tool_name, arguments)
     _g6_flow_designer_raw_write(ctx)
     _g6_variable_value_for_flow(ctx)
-    _g7_publish_extra_confirm(ctx)
+    if not preview:
+        _g7_publish_extra_confirm(ctx)
 
 
 def run_post_confirm_guards(server: Any, tool_name: str, arguments: Dict[str, Any]) -> None:

@@ -1170,6 +1170,25 @@ def test_a_dry_run_preview_skips_the_post_confirm_write_guards(monkeypatch, tmp_
     assert calls == ["manage_incident"]
 
 
+def test_a_commit_preview_needs_no_publish_approval_but_the_commit_does(monkeypatch, tmp_path):
+    # `commit dry_run=true` was refused by G7 thirty times in the logs: the preview
+    # the refusal told the caller to look at could not be taken without the approval.
+    server = _build_server(monkeypatch, tmp_path)
+    sent = _register_writer(server, "manage_changeset", _DryRunParams)
+
+    blocks = asyncio.run(
+        server._call_tool_impl("manage_changeset", {"action": "commit", "dry_run": True})
+    )
+    assert json.loads(blocks[0].text)["dry_run"] is True
+    assert sent == []
+
+    with pytest.raises(ValueError, match="G7"):
+        asyncio.run(
+            server._call_tool_impl("manage_changeset", {"action": "commit", "confirm": "approve"})
+        )
+    assert sent == []
+
+
 def test_dry_run_on_a_tool_without_the_field_still_needs_confirm(monkeypatch, tmp_path):
     # The argument would be dropped by validation and the write would go out.
     server = _build_server(monkeypatch, tmp_path)

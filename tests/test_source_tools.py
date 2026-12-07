@@ -1,6 +1,8 @@
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 from servicenow_mcp.tools.source_tools import (
     ExtractTableDependenciesParams,
     ExtractWidgetTableDependenciesParams,
@@ -750,3 +752,30 @@ def test_get_metadata_source_reuses_shared_query_cache_for_identical_lookup():
     assert second["success"] is True
     assert first["metadata"] == second["metadata"]
     assert auth_manager.make_request.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "tables", [["sp_widget", "sys_script_include"], '["sp_widget", "sys_script_include"]']
+)
+def test_search_server_code_takes_the_tables_callers_name(tables):
+    # 36 searches in the logs named tables (often as text, from a client that had
+    # not loaded the schema) and were refused with nothing run.
+    params = SearchServerCodeParams(query="x", tables=tables)
+    assert params.tables == ["widget", "script_include"]
+    config, auth_manager = _build_config(), MagicMock()
+    auth_manager.make_request.side_effect = [
+        _response([], total_count=0),
+        _response([], total_count=0),
+    ]
+    result = search_server_code(config, auth_manager, params)
+    assert result["searched_types"] == ["widget", "script_include"]
+
+
+def test_a_table_with_no_source_type_is_refused_by_name():
+    with pytest.raises(ValueError, match="incident"):
+        SearchServerCodeParams(query="x", tables=["incident"])
+
+
+def test_metadata_source_takes_a_table_name_for_its_type():
+    params = GetMetadataSourceParams(source_type="sys_script_include", source_id="MyUtil")
+    assert params.source_type == "script_include"

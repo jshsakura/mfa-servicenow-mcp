@@ -1276,3 +1276,24 @@ class TestPageLayoutKinds:
         s = FakeServer(rows=_layout_rows()[:1])
         r = _approved_delete(s, cfg, kind="container", record_id=CONT_ID)
         assert r["complete"] is True, r
+
+
+@pytest.mark.parametrize(
+    "kind, field, column",
+    [
+        # One batch sent parent_class seven times: it is the form label of class_name.
+        ("container", "parent_class", "'class_name' (labelled 'parent class')"),
+        ("container", "css_class", "'container_class_name'"),
+        ("row", "css_class", "'class_name'"),
+        ("container", "container_clas_name", "'container_class_name'"),
+    ],
+)
+def test_a_field_named_by_its_label_is_pointed_at_its_column(kind, field, column):
+    with pytest.raises(ValueError, match="Did you mean") as err:
+        ManagePortalActionParams(
+            action="update",
+            kind=kind,
+            record_id="aaaa1111bbbb2222cccc3333dddd4444",
+            fields={field: "x"},
+        )
+    assert column in str(err.value)

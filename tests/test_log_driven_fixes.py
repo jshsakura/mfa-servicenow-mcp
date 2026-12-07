@@ -645,6 +645,23 @@ class TestSecondReview:
         with cache, key:
             assert window._original_started_at(MagicMock(), 1000.0) is None
 
+    def test_names_a_caller_reaches_for_are_mapped_per_tool(self):
+        # 60 refusals in the logs, each followed by the same call under the real name.
+        schema = {"properties": {"source_type": {}, "source_id": {}}}
+        out = _normalize_arguments(
+            "get_metadata_source", {"table": "sys_script_include", "sys_id": SYS_ID}, schema
+        )
+        assert out == {"source_type": "sys_script_include", "source_id": SYS_ID}
+        search = {"properties": {"query": {}, "tables": {}}}
+        out = _normalize_arguments(
+            "search_server_code", {"query": "q", "source_types": ["x"]}, search
+        )
+        assert out == {"query": "q", "tables": ["x"]}
+        # Another tool's alias is not this one's.
+        sn_query = {"properties": {"table": {}, "query": {}}}
+        with pytest.raises(ValueError, match="nothing was run"):
+            _normalize_arguments("sn_query", {"table": "t", "sys_id": SYS_ID}, sn_query)
+
     def test_allow_duplicate_reaches_its_guard(self):
         schema = {"properties": {"action": {}, "name": {}}}
         arguments = {"action": "create", "name": "n", "allow_duplicate": "true"}

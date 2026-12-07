@@ -18,6 +18,7 @@ record back: a field the server dropped or truncated is reported, never
 assumed to have landed.
 """
 
+import difflib
 import hashlib
 import json
 import logging
@@ -423,6 +424,32 @@ _ACTIVE_BY_DEFAULT = frozenset(
 )
 
 
+# Form labels callers write as field names, measured on a PDI's sys_documentation:
+# a container's class_name is labelled "Parent class" (7 refused updates in one
+# batch), its container_class_name "CSS class".
+_LABEL_NAMES: Dict[str, Dict[str, str]] = {
+    "sp_container": {"parent_class": "class_name", "css_class": "container_class_name"},
+    "sp_row": {"css_class": "class_name"},
+    "sp_column": {"css_class": "class_name"},
+    "sp_instance": {"bootstrap_class_name": "class_name", "bootstrap_size": "size"},
+}
+
+
+def _column_hints(table: str, unknown: List[str], allowed: Any) -> str:
+    """' Did you mean ...' for names that are a column's label or a near miss."""
+    labels = _LABEL_NAMES.get(table, {})
+    hints = []
+    for name in unknown:
+        column = labels.get(name.lower())
+        if column and column in allowed:
+            hints.append(f"'{column}' (labelled {name.replace('_', ' ')!r}) for '{name}'")
+            continue
+        near = difflib.get_close_matches(name, sorted(allowed), 1)
+        if near:
+            hints.append(f"'{near[0]}' for '{name}'")
+    return f". Did you mean {', '.join(hints)}?" if hints else ""
+
+
 class ManagePortalActionParams(BaseModel):
     """Employee Center actions."""
 
@@ -534,6 +561,7 @@ class ManagePortalActionParams(BaseModel):
             # so a typo would report success with the value missing.
             raise ValueError(
                 f"unknown field(s) {unknown} for kind='{self.kind}'; allowed: {sorted(kind.fields)}"
+                + _column_hints(kind.table, unknown, kind.fields)
             )
         if a == "create":
             missing = [f for f in kind.required if self.fields.get(f) in (None, "")]

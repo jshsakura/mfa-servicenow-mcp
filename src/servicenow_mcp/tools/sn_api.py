@@ -43,8 +43,14 @@ UNIVERSAL_SAFE_FIELDS = (
     "name,number,short_description,state,active,sys_scope"
 )
 
-# Maximum total response size in characters to prevent context window overflow.
-MAX_TOTAL_RESPONSE_SIZE = 200_000
+# Response budget, in characters. It has to fit under the CLIENT's cap, not just
+# under a context window: Claude Code refuses a tool result over 25,000 tokens and
+# writes it to a file instead, which then has to be read back in pieces. The old
+# 200,000 total and 50,000 per value overran that twelve times in the logs, down
+# to a single clipped stylesheet (50,795 characters) — CSS and non-Latin text run
+# near two characters a token. A clipped value still carries its whole-body hash.
+MAX_TOTAL_RESPONSE_SIZE = 40_000
+MAX_FIELD_CHARS = 20_000
 
 # ---------------------------------------------------------------------------
 # Cached field normalization — avoids repeated split/lower on identical strings.
@@ -156,7 +162,7 @@ def rows_of(response: Any) -> List[Dict[str, Any]]:
 
 def truncate_results(
     results: List[Dict[str, Any]],
-    max_len: int = 50000,
+    max_len: int = MAX_FIELD_CHARS,
     max_total: int = MAX_TOTAL_RESPONSE_SIZE,
 ) -> tuple[List[Dict[str, Any]], Optional[str]]:
     """Truncates long string values in results to prevent context overflow.
@@ -196,7 +202,7 @@ def truncate_results(
 
 
 def _clipped_field_fingerprints(
-    rows: List[Dict[str, Any]], max_len: int = 50000
+    rows: List[Dict[str, Any]], max_len: int = MAX_FIELD_CHARS
 ) -> List[Dict[str, Any]]:
     """Length and full-value hash of every string ``truncate_results`` will cut."""
     out: List[Dict[str, Any]] = []
@@ -2192,6 +2198,19 @@ def _sn_health_impl(
         }
 
 
+def _whole_body_hint(table: str) -> str:
+    """The call that returns a clipped code body whole, when there is one."""
+    from servicenow_mcp.tools.source_tools import SOURCE_CONFIG  # lazy: imports this module
+
+    if any(cfg.get("table") == table for cfg in SOURCE_CONFIG.values()):
+        # Not get_metadata_source: it clips each field at 12,000 characters too.
+        return (
+            " To read a whole body, download it (download_server_sources or "
+            "download_portal_sources with its sys_id) and read the file."
+        )
+    return ""
+
+
 @register_tool(
     name="sn_query",
     params=GenericQueryParams,
@@ -2315,7 +2334,7 @@ def sn_query(
                 "as _sync_meta field_shas) — equal hashes mean identical bodies. To compare "
                 "a body across instances use compare_instances(source, target, "
                 f"table='{params.table}', key_field='sys_id', fields='<field>'), which "
-                "compares untruncated values."
+                "compares untruncated values." + _whole_body_hint(params.table)
             )
 
         # From the raw page, not the size-cut one: a row the budget clipped was
