@@ -1055,7 +1055,6 @@ def change_entries(
     # Compare against the id the server returned, not the one typed in.
     changeset_id = str(source.get("sys_id") or changeset_id)
     source_name = str(source.get("name") or "")
-    source_app = _ref_value(source.get("application"))
     if str(source.get("state") or "").strip().lower() != _IN_PROGRESS:
         return _refuse(
             f"Update set '{source_name}' is '{source.get('state')}', not in progress, so its "
@@ -1084,16 +1083,16 @@ def change_entries(
                 f"Target update set '{target.get('name')}' is '{target.get('state')}', not in "
                 "progress. Entries can only move into an open set."
             )
+        # What must match is each ENTRY's application and the target's, checked in
+        # step 4. The source set's app is not compared: an entry filed in a set of
+        # another app ("Update scope id 'global' is different than update set scope
+        # id ...") is exactly what a move repairs, and comparing the two sets refused
+        # that repair.
         target_app = _ref_value(target.get("application"))
-        if not source_app or not target_app:
+        if not target_app:
             return _refuse(
-                "The application of the source or the target set could not be read, so it "
-                "cannot be shown they match. Nothing was changed."
-            )
-        if source_app != target_app:
-            return _refuse(
-                f"'{source_name}' and '{target.get('name')}' belong to different applications. "
-                "An entry can only move between sets of the same application."
+                "The application of the target set could not be read, so it cannot be "
+                "shown the entries match it. Nothing was changed."
             )
 
     # 3. The entries, read live; every one must belong to the source set.
@@ -1126,9 +1125,15 @@ def change_entries(
         foreign = [i for i in ids if _ref_value(by_id[i].get("application")) != target_app]
         if foreign:
             return _refuse(
-                "Some entries belong to a different application than the target set (or "
-                "their application could not be read), so the whole batch was refused.",
+                f"Some entries belong to a different application than '{target.get('name')}' "
+                "(or their application could not be read), so the whole batch was refused. "
+                "An entry moves only into a set of its own application: pick an in-progress "
+                "set of that application as the target.",
                 wrong_application=foreign,
+                entry_applications={
+                    i: _ref_value(by_id[i].get("application")) or None for i in foreign
+                },
+                target_application=target_app,
             )
         names = [str(by_id[i].get("name") or "") for i in ids]
         if not all(names):

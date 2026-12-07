@@ -237,8 +237,24 @@ class TestMove:
             entry_ids=[E1],
             target_changeset_id=OTHER_APP_SET,
         )
-        assert result["success"] is False and "different applications" in result["message"]
+        assert result["success"] is False and result["wrong_application"] == [E1]
+        assert result["target_application"] == APP2
         assert inst.writes == []
+
+    def test_an_entry_filed_in_another_apps_set_moves_to_a_set_of_its_own_app(self, inst):
+        # Measured: a global record captured in a scoped set fails the preview with
+        # "Update scope id 'global' is different than update set scope id ...".
+        # Moving it to a set of its own app is the repair; the sets' apps differ.
+        inst.entries[E1]["application"] = APP2
+        result = _call(
+            inst,
+            action="move_file",
+            changeset_id=SRC,
+            entry_ids=[E1],
+            target_changeset_id=OTHER_APP_SET,
+        )
+        assert result["success"] is True, result
+        assert inst.entries[E1]["update_set"] == OTHER_APP_SET
 
     def test_unreadable_application_is_not_a_match(self, inst):
         inst.sets[TGT]["application"] = ""
