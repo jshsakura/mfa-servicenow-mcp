@@ -1515,7 +1515,7 @@ def _field_check(
         return None, True
     columns = table_columns(config, auth_manager, table) or set()
     suggestions = {name: near_matches(name, sorted(columns)) for name in unknown_fields}
-    refusal = {
+    refusal: Dict[str, Any] = {
         "success": False,
         "error": "unknown_query_fields",
         "table": table,
@@ -1535,7 +1535,18 @@ def _field_check(
             "Use sn_schema to list the real columns."
         ),
     }
+    # With no near name to offer, the next call was another guess or an sn_schema
+    # read (half of 144 refusals in the logs). The names are already in hand here.
+    if columns and len(columns) <= _COLUMNS_IN_REFUSAL and not all(suggestions.values()):
+        refusal["columns"] = sorted(columns)
+        refusal["hint"] = str(refusal["hint"]).replace(
+            "Use sn_schema to list the real columns.", "columns lists every real column."
+        )
     return refusal, False
+
+
+# Past this many, the list costs more than the sn_schema call it saves.
+_COLUMNS_IN_REFUSAL = 150
 
 
 # A read that failed is answered with what the TOOL established about it, so the

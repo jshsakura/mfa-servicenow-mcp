@@ -444,6 +444,17 @@ def _reason_of(message: str) -> str:
     return ""
 
 
+# Playwright's call log names the element in the way, far past the 200 characters
+# of it the message keeps: "<div class="modal-backdrop in"></div> intercepts
+# pointer events". "another element covers it" without it cost a probe per miss.
+_COVER = re.compile(r"(<[a-z][^>\n]{0,200}>)[^\n]*?intercepts pointer events")
+
+
+def _cover_of(message: str) -> str:
+    found = _COVER.findall(message or "")
+    return found[-1][:160] if found else ""
+
+
 def _text_of_selector(selector: str) -> str:
     found = _TEXT_IN_SELECTOR.search(selector or "") or _ATTR_IN_SELECTOR.search(selector or "")
     if not found:
@@ -1065,9 +1076,11 @@ def _run_step(
             locator.scroll_into_view_if_needed(timeout=timeout_ms)
     except Exception as exc:  # noqa: BLE001 - Playwright raises a wide family here
         reason = _reason_of(str(exc))
+        cover = _cover_of(str(exc))
         raise ActionError(
             f"{name} on '{selector}' failed"
             + (f": {reason}" if reason else "")
+            + (f" — {cover} is on top of it; close or wait it out first" if cover else "")
             + f". {str(exc)[:200]}",
             index=index,
             near=near_matches(page, selector) if reason else None,

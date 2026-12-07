@@ -67,7 +67,7 @@ import os
 import time
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..auth.auth_manager import AuthManager
 from ..browser import impersonate as impersonate_gate
@@ -259,6 +259,33 @@ class DebugAction(BaseModel):
         description="wait_for: visible|hidden|attached|detached. expect: any|focused|listed|gone.",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _step_keys(cls, data: Any) -> Any:
+        """Map the step keys callers reach for; refuse the ones nothing reads.
+
+        An unknown key was dropped without a word: wait_for's `timeout` ran on the
+        5-second default, a click's `position` clicked the centre, and a step's
+        `discard_unsaved_input` (a tool-level parameter) never reached its check."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for alias, real in _STEP_KEY_ALIASES.items():
+            if alias in data and real not in data:
+                data[real] = data.pop(alias)
+        unknown = sorted(set(data) - set(cls.model_fields))
+        if unknown:
+            raise ValueError(
+                f"step key(s) {unknown} are not read, so the step would run without them. "
+                f"A step takes: {', '.join(cls.model_fields)}. Tool-level parameters "
+                "(discard_unsaved_input, confirm_*) go beside actions, not in a step."
+            )
+        return data
+
+
+# Step keys callers send for the real ones (counted in the call logs).
+_STEP_KEY_ALIASES = {"url": "value", "script": "value", "timeout": "timeout_ms"}
+
 
 class ActInDebugWindowParams(BaseModel):
     window: Optional[int] = Field(
@@ -266,7 +293,8 @@ class ActInDebugWindowParams(BaseModel):
         description="Debug window number to drive (from CHOOSE_WINDOW). Sticks for this terminal.",
     )
     actions: List[DebugAction] = Field(
-        description="Steps in order. Stops at the first failure and reports it."
+        description="Steps in order. Stops at the first failure and reports it.",
+        max_length=MAX_ACTIONS,
     )
     settle_ms: int = Field(
         default=500, description="Pause after the last step so the page can react."

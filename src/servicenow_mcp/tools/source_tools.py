@@ -3911,6 +3911,30 @@ class DownloadSourcesParams(_ScopeDownloadParams):
         ...,
         description="Families: script_includes, server_scripts, ui, api, security, admin, theme.",
     )
+
+    @field_validator("families", mode="before")
+    @classmethod
+    def _family_of(cls, value: Any) -> Any:
+        """A source type or table read as the family that holds it.
+
+        Callers name what they want (script_include, sys_script) rather than the
+        family it ships in; an unmapped name is left for the tool to refuse."""
+        if isinstance(value, str):
+            value = [v for v in value.replace("[", "").replace("]", "").split(",")]
+        if not isinstance(value, list):
+            return value
+        out: List[str] = []
+        for raw in value:
+            name = str(raw).strip().strip("'\"").lower()
+            if name not in _SOURCE_FAMILIES:
+                source_type = _type_of(name)
+                name = next(
+                    (f for f, types in _SOURCE_FAMILIES.items() if source_type in types), name
+                )
+            if name and name not in out:
+                out.append(name)
+        return out
+
     acl_script_only: bool = Field(
         default=True, description="security family: only ACLs that have a script."
     )

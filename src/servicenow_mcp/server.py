@@ -362,6 +362,8 @@ _TOOL_ARGUMENT_ALIASES: Dict[str, Dict[str, str]] = {
         "source_types": "tables",
         "types": "tables",
     },
+    "sn_aggregate": {"limit": "group_limit", "type": "aggregate"},
+    "act_in_debug_window": {"steps": "actions"},
 }
 
 
