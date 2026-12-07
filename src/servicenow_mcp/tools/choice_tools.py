@@ -56,6 +56,11 @@ class ManageChoiceParams(BaseModel):
         description="Table that holds the list when it is not `table`; naming it approves the write",
     )
 
+    confirm_update_set: Optional[str] = Field(
+        default=None,
+        description="Approves the update set named when the write must switch to the table's app",
+    )
+
     dry_run: bool = Field(default=False)
 
     _FIELDS_BY_ACTION: ClassVar[Dict[str, frozenset]] = {
@@ -70,11 +75,21 @@ class ManageChoiceParams(BaseModel):
                 "sequence",
                 "dependent_value",
                 "confirm_inherited",
+                "confirm_update_set",
                 "dry_run",
             }
         ),
         "deactivate": frozenset(
-            {"table", "field", "language", "value", "inactive", "confirm_inherited", "dry_run"}
+            {
+                "table",
+                "field",
+                "language",
+                "value",
+                "inactive",
+                "confirm_inherited",
+                "confirm_update_set",
+                "dry_run",
+            }
         ),
     }
 
@@ -353,6 +368,159 @@ def _write(
         raise
 
 
+def _write_failed(exc: Exception, table: str) -> Dict[str, Any]:
+    """The server's own reason with the status line, and for a 403 where to look."""
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    detail = ""
+    if response is not None:
+        try:
+            err = (response.json() or {}).get("error") or {}
+            detail = " — ".join(str(x) for x in (err.get("message"), err.get("detail")) if x)
+        except Exception:  # noqa: BLE001 - a non-JSON body is reported as text
+            detail = str(getattr(response, "text", "") or "")[:300]
+    out = _fail(
+        f"Failed to write the choice: {exc}" + (f" ({detail})" if detail else ""),
+        http_status=status,
+    )
+    if detail:
+        out["server_message"] = detail
+    if status in (401, 403):
+        out["error"] = "WRITE_REFUSED"
+        out["refused_by"] = (
+            "ServiceNow refused this write, so nothing changed. A choice list is configuration "
+            "of its table's app: from another app it answers 403 when the table does not allow "
+            "configuration from other apps. This tool already writes from the table's app on "
+            "browser auth, so server_message names the remaining cause (ACL, business rule)."
+        )
+        out["next"] = [
+            f"sn_query(table='sys_db_object', query='name={table}', "
+            "fields='sys_scope.name,configuration_access')",
+            "manage_session_context(action='get')",
+        ]
+    return out
+
+
+def _table_app(config, auth_manager, table: str) -> Optional[Dict[str, str]]:
+    """The app (sys_scope) that owns *table*; None when it could not be read."""
+    try:
+        rows = _read(
+            config, auth_manager, "sys_db_object", f"name={table}", "sys_scope,sys_scope.name", 1
+        )
+    except Exception:  # noqa: BLE001 - unread: the write goes ahead, the server decides
+        return None
+    if not rows:
+        return None
+    sys_id = str(_raw(rows[0].get("sys_scope")) or "")
+    if not sys_id:
+        return None
+    return {"sys_id": sys_id, "name": str(_raw(rows[0].get("sys_scope.name")) or sys_id)}
+
+
+def _switch_note(config, auth_manager, table: str) -> Optional[str]:
+    """For a dry run: say so when the write will hop the session into the table's app."""
+    from servicenow_mcp.tools.session_context_tools import (
+        _APP_ENDPOINT,
+        _get_current,
+        _is_browser_auth,
+    )
+
+    if not _is_browser_auth(config):
+        return None
+    app = _table_app(config, auth_manager, table)
+    try:
+        session_app = _get_current(config, auth_manager, _APP_ENDPOINT)
+    except Exception:  # noqa: BLE001 - a preview note, the write re-reads both
+        return None
+    if app and session_app.get("sys_id") and session_app["sys_id"] != app["sys_id"]:
+        return (
+            f"{table} belongs to {app['name']}, the session is in "
+            f"{session_app.get('name') or session_app['sys_id']}: the write switches to "
+            f"{app['name']} (a choice written from another app can be refused), is captured in "
+            f"that app's current update set, then switches back"
+        )
+    return None
+
+
+def _in_table_app(
+    config, auth_manager, params: ManageChoiceParams, table: str, write: Any
+) -> Dict[str, Any]:
+    """Run *write* from the app that owns *table*, then put the session back.
+
+    Measured live: re-activating universal_request.state rows (app Universal
+    Request, configuration_access=false) from a Global session answered 403 five
+    times, and the same refusal on an update set cleared after switching to its
+    app. The switch also moves capture to that app's current update set, so the
+    set is checked the way G11 checks it: Default never, an unconfirmed set only
+    when confirm_update_set names it.
+    """
+    from servicenow_mcp.policies.write_guards import _CONFIRMED_UPDATE_SETS, _instance_key
+    from servicenow_mcp.services.changeset import _enter_set_app, _leave_set_app
+    from servicenow_mcp.tools.session_context_tools import (
+        get_current_update_set,
+        is_default_update_set,
+        names_update_set,
+        split_picker_label,
+    )
+
+    app = _table_app(config, auth_manager, table)
+    if not app:
+        return write()
+    entered = _enter_set_app(config, auth_manager, "", app["sys_id"], subject=f"the {table} table")
+    if "refusal" in entered:
+        return entered["refusal"]
+    if not entered.get("switched"):
+        return write()
+
+    us = get_current_update_set(config, auth_manager) or {}
+    name = split_picker_label(str(us.get("name") or ""))[0].strip() or str(us.get("sys_id") or "")
+    key = (_instance_key(config), str(us.get("sys_id") or ""))
+    pick = (
+        f"manage_session_context(action='set_app', app_id='{app['sys_id']}', "
+        f"update_set_id='<a set in {app['name']}>', confirm='approve'), then re-send"
+    )
+    sets = (
+        f"sn_query(table='sys_update_set', query='application={app['sys_id']}"
+        "^state=in progress', fields='name,sys_id,sys_created_by')"
+    )
+    question = None
+    if not us.get("sys_id") or is_default_update_set(us):
+        question = {
+            "message": (
+                f"{table}'s choices are written from its own app, {app['name']}, and that app's "
+                f"current update set is {name or 'unreadable'}: the change would be captured "
+                "there. Which set should hold it? Nothing was written."
+            ),
+            "next": [pick, sets],
+        }
+    elif key not in _CONFIRMED_UPDATE_SETS and not names_update_set(
+        (params.confirm_update_set or "").strip().lower(), us
+    ):
+        question = {
+            "message": (
+                f"{table}'s choices are written from its own app, {app['name']}, so the change "
+                f"is captured in '{name}', that app's current update set, which has not been "
+                "confirmed. Is that the right set? Nothing was written."
+            ),
+            "next": [f"the same call with confirm_update_set='{name}'", pick, sets],
+        }
+    if question:
+        return {
+            "success": False,
+            "error": "UPDATE_SET_QUESTION",
+            "decision_required": True,
+            **question,
+            "app": app,
+            "update_set": {"sys_id": us.get("sys_id") or "", "name": name},
+            "session_application": _leave_set_app(config, auth_manager, entered),
+        }
+    _CONFIRMED_UPDATE_SETS.add(key)
+    out = write()
+    out["captured_in"] = {"app": app["name"], "update_set": name}
+    out["session_application"] = _leave_set_app(config, auth_manager, entered)
+    return out
+
+
 def _verify(config, auth_manager, sys_id: str, data: Dict[str, Any], what: str) -> Dict[str, Any]:
     try:
         rows = _read(config, auth_manager, "sys_choice", f"sys_id={sys_id}", _CHOICE_FIELDS, 1)
@@ -425,6 +593,12 @@ def _set(config, auth_manager, params: ManageChoiceParams) -> Dict[str, Any]:
         )
         if ctx["owner"] is None and ctx["write_table"] == params.table:
             ctx["created_list"] = True
+    stays_inactive = (
+        "This option is inactive and stays inactive: set does not re-activate. "
+        f"Re-activate with action='deactivate', value='{params.value}', inactive=false."
+        if not creating and _shape(match)["inactive"]
+        else ""
+    )
     if params.dry_run:
         out: Dict[str, Any] = {
             "success": True,
@@ -437,23 +611,41 @@ def _set(config, auth_manager, params: ManageChoiceParams) -> Dict[str, Any]:
             out["current"] = _shape(match)
         if ctx.get("created_list"):
             out["note"] = "No list exists yet for this field; this creates its first option."
+        elif stays_inactive:
+            out["note"] = stays_inactive
+        switch = _switch_note(config, auth_manager, ctx["write_table"])
+        if switch:
+            out["session_switch"] = switch
         return out
-    try:
-        if creating:
-            sys_id = _write(config, auth_manager, "POST", "sys_choice", None, data)
-        else:
-            sys_id = _write(
-                config, auth_manager, "PATCH", "sys_choice", str(_raw(match.get("sys_id"))), data
+
+    def write() -> Dict[str, Any]:
+        try:
+            if creating:
+                sys_id = _write(config, auth_manager, "POST", "sys_choice", None, data)
+            else:
+                sys_id = _write(
+                    config,
+                    auth_manager,
+                    "PATCH",
+                    "sys_choice",
+                    str(_raw(match.get("sys_id"))),
+                    data,
+                )
+        except Exception as e:
+            return _write_failed(e, ctx["write_table"])
+        if not sys_id:
+            return _fail(
+                "The create was accepted but returned no sys_id; UNVERIFIED.", applied=None
             )
-    except Exception as e:
-        return _fail(f"Failed to write the choice: {e}")
-    if not sys_id:
-        return _fail("The create was accepted but returned no sys_id; UNVERIFIED.", applied=None)
-    out = _verify(config, auth_manager, sys_id, data, "created" if creating else "updated")
-    out["rows_from"] = ctx["write_table"]
-    if ctx.get("created_list"):
-        out["note"] = "No list existed for this field; its first option was created."
-    return out
+        out = _verify(config, auth_manager, sys_id, data, "created" if creating else "updated")
+        out["rows_from"] = ctx["write_table"]
+        if ctx.get("created_list"):
+            out["note"] = "No list existed for this field; its first option was created."
+        elif stays_inactive:
+            out["note"] = stays_inactive
+        return out
+
+    return _in_table_app(config, auth_manager, params, ctx["write_table"], write)
 
 
 def _deactivate(config, auth_manager, params: ManageChoiceParams) -> Dict[str, Any]:
@@ -480,7 +672,7 @@ def _deactivate(config, auth_manager, params: ManageChoiceParams) -> Dict[str, A
             "message": f"Already inactive={flag}; nothing written.",
         }
     if params.dry_run:
-        return {
+        preview: Dict[str, Any] = {
             "success": True,
             "dry_run": True,
             "operation": "update",
@@ -488,19 +680,28 @@ def _deactivate(config, auth_manager, params: ManageChoiceParams) -> Dict[str, A
             "current": _shape(match),
             "would_write": data,
         }
-    try:
-        _write(config, auth_manager, "PATCH", "sys_choice", str(_raw(match.get("sys_id"))), data)
-    except Exception as e:
-        return _fail(f"Failed to write the choice: {e}")
-    out = _verify(
-        config,
-        auth_manager,
-        str(_raw(match.get("sys_id"))),
-        data,
-        "deactivated" if params.inactive else "re-activated",
-    )
-    out["rows_from"] = ctx["write_table"]
-    return out
+        switch = _switch_note(config, auth_manager, ctx["write_table"])
+        if switch:
+            preview["session_switch"] = switch
+        return preview
+
+    def write() -> Dict[str, Any]:
+        sys_id = str(_raw(match.get("sys_id")))
+        try:
+            _write(config, auth_manager, "PATCH", "sys_choice", sys_id, data)
+        except Exception as e:
+            return _write_failed(e, ctx["write_table"])
+        out = _verify(
+            config,
+            auth_manager,
+            sys_id,
+            data,
+            "deactivated" if params.inactive else "re-activated",
+        )
+        out["rows_from"] = ctx["write_table"]
+        return out
+
+    return _in_table_app(config, auth_manager, params, ctx["write_table"], write)
 
 
 @register_tool(

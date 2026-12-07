@@ -336,7 +336,10 @@ class TestSkillDocsSync:
                 lambda: f"현재 {_category_count()}개 카테고리에 {_skill_count()}개 스킬을 제공합니다.",
             ),
         ],
-        ids=lambda item: item.name if hasattr(item, "name") else str(item),
+        # A lambda's str() carries its address, which differs per xdist worker.
+        ids=lambda item: (
+            item.name if hasattr(item, "name") else f"line{item.__code__.co_firstlineno}"
+        ),
     )
     def test_published_skill_counts_match_filesystem(self, doc_path, expected_text):
         content = doc_path.read_text(encoding="utf-8")

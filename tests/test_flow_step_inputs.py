@@ -67,8 +67,8 @@ class TestDecode:
             123,
             "not base64 at all!!",
             base64.b64encode(b"plain, not gzipped").decode(),  # decodes, not gzip
-            base64.b64encode(gzip.compress(b"{not json")).decode(),  # gunzips, not JSON
-            base64.b64encode(gzip.compress(b'{"a": 1}')).decode(),  # JSON, not a list
+            base64.b64encode(gzip.compress(b"{not json", mtime=0)).decode(),  # gunzips, not JSON
+            base64.b64encode(gzip.compress(b'{"a": 1}', mtime=0)).decode(),  # JSON, not a list
         ],
     )
     def test_anything_that_is_not_the_format_returns_none_and_never_raises(self, blob):

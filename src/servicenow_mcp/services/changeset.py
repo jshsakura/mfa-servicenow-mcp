@@ -155,7 +155,11 @@ def _resolve_application(
 
 
 def _enter_set_app(
-    config: ServerConfig, auth_manager: AuthManager, changeset_id: str, set_app: Optional[str]
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    changeset_id: str,
+    set_app: Optional[str],
+    subject: str = "the set",
 ) -> Dict[str, Any]:
     """Put the session in the set's own app before writing to the set.
 
@@ -201,9 +205,10 @@ def _enter_set_app(
                 "written": False,
                 "error": "APP_SWITCH_FAILED",
                 "message": (
-                    f"The set belongs to app {set_app}, the session is in "
-                    f"{session_app.get('name') or session_app['sys_id']}, and switching failed. "
-                    "The server refuses a cross-app write to a set, so nothing was written."
+                    f"{subject[0].upper()}{subject[1:]} belongs to app {set_app}, the session is "
+                    f"in {session_app.get('name') or session_app['sys_id']}, and switching "
+                    f"failed. The server refuses a cross-app write to {subject}, so nothing was "
+                    "written."
                 ),
                 "app_switch": switch,
                 "next": [
@@ -212,7 +217,12 @@ def _enter_set_app(
                 ],
             }
         }
-    return {"switched": True, "prev_app": session_app, "prev_update_set": prev_set}
+    return {
+        "switched": True,
+        "prev_app": session_app,
+        "prev_update_set": prev_set,
+        "subject": subject,
+    }
 
 
 def _leave_set_app(
@@ -228,13 +238,14 @@ def _leave_set_app(
 
     app = entered["prev_app"]
     app_label = app.get("name") or app["sys_id"]
+    owner = f"{entered.get('subject') or 'the set'}'s app"
     back = ensure_current_app(config, auth_manager, app["sys_id"])
     if not (back.get("switched") or back.get("already_current")):
         return {
             "restored": False,
             "message": (
-                f"The session was switched to the set's app for this write and could NOT be "
-                f"switched back to {app_label}. The next change lands in the set's app."
+                f"The session was switched to {owner} for this write and could NOT be "
+                f"switched back to {app_label}. The next change lands in {owner}."
             ),
             "next": [
                 f"manage_session_context(action='set_app', app_id='{app['sys_id']}', "
@@ -271,7 +282,7 @@ def _leave_set_app(
     return {
         "restored": True,
         "message": (
-            f"Switched to the set's app for this write, then back to {app_label} / "
+            f"Switched to {owner} for this write, then back to {app_label} / "
             f"{prev_set.get('name') or prev_set['sys_id']}."
         ),
     }
