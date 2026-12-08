@@ -453,6 +453,13 @@ def _check_fields(
                 return f"{column} references {target}: pass a sys_id, not '{value}'."
             if not _read(config, auth_manager, target, f"sys_id={value}", "sys_id", 1):
                 return f"{column}: no {target} record {value}."
+        if d.get("internal_type") == "table_name":
+            # Its dropdown lists tables, not sys_choice rows (measured: choice=1
+            # and no sys_choice row on ticket_configuration.table), so a choice
+            # read always came back empty and refused every value.
+            if not _read(config, auth_manager, "sys_db_object", f"name={value}", "sys_id", 1):
+                return f"{column}: no table named '{value}'."
+            continue
         # 1 = dropdown with -- None --, 3 = dropdown without: only listed values render.
         if d.get("choice") in ("1", "3"):
             offered = _choices(config, auth_manager, ancestry, column)

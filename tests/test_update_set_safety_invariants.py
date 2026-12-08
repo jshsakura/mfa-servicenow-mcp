@@ -371,6 +371,78 @@ class TestUpdateCodeDriftGate:
         assert mock_update.call_count == 2
 
 
+class TestUpdateCodeNamedSet:
+    """Measured: update_code(update_set=<the record's own set>) was accepted, the
+    set never switched, and the drift gate then refused that same set."""
+
+    SCOPE = "aaaa1111bbbb2222cccc3333dddd0051"
+
+    def _run(self, current, last, **kw):
+        cfg = ServerConfig(
+            instance_url="https://t.service-now.com",
+            auth={"type": "basic", "basic": {"username": "a", "password": "p"}},
+        )
+        with (
+            patch(
+                "servicenow_mcp.tools.portal_crud_tools.sn_query_page",
+                return_value=([{"sys_scope": self.SCOPE}], 1),
+            ),
+            patch(
+                "servicenow_mcp.tools.portal_crud_tools.align_session_for_create",
+                return_value={"update_set_switch": {"switched": True}},
+            ) as align,
+            patch(
+                "servicenow_mcp.tools.portal_crud_tools.get_last_update_set_for_record",
+                return_value=last,
+            ),
+            patch(
+                "servicenow_mcp.tools.portal_crud_tools.get_current_update_set",
+                return_value=current,
+            ),
+            patch(
+                "servicenow_mcp.tools.portal_crud_tools.update_portal_component",
+                return_value={"success": True},
+            ) as update,
+        ):
+            result = manage_portal_component(
+                cfg,
+                MagicMock(),
+                ManagePortalComponentParams(
+                    action="update_code",
+                    table="sp_widget",
+                    sys_id="w1",
+                    update_data={"script": "x"},
+                    **kw,
+                ),
+            )
+        return result, align, update
+
+    def test_the_named_set_is_switched_to_in_the_records_app(self):
+        named = {"sys_id": "us-old", "name": "Old"}
+        result, align, update = self._run(named, named, update_set="us-old")
+        assert result["success"] is True
+        assert align.call_args.kwargs == {"scope": self.SCOPE, "update_set": "us-old"}
+        update.assert_called_once()
+
+    def test_naming_another_set_writes_there_and_says_where_the_last_edit_is(self):
+        result, _, update = self._run(
+            {"sys_id": "us-new", "name": "New"},
+            {"sys_id": "us-old", "name": "Old"},
+            update_set="us-new",
+        )
+        assert result["success"] is True and "us-old" in result["note"]
+        update.assert_called_once()
+
+    def test_two_sets_of_one_name_are_told_apart_by_id(self):
+        result, _, update = self._run(
+            {"sys_id": "us-new", "name": "Same"}, {"sys_id": "us-old", "name": "Same"}
+        )
+        assert result["error"] == "update_set_mismatch"
+        assert "us-old" in result["message"] and "us-new" in result["message"]
+        assert "confirm_update_set='us-new'" in result["message"]
+        update.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # I8 — switching to a non-existent set by name never creates it
 # ---------------------------------------------------------------------------

@@ -296,6 +296,35 @@ class TestFieldChecks:
         )
         assert "tab_name" in out["message"]
 
+    @pytest.mark.parametrize("value, ok", [("incident", True), ("no_such_table", False)])
+    def test_a_table_name_column_is_checked_against_the_tables(self, cfg, value, ok):
+        # Measured: ticket_configuration.table is table_name with choice=1 and no
+        # sys_choice rows, so every value was refused as "choices unreadable".
+        server = FakeServer(
+            _rows(
+                more=[
+                    ("sys_dictionary", _dict_row("for_table", "table_name", choice="1")),
+                    (
+                        "sys_db_object",
+                        {"sys_id": "aaaa1111bbbb2222cccc3333dddd0031", "name": "incident"},
+                    ),
+                ]
+            )
+        )
+        out = _call(
+            server,
+            cfg,
+            action="create",
+            table=TABLE,
+            scope="x_myapp",
+            fields={**NEW_TAB, "for_table": value},
+        )
+        if ok:
+            assert out["success"] is True, out
+        else:
+            assert out["success"] is False and "no table named 'no_such_table'" in out["message"]
+            assert server.writes == []
+
     def test_unreadable_choices_refuse_rather_than_pass(self, cfg):
         rows = [r for r in _rows() if r[0] != "sys_choice"]
         server = FakeServer(rows)

@@ -113,7 +113,8 @@ def test_set_app_reports_failure_when_not_applied():
 _PICKER_REFUSAL = {"error": {"detail": "Cannot set update set as current"}, "status": "failure"}
 
 
-def test_refused_set_of_the_already_current_set_is_success():
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page", return_value=([], 0))
+def test_refused_set_of_the_already_current_set_is_success(_no_set_row):
     """set_app moves the session onto the set itself; the picker then answers the
     explicit set with 400. The read-back — not the 400 — says what is current."""
     auth = MagicMock()
@@ -150,7 +151,8 @@ def test_refused_set_stays_failure_unless_readback_proves_it(readback):
     assert result["success"] is False
 
 
-def test_set_app_with_update_set_sets_both_in_one_call():
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page", return_value=([], 0))
+def test_set_app_with_update_set_sets_both_in_one_call(_no_set_row):
     # scope + update set are managed together — set_app with an update_set sets both.
     auth = MagicMock()
     auth.make_request.side_effect = [
@@ -184,7 +186,8 @@ def test_set_app_without_update_set_unchanged():
     assert auth.make_request.call_count == 2  # only app PUT+GET, no update-set calls
 
 
-def test_set_update_set_success():
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page", return_value=([], 0))
+def test_set_update_set_success(_no_set_row):
     auth = MagicMock()
     auth.make_request.side_effect = [
         _resp({}),
@@ -1070,3 +1073,63 @@ def test_an_unresolvable_reference_is_not_reported_as_a_second_set():
     assert "both named" not in out.get("note", "")
     assert "NOT determined" in out["note"]
     assert "most likely the same set" in out["note"]
+
+
+# --- a set of another app ------------------------------------------------
+# Measured: two sets named alike in Global and a scoped app; the picker answered
+# a bare 400 "Cannot set update set as current" for the one outside the current app.
+OTHER_APP = "aaaa1111bbbb2222cccc3333dddd0041"
+
+
+@patch("servicenow_mcp.tools.session_context_tools.ensure_current_app")
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page")
+def test_set_update_set_moves_to_the_sets_app_first(mock_query, mock_app):
+    mock_query.return_value = ([{"sys_id": "us-9", "application": OTHER_APP}], 1)
+    mock_app.return_value = {"switched": True}
+    auth = MagicMock()
+    auth.make_request.side_effect = [
+        _resp({}),
+        _resp({"result": {"current": {"sysId": "us-9", "name": "Pilot"}}}),
+    ]
+    result = manage_session_context(
+        _browser_config(),
+        auth,
+        ManageSessionContextParams(action="set_update_set", update_set_id="us-9"),
+    )
+    mock_app.assert_called_once()
+    assert mock_app.call_args.args[2] == OTHER_APP
+    assert result["success"] is True and result["application_switched"] is True
+
+
+@patch("servicenow_mcp.tools.session_context_tools.ensure_current_app")
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page")
+def test_an_app_that_cannot_be_entered_says_why(mock_query, mock_app):
+    mock_query.return_value = ([{"sys_id": "us-9", "application": OTHER_APP}], 1)
+    mock_app.return_value = {"switched": False, "message": "Access to application denied"}
+    auth = MagicMock()
+    result = manage_session_context(
+        _browser_config(),
+        auth,
+        ManageSessionContextParams(action="set_update_set", update_set_id="us-9"),
+    )
+    assert result["success"] is False and OTHER_APP in result["message"]
+    auth.make_request.assert_not_called()
+
+
+@patch("servicenow_mcp.tools.session_context_tools.ensure_current_app")
+@patch("servicenow_mcp.tools.session_context_tools.sn_query_page")
+def test_set_app_with_a_set_of_another_app_is_refused_not_followed(mock_query, mock_app):
+    mock_query.return_value = ([{"sys_id": "us-9", "application": OTHER_APP}], 1)
+    auth = MagicMock()
+    auth.make_request.side_effect = [
+        _resp({}),  # PUT app
+        _resp({"result": {"current": {"sysId": "app-1", "name": "My App"}}}),  # verify app
+    ]
+    result = manage_session_context(
+        _browser_config(),
+        auth,
+        ManageSessionContextParams(action="set_app", app_id="app-1", update_set_id="us-9"),
+    )
+    assert result["success"] is False
+    assert result["update_set_error"]["error"] == "set_in_other_app"
+    mock_app.assert_not_called()

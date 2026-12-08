@@ -1071,10 +1071,47 @@ def manage_portal_component(
     # (the same answer G11 takes on this field) — never auto switch, never proceed
     # unconfirmed. Best-effort: if either side is unknown (basic auth, no prior
     # capture, lookup failure), don't block.
+    # update_set named: capture there. It used to be accepted and ignored, and
+    # the mismatch guard below then refused the very set the caller had named.
+    aligned = {}
+    if params.update_set:
+        try:
+            rows, _ = sn_query_page(
+                config,
+                auth_manager,
+                table=params.table,
+                query=f"sys_id={params.sys_id}",
+                fields="sys_scope",
+                limit=1,
+                offset=0,
+                fail_silently=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - no scope, no switch: refuse
+            return {
+                "success": False,
+                "message": f"Could not read {params.table} {params.sys_id} to find its app: "
+                f"{exc}. Nothing was changed.",
+            }
+        if not rows:
+            return {
+                "success": False,
+                "message": f"No {params.table} record {params.sys_id}. Nothing was changed.",
+            }
+        raw_scope = rows[0].get("sys_scope")
+        scope = str(
+            (raw_scope.get("value") if isinstance(raw_scope, dict) else raw_scope) or ""
+        ).strip()
+        aligned = align_session_for_create(
+            config, auth_manager, scope=scope or None, update_set=params.update_set
+        )
+        if aligned.get("error"):
+            return aligned["error"]
+
     last = get_last_update_set_for_record(config, auth_manager, params.table, params.sys_id)
     current = get_current_update_set(config, auth_manager)
     if (
-        last
+        not params.update_set
+        and last
         and current
         and last.get("sys_id")
         and current.get("sys_id")
@@ -1082,22 +1119,31 @@ def manage_portal_component(
         and not names_update_set(params.confirm_update_set, current)
     ):
         current_name = current.get("name") or current.get("sys_id")
+        last_name = last.get("name") or last.get("sys_id")
+        # Sets are named per app, so two can share a name: then only the ids differ.
+        same_name = last_name == current_name
         return {
             "success": False,
             "error": "update_set_mismatch",
             "message": (
-                f"This record was last edited in update set "
-                f"'{last.get('name') or last.get('sys_id')}', but your current set is "
-                f"'{current_name}'. Proceeding would split its history across sets. To "
-                f"capture into your current set, re-run with "
-                f"confirm_update_set='{current_name}'. To use the original set, switch "
-                "first via manage_session_context."
+                f"This record was last edited in update set '{last_name}'"
+                + (f" ({last.get('sys_id')})" if same_name else "")
+                + f", but your current set is '{current_name}'"
+                + (
+                    f" ({current.get('sys_id')}, a different set of the same name)"
+                    if same_name
+                    else ""
+                )
+                + ". Proceeding would split its history across sets. To capture into your "
+                "current set, re-run with confirm_update_set="
+                f"'{current.get('sys_id') if same_name else current_name}'. To use the "
+                f"original set, re-run with update_set='{last.get('sys_id')}'."
             ),
             "last_update_set": last,
             "current_update_set": current,
         }
 
-    return update_portal_component(
+    result = update_portal_component(
         config,
         auth_manager,
         UpdatePortalComponentParams(
@@ -1108,3 +1154,17 @@ def manage_portal_component(
             force=params.force,
         ),
     )
+    if isinstance(result, dict) and aligned.get("update_set_switch"):
+        result.setdefault("update_set_switch", aligned["update_set_switch"])
+    if (
+        isinstance(result, dict)
+        and params.update_set
+        and last
+        and current
+        and last.get("sys_id") != current.get("sys_id")
+    ):
+        result["note"] = (
+            f"Captured into the named set; this record's previous edit is in "
+            f"'{last.get('name') or last.get('sys_id')}' ({last.get('sys_id')})."
+        )
+    return result

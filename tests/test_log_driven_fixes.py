@@ -651,7 +651,9 @@ class TestSecondReview:
         out = _normalize_arguments(
             "get_metadata_source", {"table": "sys_script_include", "sys_id": SYS_ID}, schema
         )
-        assert out == {"source_type": "sys_script_include", "source_id": SYS_ID}
+        # The table is mapped to its source type here: the schema's enum is checked
+        # before the params model could map it (measured: refused at the door).
+        assert out == {"source_type": "script_include", "source_id": SYS_ID}
         search = {"properties": {"query": {}, "tables": {}}}
         out = _normalize_arguments(
             "search_server_code", {"query": "q", "source_types": ["x"]}, search

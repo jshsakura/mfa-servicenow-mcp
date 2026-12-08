@@ -544,8 +544,13 @@ def _apply_update_set(
     auth_manager: AuthManager,
     update_set_id: Optional[str],
     update_set_name: Optional[str],
+    app_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Resolve (by name if needed) and switch the session's current update set."""
+    """Resolve (by name if needed) and switch the session's current update set.
+
+    With *app_id* (set_app named the app as well) a set of another app is
+    refused, not followed: the caller asked for that app.
+    """
     if not update_set_id:
         if not update_set_name:
             return {
@@ -558,6 +563,51 @@ def _apply_update_set(
             return {"success": False, **resolved}
         update_set_id = resolved["sys_id"]
     assert update_set_id  # narrowed: set by param or resolved above
+    # The picker refuses a set outside the current app with a bare HTTP 400
+    # ("Cannot set update set as current"), measured on sets named the same in
+    # Global and a scoped app. Go to the set's app first.
+    app_switch: Optional[Dict[str, Any]] = None
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sys_update_set",
+            query=f"sys_id={update_set_id}",
+            fields="sys_id,application,state",
+            limit=1,
+            offset=0,
+        )
+    except Exception as exc:  # noqa: BLE001 - unread: try the set as before
+        logger.warning("Could not read update set %s before switching: %s", update_set_id, exc)
+        rows = []
+    if rows:
+        raw_app = rows[0].get("application")
+        set_app = str(
+            (raw_app.get("value") if isinstance(raw_app, dict) else raw_app) or ""
+        ).strip()
+        if set_app and app_id and set_app != app_id:
+            return {
+                "success": False,
+                "error": "set_in_other_app",
+                "message": (
+                    f"Update set {update_set_id} belongs to app {set_app}, not to {app_id}; "
+                    "the picker only takes a set of the current app. Name a set of "
+                    f"{app_id}, or use set_update_set alone to go to the set's app."
+                ),
+            }
+        if set_app and not app_id:
+            app_switch = ensure_current_app(config, auth_manager, set_app)
+            if not (app_switch.get("switched") or app_switch.get("already_current")):
+                return {
+                    "success": False,
+                    "error": "set_failed",
+                    "message": (
+                        f"This set belongs to app {set_app}, and the session could not be "
+                        f"moved there: {app_switch.get('message') or app_switch}. The picker "
+                        "only takes a set of the current app."
+                    ),
+                    "application_switch": app_switch,
+                }
     result = _set_and_verify(
         config,
         auth_manager,
@@ -573,6 +623,8 @@ def _apply_update_set(
 
         current = result.get("current") or {}
         note_update_set_chosen(config, update_set_id, str(current.get("name") or ""))
+    if app_switch and app_switch.get("switched"):
+        result["application_switched"] = True
     return result
 
 
@@ -1116,7 +1168,12 @@ def manage_session_context(
         # set Y" is one step, not two (and a scoped write then lands correctly).
         if app_result.get("success") and (params.update_set_id or params.update_set_name):
             us_result = _apply_update_set(
-                config, auth_manager, params.update_set_id, params.update_set_name
+                config,
+                auth_manager,
+                params.update_set_id,
+                params.update_set_name,
+                # The app it landed in, by sys_id: app_id may be a scope name.
+                str((app_result.get("current") or {}).get("sys_id") or "") or None,
             )
             return {
                 "success": bool(us_result.get("success")),
@@ -1128,5 +1185,5 @@ def manage_session_context(
             }
         return app_result
 
-    # set_update_set — change only the update set (within the current scope).
+    # set_update_set — change the update set, moving to its app when needed.
     return _apply_update_set(config, auth_manager, params.update_set_id, params.update_set_name)

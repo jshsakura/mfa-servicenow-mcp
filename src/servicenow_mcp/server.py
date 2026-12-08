@@ -367,6 +367,19 @@ _TOOL_ARGUMENT_ALIASES: Dict[str, Dict[str, str]] = {
 }
 
 
+def _source_type_of(value: Any) -> Any:
+    from servicenow_mcp.tools.source_tools import _type_of
+
+    return _type_of(value)
+
+
+_ARGUMENT_VALUE_MAPPERS: Dict[str, Dict[str, Any]] = {
+    # Measured: get_metadata_source(table='sys_script_include') was refused by the
+    # enum, though the model maps the table to 'script_include' itself.
+    "get_metadata_source": {"source_type": _source_type_of},
+}
+
+
 def _normalize_arguments(
     tool_name: str, arguments: Dict[str, Any], schema: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -390,6 +403,12 @@ def _normalize_arguments(
             normalized[target] = value
         else:
             normalized[key] = value
+    # An enum is checked against the schema before the params model's own
+    # before-validators run, so a value those would have mapped (a table name for
+    # its source type) was refused at the door. Map it here first.
+    for field, mapper in _ARGUMENT_VALUE_MAPPERS.get(tool_name, {}).items():
+        if field in normalized:
+            normalized[field] = mapper(normalized[field])
     unknown = sorted(
         key
         for key in normalized
