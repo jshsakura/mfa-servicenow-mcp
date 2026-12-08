@@ -10,6 +10,7 @@ import contextvars
 import difflib
 import logging
 import os
+import re
 from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -380,6 +381,18 @@ _ARGUMENT_VALUE_MAPPERS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _scalar_from_text(value: str, kind: Any) -> Any:
+    """'3' as 3 for an integer field, 'true' as True for a boolean; else unchanged."""
+    text = value.strip()
+    if kind == "integer" and re.fullmatch(r"-?\d+", text):
+        return int(text)
+    if kind == "number" and re.fullmatch(r"-?\d+(\.\d+)?", text):
+        return float(text) if "." in text else int(text)
+    if kind == "boolean" and text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    return value
+
+
 def _normalize_arguments(
     tool_name: str, arguments: Dict[str, Any], schema: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -409,6 +422,12 @@ def _normalize_arguments(
     for field, mapper in _ARGUMENT_VALUE_MAPPERS.get(tool_name, {}).items():
         if field in normalized:
             normalized[field] = mapper(normalized[field])
+    # Same door: '3' for an integer was refused (measured on sn_aggregate) though
+    # the params model would have read it as 3.
+    for field, value in normalized.items():
+        spec = properties.get(field)
+        if isinstance(value, str) and isinstance(spec, dict):
+            normalized[field] = _scalar_from_text(value, spec.get("type"))
     unknown = sorted(
         key
         for key in normalized

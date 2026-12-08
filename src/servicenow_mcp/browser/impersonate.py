@@ -727,14 +727,41 @@ def become(
     """
     existing = read_marker(marker_path, started_at) if marker_path else None
     home = home_user(page, marker=existing, login_user=login_user)
-    result = _switch(
-        page,
-        target=target,
+    switch_kw: Dict[str, Any] = dict(
         timeout_ms=timeout_ms,
         instance_host=instance_host,
         allow_discard=allow_discard,
         carrier_url=carrier_url,
     )
+    result = _switch(page, target=target, **switch_kw)
+    before = str(result.get("before") or "")
+    if (
+        not result.get("ok")
+        and int(result.get("status") or 0) in (401, 403)
+        and home
+        and before
+        and not _same(before, home)
+    ):
+        # Measured: a window already impersonating a user without the
+        # impersonator role was refused (401) the next switch, while going back
+        # to the account itself works. So: home first, then the switch from there.
+        back = _switch(page, target=home, **switch_kw)
+        if back.get("ok"):
+            result = _switch(page, target=target, **switch_kw)
+            result["via_home"] = (
+                f"The window was '{before}', who may not impersonate; it went back to "
+                f"'{home}' first and switched from there."
+            )
+            if not result.get("ok"):
+                # Back on the account itself: no impersonation is left to end.
+                result["now"] = home
+                if marker_path:
+                    clear_marker(marker_path)
+        else:
+            result["error"] = (
+                f"{result.get('error')} The window is '{before}' (an impersonation); going "
+                f"back to '{home}' first also failed: {back.get('error')}"
+            )
     if not result.get("ok"):
         return result
 

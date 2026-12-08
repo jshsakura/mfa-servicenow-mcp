@@ -6180,3 +6180,52 @@ def test_an_inspect_with_an_expression_drops_cached_reads_and_a_plain_one_does_n
         MagicMock(), MagicMock(), tools.InspectDebugWindowParams(evaluate="1")
     )
     assert sn_api._cache_get(key) is None
+
+
+class FakeHoppingPage(FakeSessionPage):
+    """Measured: a window impersonating a user without the impersonator role is
+    refused (401) the next switch; switching back to the account itself works."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.home = "alice"
+
+    def evaluate(self, script):
+        if "/api/now/ui/impersonate/" in script:
+            self.posts.append(script)
+            target = "alice" if "alice" in script else None
+            if self.user != self.home and target != self.home:
+                return {
+                    "ok": True,
+                    "value": {"sent": True, "ok": False, "status": 401, "had_token": True},
+                    "type": "object",
+                }
+            self.becomes = target or self.next_user
+            return {"ok": True, "value": self.response, "type": "object"}
+        return super().evaluate(script)
+
+
+def test_hopping_from_a_user_who_may_not_impersonate_goes_home_first(tmp_path):
+    path = _marker(tmp_path)
+    impersonate.write_marker(path, started_at=5.0, original="alice", impersonated="bob")
+    page = FakeHoppingPage(user="bob", impersonating=True)
+    page.next_user = "carol"
+
+    out = impersonate.become(page, target="carol", marker_path=path, started_at=5.0)
+
+    assert out["ok"] is True and out["now"] == "carol"
+    assert "went back to 'alice'" in out["via_home"]
+    assert len(page.posts) == 3  # refused, home, then the switch
+    assert impersonate.read_marker(path, 5.0)["original"] == "alice"
+
+
+def test_a_refusal_on_the_account_itself_is_not_retried(tmp_path):
+    page = FakeSessionPage(
+        user="alice",
+        response={"sent": True, "ok": False, "status": 401, "had_token": True, "body": ""},
+    )
+
+    out = impersonate.become(page, target="bob", marker_path=_marker(tmp_path), started_at=1.0)
+
+    assert out["ok"] is False and "impersonator" in out["error"]
+    assert len(page.posts) == 1

@@ -664,6 +664,23 @@ class TestSecondReview:
         with pytest.raises(ValueError, match="nothing was run"):
             _normalize_arguments("sn_query", {"table": "t", "sys_id": SYS_ID}, sn_query)
 
+    def test_numbers_and_booleans_written_as_text_pass_the_schema(self):
+        # Measured: sn_aggregate(... '3') was refused before the model could read 3.
+        schema = {
+            "properties": {
+                "limit": {"type": "integer"},
+                "ratio": {"type": "number"},
+                "flag": {"type": "boolean"},
+                "name": {"type": "string"},
+            }
+        }
+        out = _normalize_arguments(
+            "sn_query", {"limit": "3", "ratio": "0.5", "flag": "True", "name": "3"}, schema
+        )
+        assert out == {"limit": 3, "ratio": 0.5, "flag": True, "name": "3"}
+        # Not a number stays as given, for the schema to refuse with its own message.
+        assert _normalize_arguments("sn_query", {"limit": "many"}, schema) == {"limit": "many"}
+
     def test_allow_duplicate_reaches_its_guard(self):
         schema = {"properties": {"action": {}, "name": {}}}
         arguments = {"action": "create", "name": "n", "allow_duplicate": "true"}
