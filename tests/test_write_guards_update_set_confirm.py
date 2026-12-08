@@ -289,3 +289,40 @@ def test_a_default_set_named_by_sys_id_is_not_remembered() -> None:
         with pytest.raises(PolicyViolation):
             _run(named, current, REC, RECENT)
     assert "[G11]" in _raise(_ctx(tool="manage_portal_layout"), current, REC, RECENT)
+
+
+class TestApprovalsOutliveAReconnect:
+    """Measured: /mcp reconnect restarted the process, and the set the user had
+    approved minutes earlier was asked about again on the next write."""
+
+    KEY = ("https://test.service-now.com", SET_ID)
+
+    def test_a_new_process_still_holds_the_approval(self):
+        wg._CONFIRMED_UPDATE_SETS.add(self.KEY)
+        after_reconnect = wg._ApprovedSets()  # a fresh process: empty memory
+        assert self.KEY in after_reconnect
+
+    def test_an_approval_expires(self, monkeypatch):
+        wg._CONFIRMED_UPDATE_SETS.add(self.KEY)
+        later = wg.time.time() + wg._APPROVAL_TTL_S + 1
+        monkeypatch.setattr(wg.time, "time", lambda: later)
+        assert self.KEY not in wg._ApprovedSets()
+        assert self.KEY not in wg._CONFIRMED_UPDATE_SETS
+
+    def test_another_instance_or_set_is_not_covered(self):
+        wg._CONFIRMED_UPDATE_SETS.add(self.KEY)
+        fresh = wg._ApprovedSets()
+        assert ("https://test.service-now.com", OTHER_ID) not in fresh
+        assert ("https://other.service-now.com", SET_ID) not in fresh
+
+    def test_an_unwritable_file_keeps_the_approval_for_this_process(self, monkeypatch, tmp_path):
+        blocker = tmp_path / "file_not_dir"
+        blocker.write_text("x")
+        monkeypatch.setattr(wg, "_approvals_file", lambda: blocker / "approvals.json")
+        wg._CONFIRMED_UPDATE_SETS.add(self.KEY)
+        assert self.KEY in wg._CONFIRMED_UPDATE_SETS
+        assert self.KEY not in wg._ApprovedSets()
+
+    def test_default_is_still_never_remembered(self):
+        note_update_set_chosen(_ctx().server.config, DEFAULT_ID, "Default")
+        assert ("https://test.service-now.com", DEFAULT_ID) not in wg._ApprovedSets()

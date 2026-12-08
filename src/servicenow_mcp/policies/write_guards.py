@@ -1004,10 +1004,92 @@ _UPDATE_SET_EXEMPT_TOOLS = frozenset(
     }
 )
 
-# (instance_url, update_set sys_id) pairs this process has seen chosen or
-# approved. Process memory on purpose: a restart is a new session, and a new
-# session is exactly when the leftover set deserves the question again.
-_CONFIRMED_UPDATE_SETS: set = set()
+# How long an approval of a set outlives the process that took it. A restart
+# used to forget every approval, and the commonest restart is the user's own
+# /mcp reconnect in the middle of a task: the set they had just approved was
+# asked about again right after (measured live). Half a day covers a working
+# session; the next morning's leftover set is asked about again.
+_APPROVAL_TTL_S = 12 * 3600.0
+_APPROVALS_FILE = "update_set_approvals.json"
+
+
+def _approvals_file() -> Any:
+    from servicenow_mcp.utils.state_dir import state_dir
+
+    return state_dir() / _APPROVALS_FILE
+
+
+class _ApprovedSets:
+    """(instance_url, update_set sys_id) pairs chosen or approved, kept on disk.
+
+    Set-shaped on purpose (``add``, ``in``, ``clear``) so every caller reads it
+    as before. Shared by this user's MCP processes on this machine; the current
+    set is per user on the instance as well, so one answer holds for them all.
+    Default is never added (the callers refuse it). A file that cannot be read
+    or written degrades to this process's memory: the worst case is a repeated
+    question, never a write into a set nobody approved.
+    """
+
+    def __init__(self) -> None:
+        self._memory: Dict[Tuple[str, str], float] = {}
+
+    @staticmethod
+    def _key(item: Tuple[str, str]) -> str:
+        return f"{item[0]}|{item[1]}"
+
+    def _load(self) -> Dict[str, float]:
+        try:
+            import json
+
+            raw = json.loads(_approvals_file().read_text(encoding="utf-8"))
+            return {str(k): float(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        except Exception:  # noqa: BLE001 - missing or unreadable: memory only
+            return {}
+
+    def _save(self, data: Dict[str, float]) -> None:
+        try:
+            import json
+
+            path = _approvals_file()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, path)
+        except Exception:  # noqa: BLE001 - memory still holds it for this process
+            logger.debug("G11 approval file write failed", exc_info=True)
+
+    def add(self, item: Tuple[str, str]) -> None:
+        now = time.time()
+        self._memory[item] = now
+        data = {k: t for k, t in self._load().items() if now - t < _APPROVAL_TTL_S}
+        data[self._key(item)] = now
+        self._save(data)
+
+    def __contains__(self, item: object) -> bool:
+        if not (isinstance(item, tuple) and len(item) == 2):
+            return False
+        now = time.time()
+        seen = self._memory.get(item)  # type: ignore[arg-type]
+        if seen is not None and now - seen < _APPROVAL_TTL_S:
+            return True
+        stored = self._load().get(self._key(item))  # type: ignore[arg-type]
+        if stored is not None and now - stored < _APPROVAL_TTL_S:
+            self._memory[item] = stored  # type: ignore[index]
+            return True
+        return False
+
+    def discard(self, item: Tuple[str, str]) -> None:
+        self._memory.pop(item, None)
+        data = self._load()
+        if data.pop(self._key(item), None) is not None:
+            self._save(data)
+
+    def clear(self) -> None:
+        self._memory.clear()
+        self._save({})
+
+
+_CONFIRMED_UPDATE_SETS = _ApprovedSets()
 # When each set was last asked about, unanswered. Seven parallel pushes into one
 # set got the full question seven times (measured in a live log): one answer
 # covers them all, so a repeat inside the window says only that.
@@ -1265,6 +1347,36 @@ def _g11_update_set_confirmation(ctx: WriteGuardContext) -> None:
     )
     _ASKED_UPDATE_SETS[key] = time.time()
     raise PolicyViolation("G11", " ".join(lines))
+
+
+def update_set_question_after_switch(
+    config: Any, auth_manager: Any, tool_name: str, approval: Optional[str]
+) -> Optional[str]:
+    """G11 again, for a tool that switched the session's app itself.
+
+    The server runs G11 before the tool, on the set that is current THEN. A tool
+    that moves the session into a record's app (the push does, or the server
+    refuses the write) lands the write in that app's set instead, which G11 never
+    saw. Measured live: a push into a scoped widget went into that app's set
+    unasked, and the next push of the same widget was asked about the set the
+    first one had already written to. Call this after the switch and before the
+    write: None means go ahead, a string is the question, and nothing may be
+    written.
+    """
+    if not _guards_enabled():
+        return None
+    from types import SimpleNamespace
+
+    ctx = WriteGuardContext(
+        SimpleNamespace(config=config, auth_manager=auth_manager),
+        tool_name,
+        {CONFIRM_UPDATE_SET_FIELD: approval} if approval else {},
+    )
+    try:
+        _g11_update_set_confirmation(ctx)
+    except PolicyViolation as exc:
+        return str(exc)
+    return None
 
 
 # States that cannot receive a capture — same vocabulary as the push check.

@@ -95,6 +95,18 @@ def _isolate_deploy_ledger(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_update_set_approvals(tmp_path, monkeypatch):
+    """Redirect G11's approval store to a per-test file, never the REAL
+    ~/.mfa_servicenow_mcp/update_set_approvals.json."""
+    from servicenow_mcp.policies import write_guards
+
+    monkeypatch.setattr(
+        write_guards, "_approvals_file", lambda: tmp_path / "_g11" / "approvals.json"
+    )
+    write_guards._CONFIRMED_UPDATE_SETS._memory.clear()
+
+
+@pytest.fixture(autouse=True)
 def _isolate_write_journal(tmp_path, monkeypatch):
     """Redirect the write journal to a per-test dir — confirmed-write tests
     must never append to the REAL ~/.mfa_servicenow_mcp/write_journal/."""

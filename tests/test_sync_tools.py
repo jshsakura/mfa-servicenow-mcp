@@ -4985,6 +4985,13 @@ class TestPushUpdateSetWarning:
     (2) the session set switched since this record's last capture → confirm intent.
     """
 
+    @pytest.fixture(autouse=True)
+    def _session_already_in_the_records_app(self):
+        # These tests are about the warning; the app switch and its own G11 are
+        # covered in TestPushIntoAnotherAppsSet.
+        with patch("servicenow_mcp.tools.sync_tools._session_app_id", return_value="global"):
+            yield
+
     @staticmethod
     def _browser_config():
         return ServerConfig(
@@ -5606,3 +5613,139 @@ def test_a_header_downloaded_as_a_widget_is_cloned_as_a_header(
     calls = result["decision_required"]["options"][1]["calls"]
     assert "action='clone_header_footer'" in calls[0]
     assert "theme" in calls[1]
+
+
+class TestPushIntoAnotherAppsSet:
+    """Measured: a push into a scoped widget switched the session into that app,
+    landed in the app's set unasked, and the next push of the same widget was
+    then asked about the set the first had already written to."""
+
+    GLB = "aaaa1111bbbb2222cccc3333dddd0001"
+    SCOPED_SET = "aaaa1111bbbb2222cccc3333dddd0002"
+    APP = "aaaa1111bbbb2222cccc3333dddd0003"
+
+    @pytest.fixture
+    def session(self):
+        from servicenow_mcp.policies import write_guards as wg
+
+        state = {"app": "global", "set": self.GLB, "app_calls": []}
+        sets = {
+            "global": (self.GLB, "glb_work"),
+            self.APP: (self.SCOPED_SET, "scoped_work"),
+        }
+
+        def scope(config, auth, app_id):
+            state["app"] = app_id
+            state["set"] = sets[app_id][0]
+            return {"success": True}
+
+        def back(config, auth, app_id):
+            state["app_calls"].append(app_id)
+            state["app"] = app_id
+            state["set"] = sets[app_id][0]
+            return {"switched": True}
+
+        def current_set(config, auth):
+            sid = state["set"]
+            return {"sys_id": sid, "name": "glb_work" if sid == self.GLB else "scoped_work"}
+
+        wg._CONFIRMED_UPDATE_SETS.add(("https://test.service-now.com", self.GLB))
+        with (
+            patch(
+                "servicenow_mcp.tools.sync_tools._session_app_id",
+                side_effect=lambda *a: state["app"],
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.set_application_scope",
+                side_effect=scope,
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.ensure_current_app", side_effect=back
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.get_current_update_set",
+                side_effect=current_set,
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.check_update_set_for_push",
+                return_value=None,
+            ),
+            patch.object(wg, "_fetch_one", return_value=None),
+            patch.object(wg, "_current_username", return_value="admin"),
+            patch.object(wg, "_recent_update_sets", return_value=[]),
+        ):
+            yield state
+
+    def _push(self, mock_auth, download_root, mock_fetch, mock_update, **extra):
+        widget_dir = download_root / "global" / "sp_widget" / "my-widget"
+        (widget_dir / "script.js").write_text("var x = 2;", encoding="utf-8")
+        mock_fetch.side_effect = [
+            {
+                "sys_id": "wid-1",
+                "script": "var x = 1;",
+                "sys_updated_on": "2025-01-10 10:00:00",
+                "sys_updated_by": "admin",
+                "sys_created_by": "admin",
+                "sys_scope": self.APP,
+            },
+            {
+                "sys_id": "wid-1",
+                "script": "var x = 2;",
+                "sys_updated_on": "2025-01-16 09:00:00",
+                "sys_updated_by": "admin",
+            },
+        ]
+        mock_update.return_value = {"message": "Update successful", "sys_id": "wid-1"}
+        return update_remote_from_local(
+            TestPushUpdateSetWarning._browser_config(),
+            mock_auth,
+            PushLocalComponentParams(path=str(widget_dir / "script.js"), **extra),
+        )
+
+    @patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_the_apps_set_is_asked_about_and_the_session_goes_back(
+        self, mock_fetch, mock_update, session, mock_auth, download_root
+    ):
+        result = self._push(mock_auth, download_root, mock_fetch, mock_update)
+        assert result["error"] == "UPDATE_SET_QUESTION" and result["written"] is False
+        assert "scoped_work" in result["message"]
+        assert not mock_update.called
+        assert (session["app"], session["set"]) == ("global", self.GLB)
+        assert result["session_application"]["restored"] is True
+
+    @patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_naming_the_set_writes_and_the_next_push_is_not_asked_again(
+        self, mock_fetch, mock_update, session, mock_auth, download_root
+    ):
+        first = self._push(
+            mock_auth, download_root, mock_fetch, mock_update, confirm_update_set="scoped_work"
+        )
+        assert first["success"] is True, first
+        assert mock_update.call_count == 1
+        # The next push into that set is not asked again: the approval is kept.
+        from servicenow_mcp.policies.write_guards import update_set_question_after_switch
+
+        assert (
+            update_set_question_after_switch(
+                TestPushUpdateSetWarning._browser_config(),
+                mock_auth,
+                "update_remote_from_local",
+                None,
+            )
+            is None
+        )
+
+    @patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_a_session_already_in_the_records_app_is_not_asked_here(
+        self, mock_fetch, mock_update, session, mock_auth, download_root
+    ):
+        from servicenow_mcp.policies import write_guards as wg
+
+        session["app"], session["set"] = self.APP, self.SCOPED_SET
+        wg._CONFIRMED_UPDATE_SETS.discard(("https://test.service-now.com", self.SCOPED_SET))
+        result = self._push(mock_auth, download_root, mock_fetch, mock_update)
+        # The server's G11 ran on this same set before the tool; not asked twice.
+        assert result["success"] is True, result

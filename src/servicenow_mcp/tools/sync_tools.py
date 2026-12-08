@@ -335,6 +335,10 @@ class PushLocalComponentParams(BaseModel):
         default=False,
         description="Deploy to a DIFFERENT instance than origin; target re-resolved by name.",
     )
+    confirm_update_set: Optional[str] = Field(
+        default=None,
+        description="Approves the update set a scoped record's push lands in (name or sys_id).",
+    )
     confirm_servicenow_edit: Optional[Literal["approve"]] = Field(
         default=None,
         description="Edit a ServiceNow-delivered record in place (upgrade will skip it).",
@@ -3201,6 +3205,39 @@ def _invalid_json_fields(resolved: "_ResolvedComponent") -> Dict[str, str]:
     return bad
 
 
+def _session_app_id(config: ServerConfig, auth_manager: AuthManager) -> Optional[str]:
+    """The session's current app sys_id, or None when it cannot be read."""
+    from servicenow_mcp.tools.session_context_tools import _APP_ENDPOINT, _get_current
+
+    try:
+        return str(_get_current(config, auth_manager, _APP_ENDPOINT).get("sys_id") or "") or None
+    except Exception:  # noqa: BLE001 - unread: the question is still asked
+        return None
+
+
+def _restore_session_app(
+    config: ServerConfig, auth_manager: AuthManager, app_id: Optional[str]
+) -> Dict[str, Any]:
+    """Put the session back in *app_id* after a push that wrote nothing."""
+    from servicenow_mcp.tools.session_context_tools import ensure_current_app
+
+    if not app_id:
+        return {
+            "restored": False,
+            "message": "The session's app before the push could not be read, so it was "
+            "left in the record's app. Check with manage_session_context(action='get').",
+        }
+    back = ensure_current_app(config, auth_manager, app_id)
+    if back.get("switched") or back.get("already_current"):
+        return {"restored": True, "app": app_id}
+    return {
+        "restored": False,
+        "message": f"Could not switch the session back to app {app_id}; it is in the "
+        "record's app now.",
+        "next": [f"manage_session_context(action='set_app', app_id='{app_id}', confirm='approve')"],
+    }
+
+
 @register_tool(
     "update_remote_from_local",
     params=PushLocalComponentParams,
@@ -3867,6 +3904,7 @@ def update_remote_from_local(
         sc = remote_record.get("sys_scope")
         scope_sys_id = str(sc.get("value") or "") if isinstance(sc, dict) else str(sc or "")
         if scope_sys_id:
+            before_app = _session_app_id(config, auth_manager)
             switched = set_application_scope(config, auth_manager, scope_sys_id)
             if not switched.get("success"):
                 logger.info(
@@ -3874,6 +3912,31 @@ def update_remote_from_local(
                     scope_sys_id,
                     switched.get("error"),
                 )
+            elif before_app != scope_sys_id:
+                # The app switch moved the session into that app's set, which the
+                # server's G11 (run before this tool) never saw. Ask about it here,
+                # and put the session back if the answer is still owed.
+                from servicenow_mcp.policies.write_guards import (
+                    update_set_question_after_switch,
+                )
+
+                question = update_set_question_after_switch(
+                    config, auth_manager, "update_remote_from_local", params.confirm_update_set
+                )
+                if question:
+                    restored = _restore_session_app(config, auth_manager, before_app)
+                    return {
+                        "success": False,
+                        "written": False,
+                        "error": "UPDATE_SET_QUESTION",
+                        "decision_required": True,
+                        "message": (
+                            f"{question} (This record is in another app, so the push switched "
+                            "the session into it to write; that app's current set is the one "
+                            "asked about.)"
+                        ),
+                        "session_application": restored,
+                    }
         # 3c. Which update set is about to CAPTURE this write, and is it the one
         # this record was last worked in? Read only, and only after the scope
         # align — switching the current application switches the update set with
