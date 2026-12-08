@@ -15,7 +15,9 @@ surfaces as a clear failure rather than a false positive.
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, model_validator
@@ -925,6 +927,105 @@ def ensure_current_app(
         label="application",
     )
     return {"switched": bool(res.get("success")), **res}
+
+
+# The current app and update set are one per USER: every session of that user,
+# and the UI, reads the same pair. A write that names its set switches to it, so
+# without a way back it leaves the next session's write landing in that set.
+# A call that names its set runs inside ``session_restored_after``: the first
+# switch records where the session was, and the exit puts it back.
+_SESSION_JOURNAL: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
+    "sn_session_journal", default=None
+)
+
+
+def note_session_before_switch(config: ServerConfig, auth_manager: AuthManager) -> None:
+    """Record the app and set the session had, once per journaled call."""
+    journal = _SESSION_JOURNAL.get()
+    if journal is None or journal.get("recorded") or not _is_browser_auth(config):
+        return
+    try:
+        before_app = str(_get_current(config, auth_manager, _APP_ENDPOINT).get("sys_id") or "")
+    except Exception:  # noqa: BLE001 - unread is said at restore time
+        before_app = ""
+    before_set = (get_current_update_set(config, auth_manager) or {}).get("sys_id") or ""
+    journal.update(recorded=True, before_app=before_app or None, before_set=before_set)
+
+
+def note_app_switched(config: ServerConfig, auth_manager: AuthManager) -> None:
+    """After an app switch: remember the set that app had, to put it back."""
+    journal = _SESSION_JOURNAL.get()
+    if journal is None or not journal.get("recorded") or journal.get("app_switched"):
+        return
+    journal["app_switched"] = True
+    journal["app_set"] = (get_current_update_set(config, auth_manager) or {}).get("sys_id") or ""
+
+
+def restore_session_state(
+    config: ServerConfig, auth_manager: AuthManager, journal: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Put back the set the switched-to app had, then the app and set the session had."""
+    problems: List[str] = []
+
+    def back_to(set_id: str) -> None:
+        if not set_id:
+            return
+        if ((get_current_update_set(config, auth_manager) or {}).get("sys_id") or "") == set_id:
+            return
+        r = ensure_current_update_set(config, auth_manager, set_id)
+        if not (r.get("switched") or r.get("already_current")):
+            problems.append(f"set {set_id}: {r.get('message') or r.get('skipped') or r}")
+
+    back_to(str(journal.get("app_set") or ""))
+    before_app = journal.get("before_app")
+    if journal.get("app_switched"):
+        if not before_app:
+            problems.append("the app before the write could not be read, so it was not put back")
+        else:
+            r = ensure_current_app(config, auth_manager, before_app)
+            if not (r.get("switched") or r.get("already_current")):
+                problems.append(f"app {before_app}: {r.get('message') or r}")
+    back_to(str(journal.get("before_set") or ""))
+    if problems:
+        return {
+            "restored": False,
+            "problems": problems,
+            "next": ["manage_session_context(action='get')"],
+        }
+    return {
+        "restored": True,
+        "update_set": journal.get("before_set"),
+        "app": before_app,
+        "note": "The named set held for this write only; name it again on the next one.",
+    }
+
+
+@contextmanager
+def session_restored_after(
+    config: ServerConfig, auth_manager: AuthManager
+) -> Iterator[Dict[str, Any]]:
+    """Journal every switch made inside, and undo them on the way out."""
+    journal: Dict[str, Any] = {}
+    token = _SESSION_JOURNAL.set(journal)
+    try:
+        yield journal
+    finally:
+        _SESSION_JOURNAL.reset(token)
+        if journal.get("recorded"):
+            journal["restore"] = restore_session_state(config, auth_manager, journal)
+
+
+def run_with_session_restored(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a tool impl so a write naming its update set leaves the session as it was."""
+
+    def wrapped(config: ServerConfig, auth_manager: AuthManager, params: Any) -> Any:
+        with session_restored_after(config, auth_manager) as journal:
+            result = func(config, auth_manager, params)
+        if journal.get("restore") and isinstance(result, dict):
+            result["session_restored"] = journal["restore"]
+        return result
+
+    return wrapped
 
 
 def ensure_current_update_set(

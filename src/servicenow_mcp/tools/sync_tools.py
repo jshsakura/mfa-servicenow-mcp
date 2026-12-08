@@ -3382,40 +3382,9 @@ def _unpin_update_set(
     config: ServerConfig, auth_manager: AuthManager, pin: Dict[str, Any]
 ) -> Dict[str, Any]:
     """Put back the set the record's app had, then the app and set the session had."""
-    from servicenow_mcp.tools.session_context_tools import (
-        ensure_current_app,
-        ensure_current_update_set,
-        get_current_update_set,
-    )
+    from servicenow_mcp.tools.session_context_tools import restore_session_state
 
-    problems: List[str] = []
-
-    def back_to(set_id: str) -> None:
-        if not set_id:
-            return
-        if ((get_current_update_set(config, auth_manager) or {}).get("sys_id") or "") == set_id:
-            return
-        r = ensure_current_update_set(config, auth_manager, set_id)
-        if not (r.get("switched") or r.get("already_current")):
-            problems.append(f"set {set_id}: {r.get('message') or r.get('skipped') or r}")
-
-    back_to(str(pin.get("app_set") or ""))
-    before_app = pin.get("before_app")
-    if pin.get("app_switched"):
-        if not before_app:
-            problems.append("the app before the push could not be read, so it was not put back")
-        else:
-            r = ensure_current_app(config, auth_manager, before_app)
-            if not (r.get("switched") or r.get("already_current")):
-                problems.append(f"app {before_app}: {r.get('message') or r}")
-    back_to(str(pin.get("before_set") or ""))
-    if problems:
-        return {
-            "restored": False,
-            "problems": problems,
-            "next": ["manage_session_context(action='get')"],
-        }
-    return {"restored": True, "update_set": pin.get("before_set"), "app": before_app}
+    return restore_session_state(config, auth_manager, pin)
 
 
 @register_tool(

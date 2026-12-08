@@ -27,6 +27,8 @@ from servicenow_mcp.tools.session_context_tools import (
     get_last_update_set_for_record,
     is_default_update_set,
     names_update_set,
+    note_app_switched,
+    note_session_before_switch,
 )
 from servicenow_mcp.tools.sn_api import invalidate_query_cache, sn_query_page
 from servicenow_mcp.utils.config import ServerConfig
@@ -880,6 +882,7 @@ def align_session_for_create(
     ``update_set_switch``, ``update_set_warning``), each only when present.
     """
     out: Dict[str, Any] = {}
+    note_session_before_switch(config, auth_manager)
     if scope:
         # If the caller didn't pin an update set, snapshot the current one before
         # the scope switch. ServiceNow may silently move the session to the app's
@@ -891,6 +894,8 @@ def align_session_for_create(
             before_us = get_current_update_set(config, auth_manager)
         ctx = ensure_current_app(config, auth_manager, scope)
         out["scope_switch"] = ctx
+        if ctx.get("switched"):
+            note_app_switched(config, auth_manager)
         if not ctx.get("switched") and not ctx.get("already_current") and ctx.get("error"):
             return {
                 "error": {

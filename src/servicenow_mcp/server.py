@@ -689,6 +689,26 @@ def serialize_tool_output(result: Any, tool_name: str) -> str:
         )
 
 
+def _restore_session_if_set_named(name: str, impl_func: Any, params: Any) -> Any:
+    """A write that names its update set puts the session back afterwards.
+
+    The current app and set are shared by every session of the user, so a
+    switch left in place sends the next session's write into this set. The
+    push restores on its own (it also verifies its capture), so it is skipped.
+    """
+    from servicenow_mcp.policies.write_guards import _SWITCHES_TO_NAMED_SET
+
+    if (
+        name in _SWITCHES_TO_NAMED_SET
+        and name != "update_remote_from_local"
+        and str(getattr(params, "update_set", "") or "").strip()
+    ):
+        from servicenow_mcp.tools.session_context_tools import run_with_session_restored
+
+        return run_with_session_restored(impl_func)
+    return impl_func
+
+
 class ServiceNowMCP:
     """
     ServiceNow MCP Server implementation.
@@ -2158,6 +2178,7 @@ class ServiceNowMCP:
         worker thread and bridge each emit_progress() call back to the loop as an
         MCP progress notification. A failed notification never breaks the tool.
         """
+        impl_func = _restore_session_if_set_named(name, impl_func, params)
         progress_token, session = self._progress_channel()
         if session is None or not _should_stream_progress(name, progress_token):
             return run_with_dry_run_guard(impl_func, call_config, call_auth_manager, params)
