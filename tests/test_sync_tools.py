@@ -5749,3 +5749,163 @@ class TestPushIntoAnotherAppsSet:
         result = self._push(mock_auth, download_root, mock_fetch, mock_update)
         # The server's G11 ran on this same set before the tool; not asked twice.
         assert result["success"] is True, result
+
+
+class TestPushIntoANamedSet:
+    """Measured: three askme sessions on one user share one current update set,
+    so each push landed in (and was asked about) whatever set another session
+    had switched to last. A push that names its set writes there and puts the
+    session back."""
+
+    GLB = "aaaa1111bbbb2222cccc3333dddd0011"
+    APP_SET = "aaaa1111bbbb2222cccc3333dddd0012"
+    NAMED = "aaaa1111bbbb2222cccc3333dddd0013"
+    GLB_SAME_NAME = "aaaa1111bbbb2222cccc3333dddd0014"
+    APP_DEFAULT = "aaaa1111bbbb2222cccc3333dddd0015"
+    APP = "aaaa1111bbbb2222cccc3333dddd0016"
+
+    SETS = [
+        {"sys_id": GLB, "name": "glb_work", "state": "in progress", "application": "global"},
+        {"sys_id": APP_SET, "name": "app_work", "state": "in progress", "application": APP},
+        {"sys_id": NAMED, "name": "ticket_fix", "state": "in progress", "application": APP},
+        {
+            "sys_id": GLB_SAME_NAME,
+            "name": "glb_only",
+            "state": "in progress",
+            "application": "global",
+        },
+        {"sys_id": APP_DEFAULT, "name": "Default", "state": "in progress", "application": APP},
+    ]
+
+    @pytest.fixture
+    def session(self):
+        state = {"app": "global", "remembered": {"global": self.GLB, self.APP: self.APP_SET}}
+
+        def current_set(config, auth):
+            sid = state["remembered"][state["app"]]
+            return {"sys_id": sid, "name": sid}
+
+        def to_app(config, auth, app_id):
+            if state["app"] == app_id:
+                return {"switched": False, "already_current": True}
+            state["app"] = app_id
+            return {"switched": True}
+
+        def to_set(config, auth, set_id):
+            row = next(r for r in self.SETS if r["sys_id"] == set_id)
+            if row["application"] != state["app"]:
+                return {"switched": False, "error": "x", "message": "Cannot set update set"}
+            state["remembered"][state["app"]] = set_id
+            return {"switched": True}
+
+        def query(config, auth, *, table, query, **kw):
+            assert table == "sys_update_set"
+            if query.startswith("sys_id="):
+                rows = [r for r in self.SETS if r["sys_id"] == query[7:]]
+            else:
+                name = query.split("^")[0][5:]
+                rows = [r for r in self.SETS if r["name"] == name]
+            return rows, len(rows)
+
+        with (
+            patch(
+                "servicenow_mcp.tools.sync_tools._session_app_id",
+                side_effect=lambda *a: state["app"],
+            ),
+            patch("servicenow_mcp.tools.sync_tools.sn_query_page", side_effect=query),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.ensure_current_app", side_effect=to_app
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.ensure_current_update_set",
+                side_effect=to_set,
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.get_current_update_set",
+                side_effect=current_set,
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.check_update_set_for_push",
+                return_value=None,
+            ),
+            patch(
+                "servicenow_mcp.tools.session_context_tools.set_application_scope",
+                side_effect=AssertionError("a named push must not take the unpinned path"),
+            ),
+            patch(
+                "servicenow_mcp.tools.mobile_config_tools._captured_in",
+                side_effect=lambda c, a, t, s, expected: (
+                    ("ticket_fix", None)
+                    if state["written_into"] == expected
+                    else ("app_work", "captured in app_work, not in the verified update set")
+                ),
+            ),
+        ):
+            yield state
+
+    def _push(self, session, mock_auth, download_root, mock_fetch, mock_update, update_set):
+        widget_dir = download_root / "global" / "sp_widget" / "my-widget"
+        (widget_dir / "script.js").write_text("var x = 2;", encoding="utf-8")
+        mock_fetch.side_effect = [
+            {
+                "sys_id": "wid-1",
+                "script": "var x = 1;",
+                "sys_updated_on": "2025-01-10 10:00:00",
+                "sys_updated_by": "admin",
+                "sys_created_by": "admin",
+                "sys_scope": self.APP,
+            },
+            {
+                "sys_id": "wid-1",
+                "script": "var x = 2;",
+                "sys_updated_on": "2025-01-16 09:00:00",
+                "sys_updated_by": "admin",
+            },
+        ]
+
+        def write(*a, **k):
+            session["written_into"] = session["remembered"][session["app"]]
+            return {"message": "Update successful", "sys_id": "wid-1"}
+
+        session["written_into"] = None
+        mock_update.side_effect = write
+        return update_remote_from_local(
+            TestPushUpdateSetWarning._browser_config(),
+            mock_auth,
+            PushLocalComponentParams(path=str(widget_dir / "script.js"), update_set=update_set),
+        )
+
+    @pytest.mark.parametrize("named", ["ticket_fix", NAMED])
+    @patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_writes_into_the_named_set_and_puts_the_session_back(
+        self, mock_fetch, mock_update, named, session, mock_auth, download_root
+    ):
+        result = self._push(session, mock_auth, download_root, mock_fetch, mock_update, named)
+        assert result["success"] is True, result
+        assert session["written_into"] == self.NAMED
+        assert result["update_set_capture"]["verified"] is True
+        # The session is where it was, and the app's own current set is untouched.
+        assert session["app"] == "global"
+        assert session["remembered"] == {"global": self.GLB, self.APP: self.APP_SET}
+        assert result["session_restored"]["restored"] is True
+
+    @pytest.mark.parametrize(
+        "named, said",
+        [
+            ("glb_only", "not in this record's app"),
+            ("Default", "Default never promotes"),
+            ("no_such_set", "No update set 'no_such_set'"),
+        ],
+    )
+    @patch("servicenow_mcp.tools.sync_tools.update_portal_component")
+    @patch("servicenow_mcp.tools.sync_tools._fetch_portal_component_record")
+    def test_a_set_that_cannot_capture_it_writes_nothing(
+        self, mock_fetch, mock_update, named, said, session, mock_auth, download_root
+    ):
+        result = self._push(session, mock_auth, download_root, mock_fetch, mock_update, named)
+        assert result["error"] == "UPDATE_SET_REFUSED" and result["written"] is False
+        assert said in result["message"]
+        assert not mock_update.called
+        assert session["app"] == "global"
+        assert session["remembered"] == {"global": self.GLB, self.APP: self.APP_SET}

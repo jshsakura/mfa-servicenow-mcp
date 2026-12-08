@@ -335,6 +335,10 @@ class PushLocalComponentParams(BaseModel):
         default=False,
         description="Deploy to a DIFFERENT instance than origin; target re-resolved by name.",
     )
+    update_set: Optional[str] = Field(
+        default=None,
+        description="Capture this push into this set (name or sys_id); session restored after.",
+    )
     confirm_update_set: Optional[str] = Field(
         default=None,
         description="Approves the update set a scoped record's push lands in (name or sys_id).",
@@ -3238,6 +3242,182 @@ def _restore_session_app(
     }
 
 
+def _named_set_for_push(
+    config: ServerConfig, auth_manager: AuthManager, named: str, scope_id: str
+) -> Dict[str, Any]:
+    """The in-progress set *named* (name or sys_id) in the record's app, or {'error': ...}.
+
+    Names repeat across apps (every app has a 'Default', and teams reuse a task
+    name per app), so a name is resolved inside the record's app: that is the
+    only app whose set can capture this write.
+    """
+    from servicenow_mcp.tools.session_context_tools import is_default_update_set
+
+    is_sys_id = len(named) == 32 and all(c in "0123456789abcdef" for c in named.lower())
+    query = f"sys_id={named}" if is_sys_id else f"name={named}^state=in progress"
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sys_update_set",
+            query=query,
+            fields="sys_id,name,state,application,application.name",
+            limit=20,
+            offset=0,
+            fail_silently=False,
+        )
+    except Exception as e:  # noqa: BLE001 - unread is a refusal, never a guess
+        return {"error": f"Could not read update set '{named}': {e}. Nothing was pushed."}
+
+    def app_of(row: Dict[str, Any]) -> str:
+        return _display_str(row.get("application")).strip()
+
+    in_app = [r for r in rows if not scope_id or app_of(r) == scope_id]
+    if not in_app:
+        if rows:
+            where = ", ".join(
+                f"'{_display_str(r.get('name'))}' in "
+                f"{_display_str(r.get('application.name')) or app_of(r)}"
+                for r in rows[:5]
+            )
+            return {
+                "error": f"Update set '{named}' is not in this record's app ({scope_id}): "
+                f"found {where}. A record is captured only into a set of its own app. "
+                "Nothing was pushed.",
+                "next": [
+                    f"manage_changeset(action='list', application='{scope_id}', "
+                    "state='in progress')",
+                    "manage_changeset(action='create', name=..., " f"application='{scope_id}')",
+                ],
+            }
+        return {
+            "error": f"No update set '{named}'"
+            + ("" if is_sys_id else " in progress")
+            + " on this instance. Nothing was pushed.",
+            "next": ["manage_changeset(action='list', state='in progress')"],
+        }
+    if len(in_app) > 1:
+        ids = ", ".join(_display_str(r.get("sys_id")) for r in in_app)
+        return {
+            "error": f"{len(in_app)} in-progress sets named '{named}' in this app ({ids}). "
+            "Pass the sys_id. Nothing was pushed."
+        }
+    row = in_app[0]
+    name = _display_str(row.get("name")).strip()
+    state = _display_str(row.get("state")).strip().lower()
+    if state != "in progress":
+        return {
+            "error": f"Update set '{name}' is {state or 'in an unread state'}, not in "
+            "progress; it cannot capture. Nothing was pushed."
+        }
+    if is_default_update_set({"name": name}):
+        return {
+            "error": "Default never promotes, so it cannot be named for a push. Name "
+            "a set of your own, or push without update_set. Nothing was pushed."
+        }
+    return {"sys_id": _display_str(row.get("sys_id")).strip(), "name": name}
+
+
+def _pin_update_set(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    named: str,
+    scope_id: str,
+    pin: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Switch to the record's app and the named set for one push. A refusal, or None.
+
+    The current app and set are one per USER, shared by every session and the
+    UI, so they are recorded in *pin* first and put back afterwards
+    (``_unpin_update_set``): a push that names its set leaves no trace for the
+    next session to land in.
+    """
+    from servicenow_mcp.tools.session_context_tools import (
+        ensure_current_app,
+        ensure_current_update_set,
+        get_current_update_set,
+    )
+
+    target = _named_set_for_push(config, auth_manager, named, scope_id)
+    if target.get("error"):
+        return {
+            "success": False,
+            "written": False,
+            "error": "UPDATE_SET_REFUSED",
+            "message": target["error"],
+            **({"next": target["next"]} if "next" in target else {}),
+        }
+
+    before_set = (get_current_update_set(config, auth_manager) or {}).get("sys_id") or ""
+    pin.update(before_app=_session_app_id(config, auth_manager), before_set=before_set)
+    if scope_id:
+        moved = ensure_current_app(config, auth_manager, scope_id)
+        if not (moved.get("switched") or moved.get("already_current")):
+            return {
+                "success": False,
+                "written": False,
+                "error": "APP_SWITCH_FAILED",
+                "message": f"Could not put the session in the record's app ({scope_id}) "
+                f"to capture into '{target['name']}': {moved.get('message') or moved}. "
+                "Nothing was pushed.",
+            }
+        pin["app_switched"] = bool(moved.get("switched"))
+    pin["app_set"] = (get_current_update_set(config, auth_manager) or {}).get("sys_id") or ""
+    switched = ensure_current_update_set(config, auth_manager, target["sys_id"])
+    now = (get_current_update_set(config, auth_manager) or {}).get("sys_id") or ""
+    if now != target["sys_id"]:
+        return {
+            "success": False,
+            "written": False,
+            "error": "UPDATE_SET_SWITCH_FAILED",
+            "message": f"Could not make '{target['name']}' the current set "
+            f"({switched.get('message') or 'the session reads ' + (now or 'nothing')}). "
+            "Nothing was pushed.",
+        }
+    pin["target"] = target
+    return None
+
+
+def _unpin_update_set(
+    config: ServerConfig, auth_manager: AuthManager, pin: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Put back the set the record's app had, then the app and set the session had."""
+    from servicenow_mcp.tools.session_context_tools import (
+        ensure_current_app,
+        ensure_current_update_set,
+        get_current_update_set,
+    )
+
+    problems: List[str] = []
+
+    def back_to(set_id: str) -> None:
+        if not set_id:
+            return
+        if ((get_current_update_set(config, auth_manager) or {}).get("sys_id") or "") == set_id:
+            return
+        r = ensure_current_update_set(config, auth_manager, set_id)
+        if not (r.get("switched") or r.get("already_current")):
+            problems.append(f"set {set_id}: {r.get('message') or r.get('skipped') or r}")
+
+    back_to(str(pin.get("app_set") or ""))
+    before_app = pin.get("before_app")
+    if pin.get("app_switched"):
+        if not before_app:
+            problems.append("the app before the push could not be read, so it was not put back")
+        else:
+            r = ensure_current_app(config, auth_manager, before_app)
+            if not (r.get("switched") or r.get("already_current")):
+                problems.append(f"app {before_app}: {r.get('message') or r}")
+    back_to(str(pin.get("before_set") or ""))
+    if problems:
+        return {
+            "restored": False,
+            "problems": problems,
+            "next": ["manage_session_context(action='get')"],
+        }
+    return {"restored": True, "update_set": pin.get("before_set"), "app": before_app}
+
+
 @register_tool(
     "update_remote_from_local",
     params=PushLocalComponentParams,
@@ -3249,6 +3429,35 @@ def update_remote_from_local(
     config: ServerConfig,
     auth_manager: AuthManager,
     params: PushLocalComponentParams,
+) -> Dict[str, Any]:
+    pin: Dict[str, Any] = {}
+    try:
+        result = _update_remote_from_local(config, auth_manager, params, pin)
+    finally:
+        restored = _unpin_update_set(config, auth_manager, pin) if pin else None
+    target = pin.get("target")
+    if target and isinstance(result, dict) and result.get("success"):
+        from servicenow_mcp.tools.mobile_config_tools import _captured_in
+
+        captured, problem = _captured_in(
+            config, auth_manager, pin["table"], pin["sys_id"], target["sys_id"]
+        )
+        result["update_set_capture"] = {
+            "requested": target["name"],
+            "captured_in": captured,
+            "verified": problem is None,
+            **({"problem": problem} if problem else {}),
+        }
+    if restored is not None and isinstance(result, dict):
+        result["session_restored"] = restored
+    return result
+
+
+def _update_remote_from_local(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    params: PushLocalComponentParams,
+    pin: Dict[str, Any],
 ) -> Dict[str, Any]:
     path = Path(params.path).expanduser().resolve()
 
@@ -3903,7 +4112,16 @@ def update_remote_from_local(
     if _is_browser_auth(config):
         sc = remote_record.get("sys_scope")
         scope_sys_id = str(sc.get("value") or "") if isinstance(sc, dict) else str(sc or "")
-        if scope_sys_id:
+        if params.update_set:
+            # Named in the call: this write goes there and the session is put
+            # back afterwards, whatever another session made current meanwhile.
+            pin.update(table=resolved.table, sys_id=resolved.sys_id)
+            refused = _pin_update_set(
+                config, auth_manager, params.update_set.strip(), scope_sys_id, pin
+            )
+            if refused:
+                return refused
+        elif scope_sys_id:
             before_app = _session_app_id(config, auth_manager)
             switched = set_application_scope(config, auth_manager, scope_sys_id)
             if not switched.get("success"):

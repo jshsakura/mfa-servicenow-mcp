@@ -1106,6 +1106,7 @@ _SWITCHES_TO_NAMED_SET = frozenset(
         "manage_portal_component",
         "manage_mobile_config",
         "manage_config_record",
+        "update_remote_from_local",
     }
 )
 
@@ -1338,12 +1339,22 @@ def _g11_update_set_confirmation(ctx: WriteGuardContext) -> None:
                     f"naming pattern): {', '.join(repr(n) for n in team_names[:6])}."
                 )
 
+    # The current set is one per user, shared by every session: a tool that can
+    # name its set in the call is pointed there rather than at a session switch.
+    names_in_call = ctx.tool_name in _SWITCHES_TO_NAMED_SET
+    switch = (
+        "(2) another set: retry with update_set=<name|sys_id>; "
+        if names_in_call
+        else "(2) switch: manage_session_context(action='set_update_set', update_set_id=...); "
+    )
     lines.append(
         "ASK THE USER which of these — do not pick for them: "
         f"(1) continue in '{name}': retry with {CONFIRM_UPDATE_SET_FIELD}='{name}'; "
-        "(2) switch: manage_session_context(action='set_update_set', update_set_id=...); "
+        f"{switch}"
         "(3) new set: propose a name, get approval, then manage_changeset(action='create', "
-        "name=..., application=<scope>) and set_update_set. Nothing was written."
+        "name=..., application=<scope>) and "
+        + ("pass it as update_set. " if names_in_call else "set_update_set. ")
+        + "Nothing was written."
     )
     _ASKED_UPDATE_SETS[key] = time.time()
     raise PolicyViolation("G11", " ".join(lines))

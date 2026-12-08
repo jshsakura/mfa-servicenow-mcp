@@ -268,6 +268,16 @@ class TestNamedUpdateSetArgument:
         ctx = _ctx(tool="manage_portal_action", update_set="Default")
         assert "[G11]" in _raise(ctx, CUR, REC, RECENT)
 
+    def test_a_push_that_names_its_set_is_not_asked_about_the_current_one(self) -> None:
+        # Measured: parallel sessions share the user's current set, so a push was
+        # asked about whatever set another session had just switched to.
+        ctx = _ctx(tool="update_remote_from_local", update_set="Sprint 13 work")
+        _run(ctx, CUR, REC, RECENT)
+
+    def test_the_question_offers_naming_the_set_in_the_call(self) -> None:
+        msg = _raise(_ctx(tool="update_remote_from_local"), CUR, REC, RECENT)
+        assert "update_set=<name|sys_id>" in msg and "set_update_set" not in msg
+
     def test_a_tool_that_does_not_switch_is_judged_on_the_current_set(self) -> None:
         ctx = _ctx(tool="manage_script_include", update_set="Sprint 13 work")
         assert "[G11]" in _raise(ctx, CUR, REC, RECENT)
