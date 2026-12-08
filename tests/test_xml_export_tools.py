@@ -64,10 +64,35 @@ def _version_dump(rows: list[tuple[str, str]]) -> bytes:
     return "".join(parts).encode("utf-8")
 
 
-def _auth(dump: bytes, status=200, headers=None) -> MagicMock:
+EMPTY_UNLOAD = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n<unload unload_date="2026-12-08 08:23:02"/>\n'
+)
+
+
+def _auth(dump: bytes, status=200, headers=None, unload: bytes = EMPTY_UNLOAD) -> MagicMock:
+    """sys_update_version_list.do?XML answers *dump*; <table>_list.do?UNL answers *unload*."""
     auth = MagicMock()
-    auth.make_request.return_value = FakeResp(status, dump, headers)
+
+    def request(method, url, **kw):
+        if "?UNL" in url:
+            return FakeResp(200, unload)
+        return FakeResp(status, dump, headers)
+
+    auth.make_request.side_effect = request
     return auth
+
+
+def _unload(table: str, rows: list[tuple[str, str]]) -> bytes:
+    """What <table>_list.do?UNL answers, measured: one block per record."""
+    blocks = "".join(
+        f'<{table} action="INSERT_OR_UPDATE"><sys_id>{sid}</sys_id>{body}'
+        f"<sys_updated_on>2026-12-08 03:40:26</sys_updated_on></{table}>\n"
+        for sid, body in rows
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<unload unload_date="2026-12-08 08:22:35">\n{blocks}</unload>\n'
+    ).encode("utf-8")
 
 
 SID = "dddd1111eeee2222ffff3333aaaa4444"
@@ -290,3 +315,75 @@ def test_a_failed_batch_fails_the_export_never_a_partial_file(config, tmp_path):
     assert res["success"] is False
     assert "batch" in res["message"]
     assert not out.exists()
+
+
+# --- records update sets do not track ---------------------------------------
+# Measured: m2m_connected_content (a topic's item links) has no sys_update_version,
+# so the export reported all 28 links missing and the user was sent to the UI.
+
+M2M = "m2m_connected_content"
+LINK_A = "aaaa1111bbbb2222cccc3333dddd0061"
+LINK_B = "aaaa1111bbbb2222cccc3333dddd0062"
+
+
+def test_a_record_with_no_version_is_taken_from_its_own_table(config, tmp_path):
+    dump = _version_dump([(f"sp_widget_{SID}", _payload("sp_widget", "<id>w1</id>"))])
+    # A field named like the table must not cut a block short.
+    unload = _unload(
+        M2M, [(LINK_A, f"<{M2M}>inner</{M2M}><topic>t1</topic>"), (LINK_B, "<topic>t2</topic>")]
+    )
+    out = tmp_path / "mixed.xml"
+    res = export_record_xml(
+        config,
+        _auth(dump, unload=unload),
+        ExportRecordXmlParams(
+            names=[f"sp_widget_{SID}", f"{M2M}_{LINK_A}", f"{M2M}_{LINK_B}"],
+            output_path=str(out),
+        ),
+    )
+    assert res["success"] and res["record_count"] == 3 and "missing" not in res
+    assert res["from_live_records"]["names"] == [f"{M2M}_{LINK_A}", f"{M2M}_{LINK_B}"]
+    root = ET.fromstring(out.read_bytes())
+    assert [child.tag for child in root] == ["sp_widget", M2M, M2M]
+    assert [c.findtext("sys_id") for c in root if c.tag == M2M] == [LINK_A, LINK_B]
+    assert all(c.get("action") == "INSERT_OR_UPDATE" for c in root)
+
+
+def test_the_record_read_sends_only_an_id_filter(config, tmp_path):
+    auth = _auth(_version_dump([]), unload=_unload(M2M, [(LINK_A, "")]))
+    export_record_xml(
+        config,
+        auth,
+        ExportRecordXmlParams(names=[f"{M2M}_{LINK_A}"], output_path=str(tmp_path / "x.xml")),
+    )
+    urls = [c.args[1] for c in auth.make_request.call_args_list if "?UNL" in c.args[1]]
+    assert urls == [
+        f"https://test.service-now.com/{M2M}_list.do?UNL&sysparm_query=sys_idIN{LINK_A}"
+    ]
+
+
+def test_rows_nobody_asked_for_refuse_the_whole_export(config, tmp_path):
+    # Measured: a condition the server cannot parse is dropped and the whole table
+    # comes back. A file of rows nobody named must never be written.
+    unload = _unload(M2M, [(LINK_A, ""), (LINK_B, "")])
+    out = tmp_path / "x.xml"
+    res = export_record_xml(
+        config,
+        _auth(_version_dump([]), unload=unload),
+        ExportRecordXmlParams(names=[f"{M2M}_{LINK_A}"], output_path=str(out)),
+    )
+    assert res["success"] is False and "not asked for" in res["message"]
+    assert not out.exists()
+
+
+def test_a_record_found_nowhere_is_still_missing(config, tmp_path):
+    res = export_record_xml(
+        config,
+        _auth(_version_dump([]), unload=_unload(M2M, [(LINK_A, "")])),
+        ExportRecordXmlParams(
+            names=[f"{M2M}_{LINK_A}", f"{M2M}_{LINK_B}"], output_path=str(tmp_path / "x.xml")
+        ),
+    )
+    assert res["success"] and res["record_count"] == 1
+    assert res["missing"] == [f"{M2M}_{LINK_B}"]
+    assert "neither as a current version nor as a live record" in res["warning"]

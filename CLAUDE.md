@@ -206,7 +206,10 @@ applied, because that path was never taken.
 
 **NEVER hand-write or hand-edit a deploy XML.** The only legal source is
 `export_record_xml`, which reads the live `sys_update_version` and has no
-local-file path. It issues an origin certificate (`<file>.xml.meta.json`,
+local-file path. A record with no version (a data table update sets do not
+track, e.g. `m2m_connected_content`) is read from its own table with
+`<table>_list.do?UNL` — measured importable, unlike `?XML` — by `sys_idIN` only,
+and refused unless exactly the named rows come back. It issues an origin certificate (`<file>.xml.meta.json`,
 `utils/deploy_ledger.py`) recording the source instance and each record's live
 version stamp — that certificate is what makes "came from the live server"
 provable rather than claimed.
