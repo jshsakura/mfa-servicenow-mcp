@@ -740,7 +740,7 @@ def sn_query_page(
             # keeping an HTTPError with .response set so _is_retryable still
             # classifies it.
             detail = _extract_sn_error(response)
-            if detail:
+            if detail and detail not in str(http_err):
                 raise requests.exceptions.HTTPError(
                     f"{http_err} — {detail}", response=response
                 ) from http_err

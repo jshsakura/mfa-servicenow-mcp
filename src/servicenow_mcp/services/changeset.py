@@ -45,7 +45,8 @@ def _write_failure(verb: str, changeset_id: str, exc: Exception) -> Dict[str, An
             detail = str(getattr(response, "text", "") or "")[:300]
     out: Dict[str, Any] = {
         "success": False,
-        "message": f"Error {verb} changeset: {exc}" + (f" ({detail})" if detail else ""),
+        "message": f"Error {verb} changeset: {exc}"
+        + (f" ({detail})" if detail and detail not in str(exc) else ""),
         "http_status": status,
     }
     if detail:
@@ -1318,6 +1319,7 @@ def change_entries(
             + (
                 f" — server said: {failure['server_message']}"
                 if failure.get("server_message")
+                and failure["server_message"] not in str(failure["error"])
                 else ""
             )
             + "). The rest were not touched."

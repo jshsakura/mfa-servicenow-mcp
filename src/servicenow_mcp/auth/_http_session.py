@@ -142,6 +142,57 @@ def _strip_sensitive_headers(headers, extra_sensitive):
     return {k: v for k, v in dict(headers).items() if k.lower() not in blocked}
 
 
+_SERVER_REASON_CAP = 400
+
+
+def _server_reason(resp) -> str:
+    """ServiceNow's own words from an error body: error.message and error.detail."""
+    try:
+        body = resp.json()
+    except Exception:  # noqa: BLE001 - HTML/empty body: nothing to quote
+        return ""
+    err = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(err, dict):
+        return ""
+    parts = []
+    for key in ("message", "detail"):
+        text = str(err.get(key) or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    return " — ".join(parts)[:_SERVER_REASON_CAP]
+
+
+def _carry_server_reason(resp) -> None:
+    """Make ``raise_for_status`` say what the server said, not just the status line.
+
+    Both HTTP clients raise "HTTP Error 403: Forbidden" and drop the body, and
+    ~125 call sites turn that string into their message. A business rule that
+    aborts a write says why in that body ("... cannot be modified"), so the
+    caller was left hunting for which rule refused it. Done once here, every
+    site carries the reason without each one parsing the body.
+    """
+    status = getattr(resp, "status_code", 0)
+    if not isinstance(status, int) or status < 400:
+        return
+    original = getattr(resp, "raise_for_status", None)
+    if not callable(original):
+        return
+
+    def raise_for_status():
+        try:
+            original()
+        except Exception as exc:
+            reason = _server_reason(resp)
+            if reason and exc.args and isinstance(exc.args[0], str) and reason not in exc.args[0]:
+                exc.args = (f"{exc.args[0]} — server said: {reason}",) + exc.args[1:]
+            raise
+
+    try:
+        resp.raise_for_status = raise_for_status
+    except Exception:  # pragma: no cover — Response without settable attributes
+        pass
+
+
 class _SafeRedirectSession:
     """Wraps an HTTP session so ``request()`` follows redirects MANUALLY and
     strips credential headers on any hop that leaves the ServiceNow origin.
@@ -214,6 +265,7 @@ class _SafeRedirectSession:
                     resp.history = history
                 except Exception:  # pragma: no cover — Response without settable history
                     pass
+                _carry_server_reason(resp)
                 return resp
             history.append(resp)
             next_url = urljoin(cur_url, location)

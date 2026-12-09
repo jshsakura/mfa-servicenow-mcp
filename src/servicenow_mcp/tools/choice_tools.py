@@ -380,7 +380,8 @@ def _write_failed(exc: Exception, table: str) -> Dict[str, Any]:
         except Exception:  # noqa: BLE001 - a non-JSON body is reported as text
             detail = str(getattr(response, "text", "") or "")[:300]
     out = _fail(
-        f"Failed to write the choice: {exc}" + (f" ({detail})" if detail else ""),
+        f"Failed to write the choice: {exc}"
+        + (f" ({detail})" if detail and detail not in str(exc) else ""),
         http_status=status,
     )
     if detail:

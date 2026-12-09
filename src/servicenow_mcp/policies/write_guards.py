@@ -1104,6 +1104,7 @@ _SWITCHES_TO_NAMED_SET = frozenset(
     {
         "manage_portal_action",
         "manage_portal_component",
+        "manage_portal_layout",
         "manage_mobile_config",
         "manage_config_record",
         "update_remote_from_local",

@@ -396,6 +396,10 @@ class ManagePortalLayoutParams(BaseModel):
     scope: Optional[str] = Field(
         default=None, description="sys_scope sys_id (create_page, create_route)"
     )
+    update_set: Optional[str] = Field(
+        default=None,
+        description="Update set name or sys_id to capture this write into; session is restored",
+    )
 
     # Layout container/row/column
     sp_page: Optional[str] = Field(default=None)
@@ -502,6 +506,85 @@ class ManagePortalLayoutParams(BaseModel):
     return_type=Dict[str, Any],
 )
 def manage_portal_layout(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    params: ManagePortalLayoutParams,
+) -> Dict[str, Any]:
+    a = params.action
+    aligned: Dict[str, Any] = {}
+    writes = not (params.dry_run and a in _LAYOUT_HONOURS_DRY_RUN)
+    if writes and (params.update_set or a in ("create_route", "update_route")):
+        scope, refused = _layout_scope(config, auth_manager, params)
+        if refused:
+            return refused
+        if scope or params.update_set:
+            kw_align: Dict[str, Any] = {"scope": scope or None}
+            if params.update_set:
+                kw_align["update_set"] = params.update_set
+            aligned = align_session_for_create(config, auth_manager, **kw_align)
+            if aligned.get("error"):
+                return aligned["error"]
+    result = _layout_action(config, auth_manager, params)
+    if isinstance(result, dict):
+        for key in ("scope_switch", "update_set_switch", "update_set_warning"):
+            if aligned.get(key):
+                result.setdefault(key, aligned[key])
+    return result
+
+
+# Actions that write to an existing record: (table, param holding its sys_id).
+# The write lands in that record's app, so a named set is entered in that app.
+_LAYOUT_TARGET = {
+    "update_page": ("sp_page", "sys_id"),
+    "add_container": ("sp_page", "sp_page"),
+    "add_row": ("sp_container", "sp_container"),
+    "add_column": ("sp_row", "sp_row"),
+    "place_widget": ("sp_column", "sp_column"),
+    "move_widget": ("sp_instance", "instance_id"),
+    "replace_widget": ("sp_instance", "instance_id"),
+    "update_route": (_layout_svc.ROUTE_TABLE, "route_id"),
+}
+_LAYOUT_HONOURS_DRY_RUN = frozenset(
+    {"scaffold", "update_page", "replace_widget", "create_route", "update_route"}
+)
+
+
+def _layout_scope(
+    config: ServerConfig, auth_manager: AuthManager, params: ManagePortalLayoutParams
+) -> tuple[str, Optional[Dict[str, Any]]]:
+    """(scope the write lands in, refusal). Creates name it; edits read it off the record."""
+    target = _LAYOUT_TARGET.get(params.action)
+    if not target:
+        return params.scope or "", None
+    table, arg = target
+    sys_id = getattr(params, arg)
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table=table,
+            query=f"sys_id={sys_id}",
+            fields="sys_id,sys_scope",
+            limit=1,
+            offset=0,
+            fail_silently=False,
+        )
+    except Exception as e:
+        return "", {
+            "success": False,
+            "message": f"Could not read {table} {sys_id} to find its app: {e}. Nothing was changed.",
+        }
+    if not rows:
+        if params.update_set:
+            return "", {
+                "success": False,
+                "message": f"No {table} record {sys_id}. Nothing was changed.",
+            }
+        return "", None
+    return _layout_svc._ref(rows[0].get("sys_scope")), None
+
+
+def _layout_action(
     config: ServerConfig,
     auth_manager: AuthManager,
     params: ManagePortalLayoutParams,
@@ -620,40 +703,12 @@ def manage_portal_layout(
                 kw[f] = v
         if a == "create_route":
             kw.update(route_from_page=params.route_from_page, scope=params.scope)
-            aligned: Dict[str, Any] = {}
-            if not params.dry_run:
-                aligned = align_session_for_create(config, auth_manager, scope=params.scope)
-                if aligned.get("error"):
-                    return aligned["error"]
-            result = _layout_svc.create_route(config, auth_manager, **kw)
-            for key in ("scope_switch", "update_set_warning"):
-                if aligned.get(key):
-                    result.setdefault(key, aligned[key])
-            return result
+            return _layout_svc.create_route(config, auth_manager, **kw)
         if params.active is not None:
             kw["active"] = params.active
         assert params.route_id  # validator guarantees it for update_route
-        if not params.dry_run:
-            # A route in a scoped app answers a write from another current app
-            # with 403, so the session goes to the route's own scope first.
-            try:
-                rows, _ = sn_query_page(
-                    config,
-                    auth_manager,
-                    table=_layout_svc.ROUTE_TABLE,
-                    query=f"sys_id={params.route_id}",
-                    fields="sys_id,sys_scope",
-                    limit=1,
-                    offset=0,
-                    fail_silently=False,
-                )
-            except Exception as e:
-                return {"success": False, "message": f"Could not read the route's scope: {e}"}
-            route_scope = _layout_svc._ref(rows[0].get("sys_scope")) if rows else ""
-            if route_scope:
-                aligned = align_session_for_create(config, auth_manager, scope=route_scope)
-                if aligned.get("error"):
-                    return aligned["error"]
+        # The session was put in the route's own scope above: a route in a scoped
+        # app answers a write from another current app with 403.
         return _layout_svc.update_route(config, auth_manager, route_id=params.route_id, **kw)
     # move_widget
     kw = {"instance_id": params.instance_id}
