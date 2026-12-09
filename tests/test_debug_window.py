@@ -2938,6 +2938,44 @@ def test_the_body_door_awaits_so_a_fetch_is_not_reported_as_a_promise():
     assert "await fn()" in script
 
 
+def _run_body_in_node(source):
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    js = "(" + evaluate.body_script(source).strip() + ").then(r => console.log(JSON.stringify(r)))"
+    done = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    return evaluate.clamp_result(json.loads(done.stdout))
+
+
+@pytest.mark.parametrize(
+    "source, value",
+    [
+        ("({href: 'https://x/'}).href", "https://x/"),
+        ("1 + 1;", 2),
+        ("await Promise.resolve(7)", 7),
+        ("[1, 2].map(x => x * 2).join(',') // trailing comment", "2,4"),
+        ("const a = 2; return a * 3;", 6),
+    ],
+)
+def test_a_bare_expression_sent_to_eval_comes_back_as_its_value(source, value):
+    # As a statement body `location.href` was evaluated and thrown away, so the
+    # caller saw [undefined] and had to resend it with `return` in front.
+    out = _run_body_in_node(source)
+
+    assert out["ok"] is True
+    assert out["value"] == value
+    assert "note" not in out
+
+
+def test_a_body_that_returns_nothing_says_so():
+    out = _run_body_in_node("let b = 1; b++")
+
+    assert out["value"] == "[undefined]"
+    assert "return" in out["note"]
+
+
 def test_a_failed_evaluation_keeps_the_reason_and_says_it_threw():
     out = evaluate.clamp_result({"ok": False, "error": "x is not defined", "threw": True})
 

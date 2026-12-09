@@ -149,19 +149,37 @@ def body_script(source: str) -> str:
     Wrapped in an async function so ``await`` works and a returned promise is
     settled before the value is described — otherwise every fetch-based script
     would come back as '[Promise]'.
+
+    A source that parses as ONE expression is returned as its value. Callers
+    write ``location.href`` or ``g_form.getValue('x')`` here and, as a body, that
+    value was thrown away: 9 of 29 evals in one day's logs came back
+    ``[undefined]`` and were re-sent with ``return`` in front. Running it as an
+    expression executes the same code once, so nothing but the answer changes.
+    A real body that returns nothing says so rather than reading as a value.
     """
     return """
     (async (src) => {
       %(describe)s
-      let fn;
+      let fn = null;
+      let asBody = false;
       try {
-        fn = new Function('return (async () => {' + src + '})()');
-      } catch (e) {
-        return { ok: false, error: 'Syntax error: ' + String(e && e.message || e) };
+        fn = new Function('return (async () => (' + src.replace(/[\\s;]+$/, '') + '\\n))()');
+      } catch (e) {}
+      if (!fn) {
+        asBody = true;
+        try {
+          fn = new Function('return (async () => {' + src + '\\n})()');
+        } catch (e) {
+          return { ok: false, error: 'Syntax error: ' + String(e && e.message || e) };
+        }
       }
       try {
         const value = await fn();
-        return { ok: true, value: __describe(value), type: (value === null ? 'null' : typeof value) };
+        const out = { ok: true, value: __describe(value), type: (value === null ? 'null' : typeof value) };
+        if (asBody && value === undefined && !/\\breturn\\b/.test(src)) {
+          out.note = 'The script ran but returned nothing: end it with return <value> to bring a value back.';
+        }
+        return out;
       } catch (e) {
         return { ok: false, error: String(e && e.message || e), threw: true };
       }
@@ -202,13 +220,19 @@ def clamp_result(result: Any) -> Dict[str, Any]:
         }
 
     value = result.get("value")
+    note = {"note": str(result["note"])[:300]} if result.get("note") else {}
     try:
         encoded = json.dumps(value, ensure_ascii=False)
     except (TypeError, ValueError):
-        return {"ok": True, "value": str(value)[:MAX_RESULT_CHARS], "type": result.get("type")}
+        return {
+            "ok": True,
+            "value": str(value)[:MAX_RESULT_CHARS],
+            "type": result.get("type"),
+            **note,
+        }
 
     if len(encoded) <= MAX_RESULT_CHARS:
-        return {"ok": True, "value": value, "type": result.get("type")}
+        return {"ok": True, "value": value, "type": result.get("type"), **note}
     return {
         "ok": True,
         # Truncation is reported, never silent: a value cut in half that reads
