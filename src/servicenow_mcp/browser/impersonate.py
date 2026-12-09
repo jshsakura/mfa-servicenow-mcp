@@ -349,6 +349,15 @@ def approval_problem(targets: List[str], sources: List[str], confirm: Any) -> Op
 def _explain(outcome: Dict[str, Any], target: str) -> str:
     """Turn an HTTP answer into the sentence that says what to do about it."""
     status = int(outcome.get("status") or 0)
+    # Checked before the status: a call sent with no token is refused 401 for
+    # that reason alone, and naming a missing role there sends the caller off to
+    # fix a permission (or a login) that was never the problem.
+    if status in (401, 403) and outcome.get("had_token") is False:
+        return (
+            f"The impersonate call was rejected ({status}) because the page carried no "
+            "session token (g_ck) — it is a login/SSO or non-UI page. Not a role problem; "
+            "open an instance UI page in the window and retry."
+        )
     if status in (401, 403):
         return (
             f"The instance refused to impersonate '{target}' ({status}). The account the "
@@ -443,6 +452,30 @@ def _wrong_origin(page: Any, instance_host: str) -> Optional[str]:
     return None
 
 
+_TOKEN_SCRIPT = "!!(window.g_ck || (window.NOW && window.NOW.g_ck))"
+
+
+def _no_session_token(page: Any) -> Optional[str]:
+    """Why this instance page cannot carry the call, or None when it can (or is unread).
+
+    Measured: on cache.do (a servlet page that boots no UI) the POST went out
+    with no X-UserToken and got 401, which was then reported as "the account
+    needs the impersonator role" — the caller concluded the login was gone and
+    re-signed in, while the same account switched fine one page later.
+    """
+    try:
+        has_token = page.evaluate(_TOKEN_SCRIPT)
+    except Exception as exc:  # noqa: BLE001 - unread is not a verdict; the status says
+        logger.debug("Session token read failed: %s", exc)
+        return None
+    if has_token is False:
+        return (
+            f"This page ({_url(page)}) carries no session token (g_ck) — it does not "
+            "boot the UI — so the call cannot be made from it."
+        )
+    return None
+
+
 def _goto(page: Any, url: str, timeout_ms: int) -> Optional[str]:
     """Point the tab at ``url``. Returns why it could not, or None."""
     try:
@@ -504,7 +537,7 @@ def _switch(
             }
 
     return_url = ""
-    misplaced = _wrong_origin(page, instance_host)
+    misplaced = _wrong_origin(page, instance_host) or _no_session_token(page)
     if misplaced:
         if not carrier_url:
             return {"ok": False, "error": misplaced, "before": before}
@@ -512,7 +545,7 @@ def _switch(
         problem = _goto(page, carrier_url, timeout_ms)
         if problem:
             return {"ok": False, "error": f"{misplaced} {problem}", "before": before}
-        still_misplaced = _wrong_origin(page, instance_host)
+        still_misplaced = _wrong_origin(page, instance_host) or _no_session_token(page)
         if still_misplaced:
             return {"ok": False, "error": still_misplaced, "before": before}
         # Read on a page that can actually answer; the foreign one never could.

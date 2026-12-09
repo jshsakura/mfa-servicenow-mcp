@@ -6229,3 +6229,42 @@ def test_a_refusal_on_the_account_itself_is_not_retried(tmp_path):
 
     assert out["ok"] is False and "impersonator" in out["error"]
     assert len(page.posts) == 1
+
+
+class FakeServletPage(FakeSessionPage):
+    """cache.do and friends: on the instance, but no UI booted, so no g_ck."""
+
+    def __init__(self, tokenless_url, **kw):
+        super().__init__(url=tokenless_url, **kw)
+        self.tokenless_url = tokenless_url
+
+    def evaluate(self, script):
+        if "window.g_ck" in script and "/api/now/ui/impersonate/" not in script:
+            return self.url != self.tokenless_url
+        return super().evaluate(script)
+
+
+def test_a_page_without_a_session_token_is_left_for_one_that_has_it(tmp_path):
+    # Measured on cache.do: the POST went out with no token, got 401, and was
+    # reported as a missing role; the caller re-signed in for nothing.
+    page = FakeServletPage("https://dev.example.com/cache.do", user="alice", becomes="bob")
+
+    out = impersonate.become(
+        page,
+        target="bob",
+        marker_path=_marker(tmp_path),
+        started_at=1.0,
+        instance_host="dev.example.com",
+        carrier_url="https://dev.example.com/",
+    )
+
+    assert out["ok"] is True and out["now"] == "bob"
+    assert page.gotos == ["https://dev.example.com/", "https://dev.example.com/cache.do"]
+
+
+def test_a_tokenless_refusal_is_not_called_a_missing_role():
+    text = impersonate._explain({"status": 401, "had_token": False}, "bob")
+    assert "role" not in text.split("Not a role problem")[0]
+    assert "no session token" in text
+    # With a token, a 401 is still the role answer.
+    assert "impersonator" in impersonate._explain({"status": 401, "had_token": True}, "bob")
