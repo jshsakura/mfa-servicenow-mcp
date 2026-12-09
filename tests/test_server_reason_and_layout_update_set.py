@@ -181,3 +181,88 @@ class TestLayoutUpdateSet:
             "manage_portal_layout", impl, SimpleNamespace(update_set="s")
         )
         assert wrapped is not impl
+
+
+class TestSameNameSetResolvedInTheWritesApp:
+    """Measured: a set name shared by 4 apps refused a write whose app was known."""
+
+    ROWS = [
+        {"sys_id": f"aaaa1111bbbb2222cccc3333dddd004{i}", "name": "s1", "application": app}
+        for i, app in enumerate(("Global", "Employee Center", "Universal Request"))
+    ]
+
+    def _resolve(self, application, in_app):
+        from servicenow_mcp.tools import session_context_tools as sct
+
+        calls = []
+
+        def query(config, auth, **kw):
+            calls.append(kw["query"])
+            return (in_app if "^application=" in kw["query"] else self.ROWS), None
+
+        with patch.object(sct, "sn_query_page", side_effect=query):
+            out = sct._resolve_update_set_by_name(
+                SimpleNamespace(), MagicMock(), "s1", application=application
+            )
+        return out, calls
+
+    def test_the_set_in_the_writes_app_is_taken(self):
+        out, calls = self._resolve(SCOPE, [self.ROWS[1]])
+        assert out["sys_id"] == self.ROWS[1]["sys_id"]
+        assert calls[1] == f"state=in progress^name=s1^application={SCOPE}"
+
+    def test_none_in_that_app_still_asks_and_names_the_right_param(self):
+        out, _ = self._resolve(SCOPE, [])
+        assert out["error"] == "ambiguous" and len(out["candidates"]) == 3
+        assert "update_set=<sys_id>" in out["message"]
+
+    def test_without_an_app_nothing_extra_is_read(self):
+        out, calls = self._resolve(None, [])
+        assert out["error"] == "ambiguous" and len(calls) == 1
+
+
+def test_json_text_arrays_and_objects_pass_the_schema():
+    from servicenow_mcp.server import _normalize_arguments
+
+    schema = {
+        "properties": {
+            "query": {"type": "string"},
+            "widget_ids": {"type": "array"},
+            "fields": {"type": "object"},
+        }
+    }
+    out = _normalize_arguments(
+        "any_tool",
+        {"query": "[x]", "widget_ids": '["a", "b"]', "fields": '{"k": "v"}'},
+        schema,
+    )
+    assert out == {"query": "[x]", "widget_ids": ["a", "b"], "fields": {"k": "v"}}
+    # Not JSON, or JSON of another kind, is left for the schema to refuse.
+    out = _normalize_arguments("any_tool", {"widget_ids": "[a, b"}, schema)
+    assert out["widget_ids"] == "[a, b"
+    out = _normalize_arguments("any_tool", {"widget_ids": '{"a": 1}'}, schema)
+    assert out["widget_ids"] == '{"a": 1}'
+
+
+def test_a_translation_is_created_without_a_scope():
+    """sys_translated_text has no sys_scope: requiring one refused it twice."""
+    from servicenow_mcp.tools import portal_action_tools as pat
+
+    params = pat.ManagePortalActionParams(
+        action="create",
+        kind="translation",
+        fields={
+            "tablename": "sp_page",
+            "fieldname": "title",
+            "documentkey": PAGE,
+            "language": "ko",
+            "value": "v",
+        },
+    )
+    assert params.scope is None
+    with pytest.raises(ValueError, match="scope is required"):
+        pat.ManagePortalActionParams(
+            action="create",
+            kind="ui_message",
+            fields={"key": "k", "language": "ko", "message": "m"},
+        )

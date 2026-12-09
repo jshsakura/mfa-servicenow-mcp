@@ -1046,3 +1046,42 @@ def test_a_pass_that_did_not_return_the_record_is_not_compared(config, tmp_path,
 
     assert res["records"][0]["verdict"] == UNKNOWN
     assert "not every pass" in res["records"][0]["note"]
+
+
+# --- a long listing is withheld, not returned ---------------------------------
+
+
+def _many_missing(tmp_path, n_flow, n_rule):
+    blocks = [_block("sys_hub_flow", f"aaaa1111bbbb2222cccc3333{i:08x}") for i in range(n_flow)]
+    blocks += [_block("sys_script", f"bbbb2222cccc3333dddd4444{i:08x}") for i in range(n_rule)]
+    return _certify(_write_unload(tmp_path / "many.xml", *blocks))
+
+
+def test_an_over_budget_listing_is_withheld_with_counts_and_calls(config, tmp_path, live):
+    # Measured: 582 missing rows of one postflight were 77 KB, too big to return.
+    path = _many_missing(tmp_path, 400, 60)
+    r = _verify(config, path, mode="postflight")
+    assert "records" not in r
+    assert r["records_withheld"]["count"] == 460
+    assert r["listed_by_table"] == {"sys_hub_flow": {"missing": 400}, "sys_script": {"missing": 60}}
+    assert r["counts"] == {"missing": 460} and r["not_applied"] == 460
+    # Only a table whose own listing fits is offered, and the call exists.
+    assert r["ask_instead"] == [
+        f"verify_deployment_xml(xml_path='{path}', mode='postflight', table='sys_script')"
+    ]
+    narrowed = _verify(config, path, mode="postflight", table="sys_script")
+    assert len(narrowed["records"]) == 60
+    assert {x["table"] for x in narrowed["records"]} == {"sys_script"}
+    assert narrowed["counts"] == {"missing": 460}
+
+
+def test_a_small_listing_is_still_returned_whole(config, tmp_path, live):
+    path = _many_missing(tmp_path, 3, 0)
+    r = _verify(config, path, mode="postflight")
+    assert len(r["records"]) == 3 and "records_withheld" not in r
+
+
+def test_a_table_not_in_the_file_is_named(config, tmp_path, live):
+    path = _many_missing(tmp_path, 3, 0)
+    r = _verify(config, path, mode="postflight", table="sys_scriptt")
+    assert r["records"] == [] and "sys_hub_flow" in r["table_note"]

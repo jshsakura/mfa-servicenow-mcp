@@ -983,7 +983,11 @@ def align_session_for_create(
     # Same fail-hard rule: a requested-but-unswitchable set aborts rather than
     # silently capturing into whatever set happens to be current.
     if update_set:
-        us = ensure_current_update_set(config, auth_manager, update_set)
+        us = (
+            ensure_current_update_set(config, auth_manager, update_set, application=scope)
+            if scope
+            else ensure_current_update_set(config, auth_manager, update_set)
+        )
         out["update_set_switch"] = us
         if not us.get("switched") and not us.get("already_current") and us.get("error"):
             return {

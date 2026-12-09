@@ -390,6 +390,15 @@ def _scalar_from_text(value: str, kind: Any) -> Any:
         return float(text) if "." in text else int(text)
     if kind == "boolean" and text.lower() in ("true", "false"):
         return text.lower() == "true"
+    # '["script_include"]' for an array field: JSON written as text (measured on
+    # search_server_code). Only a parse that yields the declared kind is taken.
+    if (kind == "array" and text.startswith("[")) or (kind == "object" and text.startswith("{")):
+        try:
+            parsed = json_fast.loads(text)
+        except Exception:  # noqa: BLE001 - not JSON: left for the schema to refuse
+            return value
+        if isinstance(parsed, list if kind == "array" else dict):
+            return parsed
     return value
 
 

@@ -38,7 +38,7 @@ def session():
         state["app"] = app_id
         return {"switched": True}
 
-    def to_set(config, auth, set_id):
+    def to_set(config, auth, set_id, **_kw):
         if SET_APP[set_id] != state["app"]:
             return {"switched": False, "error": "x", "message": "Cannot set update set"}
         if state["remembered"][state["app"]] == set_id:

@@ -230,7 +230,7 @@ def _picker_value(payload: Dict[str, Any]) -> Dict[str, str]:
 
 
 def _resolve_update_set_by_name(
-    config: ServerConfig, auth_manager: AuthManager, name: str
+    config: ServerConfig, auth_manager: AuthManager, name: str, application: Optional[str] = None
 ) -> Dict[str, Any]:
     """Resolve an update set *name* to a sys_id, preferring in-progress sets.
 
@@ -281,6 +281,14 @@ def _resolve_update_set_by_name(
         if len(by_app) == 1:
             chosen = by_app
 
+    # Sets are named per app, so a write that knows its app has already said
+    # which one it means: the set of that name IN that app. Read, not inferred
+    # from the display name.
+    if len(chosen) > 1 and application and exact:
+        in_app = _same_name_in_app(config, auth_manager, exact[0].get("name"), application)
+        if in_app is not None:
+            chosen = in_app or chosen
+
     if len(chosen) > 1:
         candidates: List[Dict[str, str]] = [
             {
@@ -302,8 +310,9 @@ def _resolve_update_set_by_name(
         return {
             "error": "ambiguous",
             "message": (
-                f"{detail}. The name cannot identify one of them — pass "
-                "update_set_id=<sys_id> from the candidates below."
+                f"{detail}. The name cannot identify one of them — pass the set's "
+                "sys_id from the candidates below (update_set=<sys_id>; "
+                "manage_session_context takes it as update_set_id)."
             ),
             "candidates": candidates,
         }
@@ -313,6 +322,27 @@ def _resolve_update_set_by_name(
         "name": str(row.get("name") or ""),
         "application": _display(row.get("application")),
     }
+
+
+def _same_name_in_app(
+    config: ServerConfig, auth_manager: AuthManager, name: Any, application: str
+) -> Optional[List[Dict[str, Any]]]:
+    """In-progress sets called *name* in *application*; None when the read failed."""
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sys_update_set",
+            query=f"state=in progress^name={name}^application={application}",
+            fields="sys_id,name,state,application",
+            limit=20,
+            offset=0,
+            display_value=True,
+        )
+    except Exception as exc:
+        logger.warning("Could not narrow update set '%s' to app %s: %s", name, application, exc)
+        return None
+    return [r for r in rows if str(r.get("name", "")).strip() == str(name or "").strip()]
 
 
 def _ui_context_headers(config: ServerConfig) -> Dict[str, str]:
@@ -1081,7 +1111,10 @@ def run_with_session_restored(func: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def ensure_current_update_set(
-    config: ServerConfig, auth_manager: AuthManager, update_set: str
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    update_set: str,
+    application: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Best-effort: make *update_set* the current update set (browser auth only).
 
@@ -1097,7 +1130,9 @@ def ensure_current_update_set(
     # A 32-char hex string is a sys_id; anything else is treated as a name.
     is_sys_id = len(update_set) == 32 and all(c in "0123456789abcdef" for c in update_set.lower())
     if not is_sys_id:
-        resolved = _resolve_update_set_by_name(config, auth_manager, update_set)
+        resolved = _resolve_update_set_by_name(
+            config, auth_manager, update_set, application=application
+        )
         if resolved.get("error"):
             return {"switched": False, "skipped": "resolve_failed", **resolved}
         target_id = resolved["sys_id"]

@@ -26,6 +26,7 @@ proceeds using the stamps embedded in the XML and brands the result
 ``origin_unverified``.
 """
 
+import json
 import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -106,6 +107,46 @@ _BOOL_TRUE = frozenset({"true", "1"})
 _BOOL_FALSE = frozenset({"false", "0"})
 
 
+# A listing past this many bytes is withheld: 582 "missing" rows of one postflight
+# measured 77 KB, too big to return, and every row said the same thing.
+_LIST_BYTES = 20_000
+
+
+def _withhold_long_listing(
+    out: Dict[str, Any], results: List[Dict[str, Any]], path: Path, params: Any
+) -> None:
+    """Replace an over-budget record list with per-table counts and calls that fit."""
+    listed = out.get("records") or []
+    size = len(json.dumps(listed, ensure_ascii=False))
+    if size <= _LIST_BYTES:
+        return
+    by_table: Dict[str, Dict[str, int]] = {}
+    table_bytes: Dict[str, int] = {}
+    for r in listed:
+        verdicts = by_table.setdefault(r["table"], {})
+        verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + 1
+        table_bytes[r["table"]] = table_bytes.get(r["table"], 0) + len(
+            json.dumps(r, ensure_ascii=False)
+        )
+    out.pop("records", None)
+    out["records_withheld"] = {"count": len(listed), "bytes": size, "budget_bytes": _LIST_BYTES}
+    out["listed_by_table"] = by_table
+    fits = sorted(
+        (t for t, b in table_bytes.items() if b <= _LIST_BYTES and t != params.table),
+        key=lambda t: -sum(by_table[t].values()),
+    )
+    if fits:
+        out["ask_instead"] = [
+            f"verify_deployment_xml(xml_path='{path}', mode='{params.mode}', table='{t}')"
+            for t in fits[:5]
+        ]
+    else:
+        out["ask_instead_note"] = (
+            "Each table's listing alone is over budget; counts and listed_by_table are "
+            "the whole answer this call can give."
+        )
+
+
 class VerifyDeploymentXmlParams(BaseModel):
     xml_path: str = Field(..., description="Deploy .xml built by export_record_xml")
     mode: Literal["preflight", "postflight"] = Field(
@@ -117,6 +158,9 @@ class VerifyDeploymentXmlParams(BaseModel):
     )
     show_fields: bool = Field(
         default=True, description="List differing field NAMES per record (never bodies)"
+    )
+    table: Optional[str] = Field(
+        default=None, description="List only this table's records; counts stay whole"
     )
 
 
@@ -569,6 +613,17 @@ def verify_deployment_xml(
     if len(results) > _LIST_ALL_UP_TO:
         out["records"] = [r for r in results if r["verdict"] != MATCH]
         out["records_listed"] = "non-matching only; matches are in counts"
+    if params.table:
+        out["records"] = [r for r in out["records"] if r["table"] == params.table]
+        if not any(r["table"] == params.table for r in results):
+            out["table_note"] = (
+                f"No '{params.table}' record in this file; tables here: "
+                + ", ".join(sorted({r["table"] for r in results}))
+            )
+        out["records_listed"] = f"{params.table} only" + (
+            "; non-matching only" if len(results) > _LIST_ALL_UP_TO else ""
+        )
+    _withhold_long_listing(out, results, path, params)
     if origin:
         out["origin"] = {
             "source_instance": origin.get("source_instance"),

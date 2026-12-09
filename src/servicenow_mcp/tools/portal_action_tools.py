@@ -567,7 +567,9 @@ class ManagePortalActionParams(BaseModel):
             missing = [f for f in kind.required if self.fields.get(f) in (None, "")]
             if missing:
                 raise ValueError(f"create kind='{self.kind}' needs fields {missing}")
-            if not self.scope:
+            # A table with no sys_scope (a translation) has no scope to give: asking
+            # for one refused the create twice in one session for nothing.
+            if not self.scope and kind.scoped:
                 raise ValueError("scope is required for action='create'")
         else:
             if self.record_id and self.record_ids:
@@ -920,11 +922,13 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
     if params.dry_run:
         return {"success": True, "dry_run": True, "operation": "create", **plan}
 
-    aligned = align_session_for_create(
-        config, auth_manager, scope=params.scope, update_set=params.update_set
-    )
-    if aligned.get("error"):
-        return aligned["error"]
+    aligned: Dict[str, Any] = {}
+    if kind.scoped or params.scope:
+        aligned = align_session_for_create(
+            config, auth_manager, scope=params.scope, update_set=params.update_set
+        )
+        if aligned.get("error"):
+            return aligned["error"]
     extras = {k: v for k, v in aligned.items() if v}
     if dup_note:
         extras["duplicate_check"] = dup_note

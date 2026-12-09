@@ -833,7 +833,7 @@ def test_same_name_candidates_are_told_apart_by_application(mock_query):
 
     assert out["error"] == "ambiguous"
     assert "share the name" in out["message"]
-    assert "update_set_id=<sys_id>" in out["message"]
+    assert "update_set=<sys_id>" in out["message"]
     # Without the application these are two visually identical rows — which is
     # exactly how the pair became impossible to tell apart.
     assert {c["application"] for c in out["candidates"]} == {"App A", "App B"}
