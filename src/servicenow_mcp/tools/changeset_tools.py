@@ -228,6 +228,15 @@ def manage_changeset(
         )
     if params.action == "scan":
         assert params.changeset_id is not None
+        if params.dry_run:
+            # Started by a GET, which the dry-run guard lets through as a read.
+            return {
+                "success": True,
+                "dry_run": True,
+                "written": False,
+                "message": "dry_run: the scan was not started (it writes its own result "
+                "records). Call action='scan' without dry_run to run it.",
+            }
         return _cs_svc.scan(config, auth_manager, changeset_id=params.changeset_id.strip())
     if params.action == "commit":
         assert params.changeset_id is not None

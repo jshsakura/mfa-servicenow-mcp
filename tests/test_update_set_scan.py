@@ -192,3 +192,14 @@ def test_an_empty_set_has_nothing_to_scan(monkeypatch):
     out, scans, written = _commit(monkeypatch, _FOUND, entries=0)
 
     assert scans == [] and written == [SET_ID]
+
+
+def test_a_dry_run_scan_starts_nothing(monkeypatch):
+    from servicenow_mcp.tools import changeset_tools
+
+    monkeypatch.setattr(scan, "_trigger", lambda *a: (_ for _ in ()).throw(AssertionError("ran")))
+    params = changeset_tools.ManageChangesetParams(action="scan", changeset_id=SET_ID, dry_run=True)
+
+    out = changeset_tools.manage_changeset(_config(), MagicMock(), params)
+
+    assert out["dry_run"] is True and out["written"] is False

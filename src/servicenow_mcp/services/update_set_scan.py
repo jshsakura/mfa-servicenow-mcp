@@ -57,20 +57,23 @@ def _answer_of(body: str) -> Optional[Dict[str, Any]]:
 
 
 def _trigger(config: ServerConfig, auth_manager: AuthManager, set_id: str) -> Dict[str, Any]:
-    headers = auth_manager.get_headers()
-    headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
-    headers["Accept"] = "*/*"
+    """Start the scan the way the button's GlideAjax call does.
+
+    GET, measured: the same call as a form POST answered 200 with an empty body
+    and started nothing (the same as procurement.py found for its processor).
+    """
     response = auth_manager.make_request(
-        "POST",
+        "GET",
         f"{config.instance_url}/xmlhttp.do",
-        data={"sysparm_processor": PROCESSOR, "sysparm_name": METHOD, "sysparm_sys_id": set_id},
-        headers=headers,
+        params={"sysparm_processor": PROCESSOR, "sysparm_name": METHOD, "sysparm_sys_id": set_id},
+        headers=auth_manager.get_headers(),
         timeout=config.timeout,
     )
     response.raise_for_status()
     answer = _answer_of(response.text)
     if answer is None:
-        return {"why": f"the scan processor gave no answer (HTTP {response.status_code})"}
+        head = re.sub(r"\s+", " ", response.text or "")[:160] or "(empty body)"
+        return {"why": f"the scan processor gave no answer (HTTP {response.status_code}): {head}"}
     if str(answer.get("status")) != "0" or not answer.get("progressId"):
         return {"why": f"the scan did not start: {answer.get('message') or answer}"}
     return {"progress_id": str(answer["progressId"])}
