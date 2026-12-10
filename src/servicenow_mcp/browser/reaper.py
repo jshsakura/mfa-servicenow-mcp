@@ -61,6 +61,7 @@ from ._offload import PlaywrightUnavailable, cdp_browser, require_playwright, ru
 from .badge import instance_labels
 from .probe import presence_script
 from .session import window_signed_in
+from .tab_owner import live_others_anywhere
 from .window import (
     KeyedWindow,
     WindowState,
@@ -80,11 +81,13 @@ logger = logging.getLogger(__name__)
 IDLE_AFTER_S = 30 * 60.0
 
 # A window still signed in holds a session that may have cost an MFA challenge,
-# and closing the browser ends it. So it waits much longer: long enough to
-# outlast a meeting or lunch, short enough that a forgotten one still goes the
-# same day. A window that cannot be TOLD to be signed out waits as long — the
-# same reading the terminal-exit path uses (session.window_signed_in).
-SIGNED_IN_IDLE_AFTER_S = 4 * 60 * 60.0
+# and closing the browser ends it. So it waits longer — an hour, not the four it
+# used to: a window costs ~550MB even with one tab, and windows nobody had touched
+# for hours sat in a 16GB machine running 10GB into swap. Only a window NO running
+# terminal holds or works in gets here (both are vetoed below), so this clock is
+# for windows already abandoned. A window that cannot be TOLD to be signed out
+# waits as long — the same reading the terminal-exit path uses.
+SIGNED_IN_IDLE_AFTER_S = 60 * 60.0
 
 # Attaching to decide is worth a moment, but this runs in front of a window the
 # user is waiting for, so it is kept short and a slow window simply survives.
@@ -252,6 +255,9 @@ def _should_close(
         # Another terminal's own window: it was opened for that terminal and
         # that terminal is still running, however long it has been quiet.
         return False, "held by a running terminal"
+    if live_others_anywhere(f"{os.path.join(root, f'debug_window_{key}')}.owners.json"):
+        # A terminal sharing this window (no lease of its own) is still running.
+        return False, "shared with a running terminal"
     if now - state.last_used_at < idle_after_s:
         return False, "in use"
     if _impersonation_is_live(root, key, state):

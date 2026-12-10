@@ -32,7 +32,7 @@ import logging
 import os
 import re
 import threading
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ..auth._process import _is_pid_alive
 from ._launch_lock import LaunchBusy, launch_claim
@@ -78,7 +78,7 @@ def owned_number(base_key: str) -> Optional[int]:
 
 
 def is_shared(base_key: str) -> bool:
-    """True when every window was held and this process fell back to window 1."""
+    """True when this process works in a window another terminal holds."""
     return base_key in _shared
 
 
@@ -201,19 +201,49 @@ def _take(path: str) -> bool:
     return True
 
 
-def _scan(root: str, base_key: str) -> int:
-    for number in range(1, MAX_WINDOWS + 1):
+def _scan(root: str, base_key: str, prefer: int = 0) -> int:
+    order = [prefer] if prefer else []
+    order += [n for n in range(1, MAX_WINDOWS + 1) if n != prefer]
+    for number in order:
         if _take(lease_path(root, base_key + window_suffix(number))):
             return number
     return 0
 
 
-def claim(root: str, base_key: str) -> int:
+def _held_by_other(root: str, window_key: str) -> bool:
+    holder = _read(lease_path(root, window_key))
+    return holder is not None and not _is_mine(holder) and _holder_is_live(holder)
+
+
+def _share_target(root: str, base_key: str, shareable: Callable[[str], bool]) -> int:
+    """A window another running terminal holds that this one can work in too."""
+    for number in range(1, MAX_WINDOWS + 1):
+        key = base_key + window_suffix(number)
+        if _held_by_other(root, key):
+            try:
+                if shareable(key):
+                    return number
+            except Exception as exc:  # noqa: BLE001 - unknown means own window
+                logger.debug("Could not tell whether %s can be shared: %s", key, exc)
+    return 0
+
+
+def claim(root: str, base_key: str, shareable: Optional[Callable[[str], bool]] = None) -> int:
     """Lease a window for this process and return its number. Never raises.
+
+    ``shareable(window_key)`` says whether a window another terminal holds can be
+    worked in by this one too. When it can, this process SHARES it instead of
+    starting a Chromium of its own: a window costs ~550MB even with one tab, and
+    three of them pushed a 16GB machine into 10GB of swap. A second window is
+    only worth it for what a shared one cannot give — a second identity (see
+    impersonation); the caller's predicate says no for a window that is
+    impersonating, and a terminal that needs to impersonate takes its own with
+    open_debug_window(window=<n>).
 
     Cheap after the first call: it only re-reads this process's own lease, and
     claims again if that lease is gone (deleted by hand, or reclaimed after this
-    process was mistaken for dead).
+    process was mistaken for dead). A sharing process keeps sharing while the
+    holder runs, and takes the same window over when the holder exits.
     """
     if not os.path.isabs(str(root or "")):
         # No real cache dir to keep a lease in. Writing one relative to the cwd
@@ -224,13 +254,26 @@ def claim(root: str, base_key: str) -> int:
         if current and base_key not in _shared:
             if _is_mine(_read(lease_path(root, base_key + window_suffix(current)))):
                 return current
+        if (
+            current
+            and base_key in _shared
+            and _held_by_other(root, base_key + window_suffix(current))
+        ):
+            return current
+        if not current and shareable is not None:
+            target = _share_target(root, base_key, shareable)
+            if target:
+                _shared.add(base_key)
+                _owned.pop(base_key, None)
+                _held[base_key] = target
+                return target
         try:
             os.makedirs(root, exist_ok=True)
             number = 0
             for _attempt in range(3):
                 with launch_claim(os.path.join(root, f"{_LEASE_PREFIX}{base_key}.claim")) as ok:
                     if ok:
-                        number = _scan(root, base_key)
+                        number = _scan(root, base_key, prefer=current or 0)
                         break
         except (LaunchBusy, OSError) as exc:
             logger.debug("Could not lease a debug window, sharing window 1: %s", exc)

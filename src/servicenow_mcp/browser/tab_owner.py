@@ -316,6 +316,24 @@ def drop_pin(path: str, instance_host: str) -> None:
     _write(path, pins)
 
 
+def live_others_anywhere(path: str) -> List[int]:
+    """Pids of other running sessions that have used this window at all, busy or
+    idle. The question at exit is not "is anyone working right now" but "is
+    anyone still in here" — a terminal sharing the window may be between calls."""
+    pids: List[int] = []
+    for key, entry in _read(path).items():
+        if not isinstance(entry, dict) or key.startswith(f"{OWNER_ID}|"):
+            continue
+        if _owner_alive(entry):
+            try:
+                pid = int(entry.get("pid", 0))
+            except (TypeError, ValueError):
+                pid = 0
+            if pid != os.getpid():
+                pids.append(pid)
+    return pids
+
+
 def _owner_alive(entry: Any) -> bool:
     """Is the process that wrote this entry still running?
 
@@ -336,6 +354,7 @@ __all__ = [
     "MAX_TRACKED_PINS",
     "OWNER_ID",
     "busy_others_anywhere",
+    "live_others_anywhere",
     "claimed_by_others",
     "drop_pin",
     "idle_others",

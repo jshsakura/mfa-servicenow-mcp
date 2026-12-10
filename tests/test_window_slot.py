@@ -590,3 +590,111 @@ def test_tabs_are_read_from_the_window_without_devtools_or_query_strings(monkeyp
     monkeypatch.setattr(window.urllib.request, "urlopen", lambda *a, **k: _Resp(body))
 
     assert window._cdp_tabs(9001) == [{"title": "Flow", "url": "dev.example.com/now/wf"}]
+
+
+# ---------------------------------------------------------------------------
+# Sharing: a second terminal works in the open window unless it impersonates
+# ---------------------------------------------------------------------------
+
+WINDOW_PID = 515151  # the open window's Chromium
+
+
+def _open_live_window(tmp_path, procs, monkeypatch, number=1, started_at=3000.0):
+    procs[WINDOW_PID] = started_at
+    monkeypatch.setattr(window, "_is_pid_alive", lambda pid: pid in procs)
+    key = BASE + window_slot.window_suffix(number)
+    (tmp_path / f"debug_window_{key}.json").write_text(
+        json.dumps(
+            {
+                "pid": WINDOW_PID,
+                "port": 9222,
+                "profile_dir": str(tmp_path / "p"),
+                "started_at": started_at,
+            }
+        )
+    )
+    return key
+
+
+def test_a_second_terminal_shares_the_open_window_instead_of_starting_another(
+    auth, tmp_path, procs, monkeypatch
+):
+    procs[OTHER_PID] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID)
+    _open_live_window(tmp_path, procs, monkeypatch)
+
+    assert window.claim_window_slot(auth) == 1
+    assert window_slot.is_shared(BASE)
+    # Sharing writes no lease: window 1 is still the other terminal's.
+    assert _holder(tmp_path, 1) == OTHER_PID
+    assert not (tmp_path / f"debug_slot_{BASE}__w2.lease").exists()
+
+
+def test_a_window_that_is_impersonating_is_not_shared(auth, tmp_path, procs, monkeypatch):
+    procs[OTHER_PID] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID)
+    key = _open_live_window(tmp_path, procs, monkeypatch)
+    (tmp_path / f"debug_window_{key}.dev.example.com.impersonation.json").write_text(
+        json.dumps({"as": "bob", "original": "alice", "started_at": 3000.0})
+    )
+
+    assert window.claim_window_slot(auth) == 2
+    assert not window_slot.is_shared(BASE)
+
+
+def test_a_marker_left_by_an_earlier_window_does_not_block_sharing(
+    auth, tmp_path, procs, monkeypatch
+):
+    procs[OTHER_PID] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID)
+    key = _open_live_window(tmp_path, procs, monkeypatch, started_at=3000.0)
+    (tmp_path / f"debug_window_{key}.dev.example.com.impersonation.json").write_text(
+        json.dumps({"as": "bob", "started_at": 1.0})
+    )
+
+    assert window.claim_window_slot(auth) == 1 and window_slot.is_shared(BASE)
+
+
+def test_a_sharer_takes_the_same_window_over_when_its_holder_exits(
+    auth, tmp_path, procs, monkeypatch
+):
+    procs[OTHER_PID] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID)
+    _open_live_window(tmp_path, procs, monkeypatch)
+    assert window.claim_window_slot(auth) == 1
+
+    del procs[OTHER_PID]
+
+    assert window.claim_window_slot(auth) == 1
+    assert not window_slot.is_shared(BASE)
+    assert _holder(tmp_path, 1) == os.getpid()
+
+
+def test_a_sharer_is_pointed_at_a_free_window_for_impersonation(auth, tmp_path, procs, monkeypatch):
+    procs[OTHER_PID] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID)
+    _open_live_window(tmp_path, procs, monkeypatch)
+    window.claim_window_slot(auth)
+
+    assert window.free_window_number(auth) == 2
+
+
+def test_an_exiting_holder_leaves_a_window_another_terminal_works_in(
+    auth, tmp_path, procs, monkeypatch
+):
+    assert window.claim_window_slot(auth) == 1
+    key = _open_live_window(tmp_path, procs, monkeypatch)
+    (tmp_path / f"debug_window_{key}.owners.json").write_text(
+        json.dumps({"pins": {f"{OTHER_PID}-abc|dev.example.com": {"pid": OTHER_PID, "tab": "t"}}})
+    )
+    procs[OTHER_PID] = 2000.0
+    monkeypatch.setattr("servicenow_mcp.browser.tab_owner._is_pid_alive", lambda pid: pid in procs)
+    monkeypatch.setattr(window, "_singleton_holder_pid", lambda d: WINDOW_PID)
+    monkeypatch.setattr(
+        "servicenow_mcp.browser.session.window_signed_in", lambda *a, **k: False, raising=False
+    )
+    killed = []
+    monkeypatch.setattr(window, "terminate_pid", lambda pid: killed.append(pid))
+
+    assert window.close_windows_of_this_process() == []
+    assert killed == []

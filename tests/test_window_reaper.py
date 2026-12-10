@@ -313,7 +313,10 @@ def test_a_window_whose_last_tab_was_closed_is_collected(mine, tmp_path, monkeyp
 def test_an_idle_signed_in_window_is_kept_past_the_short_threshold(
     mine, monkeypatch, now, caplog, _no_session, answer, why
 ):
-    """68 minutes idle, still signed in: the window a live test once closed.
+    """45 minutes idle, still signed in: past the 30-minute bar, inside the hour.
+
+    (Once 68 minutes, the window a live test closed; the signed-in bar is an
+    hour now, so the case is kept by being inside it.)
 
     It belonged to another account and another terminal; the reaper ran because
     an unrelated window was being opened. Could-not-tell is held the same way —
@@ -324,10 +327,10 @@ def test_an_idle_signed_in_window_is_kept_past_the_short_threshold(
         instance_url="https://test.example.com",
         username="bob@ex.com",
         pid=780,
-        last_used_at=now - 68 * 60,
+        last_used_at=now - 45 * 60,
     )
     _all_alive(monkeypatch)
-    _presence(monkeypatch, {"idle_ms": 68 * 60 * 1000.0, "dirty": 0, "answered": True})
+    _presence(monkeypatch, {"idle_ms": 45 * 60 * 1000.0, "dirty": 0, "answered": True})
     _no_session["answer"] = answer
     killed = _killed(monkeypatch)
 
@@ -365,7 +368,7 @@ def test_a_signed_in_window_idle_past_the_long_threshold_is_closed_and_logged(
 def test_a_person_at_a_signed_in_window_restarts_its_long_clock(
     mine, monkeypatch, now, _no_session
 ):
-    """No tool attached for five hours, but somebody clicked in it an hour ago."""
+    """No tool attached for two hours, but somebody clicked in it 20 minutes ago."""
     _plant(
         mine,
         instance_url="https://test.example.com",
@@ -374,7 +377,7 @@ def test_a_person_at_a_signed_in_window_restarts_its_long_clock(
         last_used_at=now - SIGNED_IN_IDLE_AFTER_S - 3600,
     )
     _all_alive(monkeypatch)
-    _presence(monkeypatch, {"idle_ms": 3600 * 1000.0, "dirty": 0, "answered": True})
+    _presence(monkeypatch, {"idle_ms": 20 * 60 * 1000.0, "dirty": 0, "answered": True})
     _no_session["answer"] = True
     killed = _killed(monkeypatch)
 
@@ -521,3 +524,24 @@ def test_a_broken_reaper_never_blocks_a_window(monkeypatch):
 
     assert result["success"] is True
     assert "closed_idle_windows" not in result
+
+
+def test_a_window_a_running_terminal_shares_is_never_reaped(mine, monkeypatch, now):
+    """A sharer holds no lease of its own; its entry in the window's owners file
+    is what says somebody is still in there."""
+    other, _ = _plant(
+        mine,
+        instance_url="https://test.example.com",
+        username="bob@ex.com",
+        pid=790,
+        last_used_at=now - SIGNED_IN_IDLE_AFTER_S * 3,
+    )
+    _all_alive(monkeypatch)
+    _presence(
+        monkeypatch, {"idle_ms": SIGNED_IN_IDLE_AFTER_S * 3000.0, "dirty": 0, "answered": True}
+    )
+    monkeypatch.setattr(reaper, "live_others_anywhere", lambda path: [31337])
+    killed = _killed(monkeypatch)
+
+    assert reap_idle_windows(mine, now=now) == []
+    assert killed == []

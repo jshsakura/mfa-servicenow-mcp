@@ -40,7 +40,7 @@ from . import window_slot
 from ._launch_lock import launch_claim
 from ._offload import playwright_session, require_playwright, run_off_loop
 from .launch_budget import check_launch_allowed, record_launch
-from .tab_owner import read_pin
+from .tab_owner import live_others_anywhere, read_pin
 from .window_slot import claim as _claim_slot
 from .window_slot import held_number, window_suffix
 
@@ -234,14 +234,49 @@ def _window_key(auth_manager: Any) -> str:
     return base + window_suffix(held_number(base))
 
 
+def _shareable(root: str, key: str) -> bool:
+    """Can another terminal work in window ``key`` too? Only an open window whose
+    session is nobody's impersonation: that is the one thing a shared window
+    cannot give two terminals at once. Anything unread answers no, which costs a
+    window of its own — the old behaviour — never a wrong identity."""
+    prefix = os.path.join(root, f"debug_window_{key}")
+    try:
+        with open(f"{prefix}.json", "r", encoding="utf-8") as handle:
+            state = WindowState.from_dict(json.load(handle))
+    except (OSError, ValueError):
+        return False
+    if state is None or not _is_pid_alive(state.pid):
+        return False
+    for path in glob.glob(f"{prefix}.*.impersonation.json") + [f"{prefix}.impersonation.json"]:
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                marker = json.load(handle)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return False
+        try:
+            same_window = abs(float(marker.get("started_at", -1.0)) - state.started_at) < 0.001
+        except (TypeError, ValueError, AttributeError):
+            return False
+        if same_window and marker.get("as"):
+            return False
+    return True
+
+
 def claim_window_slot(auth_manager: Any) -> int:
-    """Lease this process's window (one per terminal) and return its number.
+    """Lease this process's window and return its number.
 
     Called on entry to every debug-window tool, before any path is computed, so
-    every path for the rest of the call names the same window. Never raises.
+    every path for the rest of the call names the same window. A window another
+    terminal already has open is shared unless it is impersonating (see
+    window_slot.claim). Never raises.
     """
     try:
-        return _claim_slot(_cache_root(auth_manager), _base_window_key(auth_manager))
+        root = _cache_root(auth_manager)
+        return _claim_slot(
+            root, _base_window_key(auth_manager), shareable=lambda key: _shareable(root, key)
+        )
     except Exception as exc:  # noqa: BLE001 - a lease must never block the window
         logger.debug("Could not lease a debug window: %s", exc)
         return 1
@@ -399,6 +434,20 @@ def choose_window_slot(auth_manager: Any, number: Optional[int]) -> Optional[Dic
     except Exception as exc:  # noqa: BLE001 - choosing must never block the window
         logger.debug("Could not settle the debug window choice: %s", exc)
         return None
+
+
+def free_window_number(auth_manager: Any) -> Optional[int]:
+    """A window number no running terminal holds, other than the one in use — where
+    a terminal goes to impersonate without re-pointing a shared window."""
+    try:
+        base = _base_window_key(auth_manager)
+        current = held_number(base)
+        free = [
+            n for n in window_slot.free_numbers(_cache_root(auth_manager), base) if n != current
+        ]
+    except Exception:  # noqa: BLE001 - a hint only
+        return None
+    return free[0] if free else None
 
 
 def window_shared_fallback(auth_manager: Any) -> bool:
@@ -1374,7 +1423,15 @@ def close_windows_of_this_process() -> List[str]:
             if state is not None and not gone:
                 hosts = set(instance_labels()) | {state.instance_host}
                 ours = _singleton_holder_pid(state.profile_dir) == state.pid
-                if ours and window_signed_in(state.cdp_endpoint, hosts) is False:
+                sharing = live_others_anywhere(
+                    f"{os.path.join(root, f'debug_window_{key}')}.owners.json"
+                )
+                if sharing:
+                    # Another running terminal works in this window too (it shares
+                    # rather than opening its own). Closing it would pull the page
+                    # out from under that terminal, so it is left as it is.
+                    logger.info("Leaving debug window %s open: shared with pid(s) %s", key, sharing)
+                elif ours and window_signed_in(state.cdp_endpoint, hosts) is False:
                     terminate_pid(state.pid)
                     gone = True
                     closed.append(key)

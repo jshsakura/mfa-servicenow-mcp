@@ -100,6 +100,7 @@ from ..browser.window import (
     clear_window_state,
     ensure_window,
     find_window,
+    free_window_number,
     stop_window,
     window_artifacts_dir,
     window_cursor_path,
@@ -429,9 +430,15 @@ def _window_identity(state: Any, config: ServerConfig, auth_manager: Any = None)
         "window": number_of(state.profile_dir),
     }
     if auth_manager is not None and window_shared_fallback(auth_manager):
+        own = free_window_number(auth_manager)
         out["window_shared"] = (
-            f"All {MAX_WINDOWS} windows are held by other running terminals, so this one "
-            "shares window 1 with them — impersonating here changes it for them too."
+            "Shared with another running terminal (a window costs ~550MB). Impersonating "
+            "here changes it for them too"
+            + (
+                f"; to impersonate, take your own: open_debug_window(window={own}, url=...)."
+                if own
+                else f"; all {MAX_WINDOWS} windows are held, so there is no window of your own."
+            )
         )
     return out
 
@@ -1058,9 +1065,18 @@ def _identity_change_refusal(
         what = "Ending an impersonation this session did not start switches the user back, which"
     if not what:
         return None
-    return tab_owner.shared_window_refusal(
+    refusal = tab_owner.shared_window_refusal(
         state.owners_path, state.instance_host, what, acknowledged=acknowledged
     )
+    own = free_window_number(auth_manager) if refusal else None
+    if refusal and own:
+        # The other way out, and usually the right one: a window of this
+        # terminal's own is a second cookie jar, so nobody is disrupted.
+        refusal["own_window"] = (
+            f"Or open your own window and impersonate there without touching theirs: "
+            f"open_debug_window(window={own}, url=<page>), then retry."
+        )
+    return refusal
 
 
 # Fields a successful step only echoes back from the request: the selector and
