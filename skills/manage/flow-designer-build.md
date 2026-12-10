@@ -86,8 +86,8 @@ screenshot reads, mostly on the habits below.
    context, call again with `repeat_full=true`.
 4. **`get_table_automation`: name the operation and `categories`.**
    `operation="any"` with no categories returned 18KB for one table.
-5. **Several steps per act call**, and `wait_for` the next element instead of
-   a fixed `wait`.
+5. **Several steps per act call**, and `wait_for` the next element (or a JS
+   condition in `value`) instead of a fixed `wait`.
 
 How to read a short act reply:
 
@@ -130,8 +130,8 @@ only for a layout question; one per step is what made a session slow.
   (e.g. `text=Deployed`) → `button:has-text("Restore")` → `[role=dialog] button:has-text("Restore")`.
 - Icon buttons are named only by `aria-label` / `data-tooltip`. On a miss, the
   step's `near_matches` gives the selector to use (`[data-tooltip="History"]`).
-- Batch several steps per call; wait with `wait_for` on the next element, not
-  a fixed `wait`.
+- Batch several steps per call; wait with `wait_for` on the next element or a
+  JS condition (`value`), not a fixed `wait`.
 
 ## ON ERROR
 

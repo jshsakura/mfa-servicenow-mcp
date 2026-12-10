@@ -80,7 +80,7 @@ from .capture import (
     _set_activity,
     no_page_message,
 )
-from .evaluate import run_in_frames, run_in_page
+from .evaluate import _frame_label, run_in_frames, run_in_page
 from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, restore
 from .journal import FOCUSED_JS, FORM_RECORD_EXPR, TARGET_JS
 from .page_state import read_page_state, read_page_state_raw
@@ -136,8 +136,14 @@ ACTIONS_NEEDING_VALUE = frozenset(
 # page says when it is done: what it shows stops changing and the requests the
 # step started come back. Capped, because a page that never stops is not a
 # reason to stall the batch.
+#
+# goto/reload too: they return at DOMContentLoaded, before a portal page has
+# drawn its widgets. One day of test runs (askme, 2026-12-10) put a fixed wait
+# between goto and the next read 172 times — 3.5s median, guessed.
 SETTLING_ACTIONS = frozenset(
     {
+        "goto",
+        "reload",
         "click",
         "double_click",
         "fill",
@@ -207,6 +213,9 @@ SUPPORTED_ACTIONS: Tuple[str, ...] = (
 )
 
 _RESOLVE_POLL_S = 0.15
+
+# Child frames a wait_for condition is also asked in (gsft_main and its kin).
+MAX_CONDITION_FRAMES = 8
 
 
 class _OnlyHidden(LookupError):
@@ -642,7 +651,18 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
                 f"Supported: {', '.join(SUPPORTED_ACTIONS)}."
             )
         selector = raw.get("selector")
-        if name in ACTIONS_NEEDING_SELECTOR and not selector:
+        condition = name == "wait_for" and raw.get("value") is not None
+        if condition and selector:
+            raise ValueError(
+                f"Action {index} ('wait_for') waits for a selector OR a JS condition in "
+                "value, not both. Split it into two wait_for steps."
+            )
+        if name in ACTIONS_NEEDING_SELECTOR and not selector and not condition:
+            if name == "wait_for":
+                raise ValueError(
+                    f"Action {index} ('wait_for') needs a selector, or a JS condition in value "
+                    '(e.g. "g_form.getMissingFields().length == 0").'
+                )
             raise ValueError(f"Action {index} ('{name}') needs a selector.")
         if name == "expect" and raw.get("value") is None and selector:
             # Sent as expect(selector='text=Edit flow') with no value in real
@@ -868,6 +888,69 @@ def _form_record(page: Any) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) and value.get("sys_id") else None
 
 
+def _condition_frames(page: Any) -> List[Any]:
+    """The documents a condition is asked in: the page, then its child frames.
+
+    A classic form lives in ``gsft_main``, so ``g_form`` is in a child frame on
+    the Next Experience shell and in the top document on a direct form URL.
+    """
+    try:
+        frames = list(page.frames)
+    except Exception:  # noqa: BLE001 - no frames to enumerate is not an error
+        frames = []
+    main = getattr(page, "main_frame", None)
+    rest = [f for f in frames if f is not main and f is not page]
+    return [page] + rest[:MAX_CONDITION_FRAMES]
+
+
+def _wait_until(page: Any, step: Dict[str, Any], index: int) -> Dict[str, Any]:
+    """Poll a JS expression until it is truthy in the page or any of its frames.
+
+    Truthiness is JavaScript's own (``!!``), decided in the page: a described
+    value cannot tell ``NaN`` from the string "NaN". A throw (``g_form`` not
+    there yet, the page mid-navigation) is "not yet", never "done". On timeout
+    the last thing each read said is reported, so a condition that was wrong
+    is told apart from one that was never going to become true in time.
+    """
+    expression = step["value"] or ""
+    probe = f"!!({expression})"
+    deadline = time.time() + step["timeout_ms"] / 1000.0
+    started = time.time()
+    last = "never read"
+    while True:
+        errors: List[str] = []
+        targets = _condition_frames(page)
+        for target in targets:
+            outcome = run_in_page(target, expression=probe)
+            if outcome.get("ok") and outcome.get("value") is True:
+                done: Dict[str, Any] = {
+                    "condition": "true",
+                    "waited_ms": int((time.time() - started) * 1000),
+                }
+                if target is not page:
+                    done["frame"] = _frame_label(target)
+                return done
+            error = str(outcome.get("error") or "")
+            if error.startswith("Not a single expression"):
+                raise ActionError(f"wait_for condition: {error}", index=index)
+            if error:
+                errors.append(error[:200])
+        # False somewhere beats a throw elsewhere: the frame that holds g_form
+        # answering false is the reading that matters.
+        if len(errors) < len(targets):
+            last = "false"
+        elif errors:
+            last = f"threw: {errors[0]}"
+        if time.time() >= deadline:
+            raise ActionError(
+                f"Timed out after {step['timeout_ms']}ms waiting for `{expression}` to be "
+                f"true (last read: {last}). Raise timeout_ms if the page is slow, or check "
+                "the condition with inspect_debug_window(evaluate=...).",
+                index=index,
+            )
+        time.sleep(_RESOLVE_POLL_S)
+
+
 def _run_step(
     page: Any,
     step: Dict[str, Any],
@@ -1000,6 +1083,9 @@ def _run_step(
         except Exception as exc:  # noqa: BLE001
             raise ActionError(f"Could not type: {exc}", index=index) from exc
         return {"target": focused} if focused else {}
+
+    if name == "wait_for" and not selector:
+        return _wait_until(page, step, index)
 
     if name == "wait_for":
         deadline = time.time() + timeout_ms / 1000.0

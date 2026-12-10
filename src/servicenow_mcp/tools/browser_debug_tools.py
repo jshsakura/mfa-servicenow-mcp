@@ -245,7 +245,7 @@ class DebugAction(BaseModel):
     )
     value: Optional[str] = Field(
         default=None,
-        description="fill/type text, select option, goto path, eval JS, expect text, who to impersonate, drag top|center|bottom.",
+        description="fill/type text, select option, goto path, eval JS, wait_for JS condition, expect text, who to impersonate, drag top|center|bottom.",
     )
     to: Optional[str] = Field(
         default=None, description="drag: selector to drop on (selector is what is dragged)."
@@ -253,7 +253,7 @@ class DebugAction(BaseModel):
     key: Optional[str] = Field(default=None, description="Key for press, e.g. Enter.")
     ms: Optional[int] = Field(
         default=None,
-        description="Fixed pause for action='wait'. Avoid: input steps settle on their own; use expect.",
+        description="Fixed pause for action='wait'. Avoid: steps settle on their own; wait_for a selector or condition.",
     )
     timeout_ms: Optional[int] = Field(default=None, description="Per-step timeout. Default 5000.")
     state: Optional[str] = Field(
@@ -1133,7 +1133,7 @@ def _write_journal(
 @register_tool(
     name="act_in_debug_window",
     params=ActInDebugWindowParams,
-    description="Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Steps settle on their own.",
+    description="Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Steps settle; wait_for a selector or JS condition.",
     serialization="raw_dict",
     return_type=dict,
 )
@@ -1158,6 +1158,18 @@ def act_in_debug_window(
     finally:
         if True:
             _forget_cached_reads()
+
+
+def _runs_source(step: Dict[str, Any]) -> bool:
+    """Steps whose value is JavaScript run in the page: eval, and a wait_for condition.
+
+    A condition is a single expression, the same thing inspect_debug_window's
+    evaluate reads without a second approval — so it is not gated as eval is,
+    but it meets the server-script and impersonation checks every source does.
+    """
+    if step["action"] == EVAL_ACTION:
+        return True
+    return step["action"] == "wait_for" and not step.get("selector") and bool(step.get("value"))
 
 
 def _act_in_debug_window(
@@ -1217,7 +1229,7 @@ def _act_in_debug_window(
     # the same act and meets the same gate.
     blocked = impersonate_gate.approval_problem(
         [step["value"] for step in steps if step["action"] == IMPERSONATE_ACTION],
-        [step["value"] for step in steps if step["action"] == EVAL_ACTION],
+        [step["value"] for step in steps if _runs_source(step)],
         params.confirm_impersonate,
     )
     if blocked:
@@ -1234,8 +1246,9 @@ def _act_in_debug_window(
         surface = ""
         for step in _numbered(steps):
             hit = server_scripts.surface_for_step(step)
-            if not hit and step["action"] == EVAL_ACTION:
-                # An eval never loads the page: it posts to it.
+            if not hit and _runs_source(step):
+                # An eval never loads the page: it posts to it. A wait_for
+                # condition is an expression, so it can post too.
                 hit = server_scripts.surface_in_source(step["value"])
             if hit:
                 script_steps.append(step["step"])

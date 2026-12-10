@@ -79,7 +79,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `act_in_debug_window` | W | Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Steps settle on their own. | portal_developer, debug_window, full |
+| `act_in_debug_window` | W | Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Steps settle; wait_for a sele... | portal_developer, debug_window, full |
 | `inspect_debug_window` | R | Read the shared debug window: element outline with refs, console errors, XHR, screenshot, CSS, JS. Never opens one. | portal_developer, debug_window, full |
 | `open_debug_window` | R | Open a visible browser window on the user's screen for shared debugging. Reuses an open one. | portal_developer, debug_window, full |
 
