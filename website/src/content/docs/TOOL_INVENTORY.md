@@ -105,7 +105,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_changeset` | R/W | Get/create/update/commit an update set (table: sys_update_set). move_file/remove_file take wrong entries out; dry_run... | portal_developer, platform_developer, itsm_developer, scripting, full |
+| `manage_changeset` | R/W | Get/create/update/scan/commit an update set (table: sys_update_set). commit scans first. move_file/remove_file take w... | portal_developer, platform_developer, itsm_developer, scripting, full |
 
 ### Choice Tools (1)
 

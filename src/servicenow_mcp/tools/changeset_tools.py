@@ -55,12 +55,15 @@ class ManageChangesetParams(BaseModel):
       get:      changeset_id (detail) or filters (list)
       create:   name, application
       update:   changeset_id, at least one field
-      commit:   changeset_id
+      commit:   changeset_id (runs the Update Set Scan; completes only if it passes)
+      scan:     changeset_id (the Update Set Scan alone, nothing completed)
       move_file:   changeset_id, entry_ids, target_changeset_id
       remove_file: changeset_id, entry_ids, confirm_remove
     """
 
-    action: Literal["get", "create", "update", "commit", "move_file", "remove_file"] = Field(...)
+    action: Literal["get", "create", "update", "commit", "scan", "move_file", "remove_file"] = (
+        Field(...)
+    )
     changeset_id: Optional[str] = Field(
         default=None, description="Update set sys_id. For move_file/remove_file, the source set."
     )
@@ -140,7 +143,7 @@ class ManageChangesetParams(BaseModel):
                 raise ValueError("changeset_id is required for action='update'")
             if not any(getattr(self, f) is not None for f in _CHANGESET_UPDATE_FIELDS):
                 raise ValueError("at least one field must be provided for action='update'")
-        elif self.action == "commit":
+        elif self.action in ("commit", "scan"):
             if not self.changeset_id:
                 raise ValueError(f"changeset_id is required for action='{self.action}'")
         elif self.action in ("move_file", "remove_file"):
@@ -175,7 +178,7 @@ class ManageChangesetParams(BaseModel):
     name="manage_changeset",
     params=ManageChangesetParams,
     description=(
-        "Get/create/update/commit an update set (table: sys_update_set). "
+        "Get/create/update/scan/commit an update set (table: sys_update_set). commit scans first. "
         "move_file/remove_file take wrong entries out; dry_run=true first."
     ),
     serialization="raw_dict",
@@ -223,6 +226,9 @@ def manage_changeset(
             state=params.state,
             dry_run=params.dry_run,
         )
+    if params.action == "scan":
+        assert params.changeset_id is not None
+        return _cs_svc.scan(config, auth_manager, changeset_id=params.changeset_id.strip())
     if params.action == "commit":
         assert params.changeset_id is not None
         return _cs_svc.commit(

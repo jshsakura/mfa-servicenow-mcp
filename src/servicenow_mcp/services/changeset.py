@@ -755,8 +755,16 @@ def commit(
         return _ask("OTHER_AUTHORS_NOT_APPROVED")
 
     # The scan was a step callers were told to run and kept skipping, so it is
-    # run here, on every commit and every preview — never remembered.
+    # run here, on every commit — never remembered. Not on the preview: the scan
+    # writes its own result records, and dry_run promises nothing is written.
     name = str(info["set"].get("name") or "")
+    if dry_run:
+        notes.append(
+            "On commit the Update Set Scan runs first and the set is completed only if it "
+            f"passes. To see its findings now: manage_changeset(action='scan', "
+            f"changeset_id='{changeset_id}')."
+        )
+        return _ask(None)
     if info["entries"]:
         scan = _scan.scan_update_set(config, auth_manager, changeset_id)
     else:
@@ -772,8 +780,6 @@ def commit(
             f"confirm_scan='{name}'."
         )
 
-    if dry_run:
-        return _ask(None if scan_accepted else "SCAN_NOT_CLEAN")
     if not scan_accepted:
         return _ask("SCAN_NOT_CLEAN")
 
@@ -790,6 +796,17 @@ def commit(
         lambda: _commit_patch(config, auth_manager, changeset_id, data, info),
         set_app=str(info["set"].get("application") or ""),
     )
+
+
+def scan(config: ServerConfig, auth_manager: AuthManager, *, changeset_id: str) -> Dict[str, Any]:
+    """Run the Update Set Scan on a set and report it; nothing is completed."""
+    out = _scan.scan_update_set(config, auth_manager, changeset_id)
+    return {
+        "success": bool(out.get("clean")),
+        "changeset_id": changeset_id,
+        "message": _scan.describe(out),
+        "scan": out,
+    }
 
 
 def _commit_patch(

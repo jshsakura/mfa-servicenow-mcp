@@ -161,12 +161,22 @@ def test_a_clean_scan_lets_the_commit_through(monkeypatch):
     assert written == [SET_ID]
 
 
-def test_the_preview_runs_the_scan_too(monkeypatch):
+def test_the_preview_writes_nothing_so_it_points_at_the_scan_action(monkeypatch):
+    # The scan writes its own result records; dry_run promises nothing is written.
     out, scans, written = _commit(monkeypatch, _FOUND, dry_run=True)
 
-    assert scans == [SET_ID] and written == []
-    assert out["dry_run"] is True and out["error"] == "SCAN_NOT_CLEAN"
-    assert any("confirm_scan='my set'" in note for note in out["notes"])
+    assert scans == [] and written == []
+    assert out["dry_run"] is True and out["success"] is True
+    assert any("action='scan'" in note for note in out["notes"])
+
+
+def test_the_scan_action_reports_without_completing(monkeypatch):
+    monkeypatch.setattr(scan, "scan_update_set", lambda c, a, s: _FOUND)
+
+    out = changeset.scan(_config(), MagicMock(), changeset_id=SET_ID)
+
+    assert out["success"] is False and out["scan"]["unmuted_findings"] == 2
+    assert "2 unmuted" in out["message"]
 
 
 def test_an_unrunnable_scan_blocks_like_findings_do(monkeypatch):
