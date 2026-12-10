@@ -71,6 +71,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..auth.auth_manager import AuthManager
 from ..browser import impersonate as impersonate_gate
+from ..browser import journal as run_journal
 from ..browser import server_scripts, tab_owner
 from ..browser._launch_lock import LaunchBusy
 from ..browser._offload import PlaywrightUnavailable
@@ -88,7 +89,7 @@ from ..browser.login import auto_login, configured_username
 from ..browser.login import describe as describe_login
 from ..browser.login import saved_credentials, show_sign_in, sso_login
 from ..browser.reaper import reap_idle_windows
-from ..browser.report import compact
+from ..browser.report import compact, summarize_console, summarize_network
 from ..browser.reset import reset_session
 from ..browser.server_scripts import ServerScriptBlocked, navigation_rejection, surface_for_url
 from ..browser.session import api_username, describe_window_user
@@ -332,6 +333,16 @@ class ActInDebugWindowParams(BaseModel):
     shared_window_ack: bool = Field(
         default=False,
         description="True only after the user OKs disrupting a busy session here.",
+    )
+    journal: Optional[str] = Field(
+        default=None,
+        description="Run journal (.jsonl path or run name): appends who/where/what/result per call.",
+    )
+    journal_step: Optional[str] = Field(
+        default=None, description="Label for this call's journal line, e.g. '3 Approve change'."
+    )
+    journal_screenshot: str = Field(
+        default="on_fail", description="Journal capture: on_fail | always | none."
     )
 
 
@@ -1068,6 +1079,41 @@ def _lean_steps(steps: Any) -> List[Any]:
     return lean
 
 
+def _write_journal(
+    path: str,
+    params: ActInDebugWindowParams,
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    state: Any,
+    raw: Dict[str, Any],
+    steps: List[Dict[str, Any]],
+    report: Dict[str, Any],
+    shot: Optional[str],
+) -> Dict[str, Any]:
+    """Append this call's line. A write that fails is reported, never skipped quietly."""
+    events = [event for event in raw.get("events") or [] if isinstance(event, dict)]
+    line = run_journal.build_line(
+        label=params.journal_step,
+        instance={
+            "instance": profile_label(config),
+            "host": state.instance_host or str(config.instance_url or ""),
+            "window": number_of(state.profile_dir),
+        },
+        account=_window_account(config, auth_manager, state),
+        raw=raw,
+        requested=steps,
+        verdict=report.get("verdict"),
+        console=summarize_console(events),
+        network=summarize_network(events),
+        screenshot=shot,
+    )
+    try:
+        count = run_journal.append(path, line)
+    except OSError as exc:
+        return {"written": False, "path": path, "error": str(exc)[:200]}
+    return {"written": True, "path": path, "lines": count}
+
+
 @register_tool(
     name="act_in_debug_window",
     params=ActInDebugWindowParams,
@@ -1081,7 +1127,18 @@ def act_in_debug_window(
     params: ActInDebugWindowParams,
 ) -> Dict[str, Any]:
     try:
-        return _act_in_debug_window(config, auth_manager, params)
+        result = _act_in_debug_window(config, auth_manager, params)
+        if (
+            getattr(params, "journal", None)
+            and isinstance(result, dict)
+            and "journal" not in result
+        ):
+            # A test report missing a step must say so, not just be shorter.
+            result["journal"] = {
+                "written": False,
+                "why": "This call stopped before its steps ran, so no line was added.",
+            }
+        return result
     finally:
         if True:
             _forget_cached_reads()
@@ -1104,6 +1161,18 @@ def _act_in_debug_window(
         }
     if params.screenshot == "element" and not params.selector:
         return {"success": False, "error": "screenshot='element' requires a selector."}
+    journal_path = ""
+    if params.journal:
+        if params.journal_screenshot not in run_journal.JOURNAL_SCREENSHOT_MODES:
+            return {
+                "success": False,
+                "error": "journal_screenshot must be one of: "
+                + ", ".join(run_journal.JOURNAL_SCREENSHOT_MODES),
+            }
+        try:
+            journal_path = run_journal.resolve_path(params.journal)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
 
     try:
         steps = normalize([action.model_dump() for action in params.actions])
@@ -1192,6 +1261,13 @@ def _act_in_debug_window(
         if params.screenshot != "none"
         else ""
     )
+    shot_mode = params.screenshot
+    journal_shots = journal_path and params.journal_screenshot != "none"
+    if journal_path and (params.screenshot != "none" or journal_shots):
+        # Beside the journal: the artifacts dir is pruned, a test record is not.
+        shot_path = run_journal.shot_path(journal_path)
+        if shot_mode == "none" and params.journal_screenshot == "always":
+            shot_mode = "viewport"
 
     try:
         raw = act(
@@ -1201,7 +1277,7 @@ def _act_in_debug_window(
             actions=steps,
             marks=marks,
             settle_ms=params.settle_ms,
-            screenshot=params.screenshot,
+            screenshot=shot_mode,
             selector=params.selector,
             screenshot_path=shot_path,
             snapshot=(params.snapshot or "").strip() or None,
@@ -1221,6 +1297,8 @@ def _act_in_debug_window(
                 "carrier_url": str(config.instance_url or "").rstrip("/") + "/",
             },
             allow_server_script=allow_server_script,
+            journal=bool(journal_path),
+            shot_on_fail=bool(journal_shots) and params.journal_screenshot == "on_fail",
         )
     except ServerScriptBlocked as exc:
         # The window was already sitting on a script runner, so nothing ran —
@@ -1263,6 +1341,11 @@ def _act_in_debug_window(
             )
         return failed
 
+    journal_shot = raw.get("screenshot")
+    if params.screenshot == "none":
+        # Taken for the journal only: the caller did not ask to look at it.
+        raw.pop("screenshot", None)
+        raw.pop("screenshot_note", None)
     report = compact(raw, artifacts_dir=artifacts_dir)
     # After the write, so this call's own artifact is the newest and can never
     # be the one removed. Housekeeping — never fatal, and silent unless it did
@@ -1286,6 +1369,13 @@ def _act_in_debug_window(
     if failed_step is not None:
         result["failed_step"] = failed_step
         result["skipped_steps"] = raw.get("skipped", 0)
+    if journal_path:
+        result["journal"] = _write_journal(
+            journal_path, params, config, auth_manager, state, raw, steps, report, journal_shot
+        )
+    for step in result["steps"]:
+        if isinstance(step, dict):
+            step.pop("target", None)
     if raw.get("tab_claimed_by_other"):
         # Driving somebody else's tab is worse than reading it, so the same note
         # is not optional here either.

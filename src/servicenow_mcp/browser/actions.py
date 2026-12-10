@@ -80,8 +80,9 @@ from .capture import (
     _set_activity,
     no_page_message,
 )
-from .evaluate import run_in_page
+from .evaluate import run_in_frames, run_in_page
 from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, restore
+from .journal import FOCUSED_JS, FORM_RECORD_EXPR, TARGET_JS
 from .page_state import read_page_state, read_page_state_raw
 from .probe import busy_script
 from .server_scripts import ACTIVATING_ACTIONS, ServerScriptBlocked
@@ -837,6 +838,36 @@ def _expect(page: Any, step: Dict[str, Any], index: int) -> Dict[str, Any]:
         time.sleep(_RESOLVE_POLL_S)
 
 
+def _target_of(locator: Any) -> Optional[Dict[str, Any]]:
+    """What the step is about to touch, for the run journal. Never fatal."""
+    try:
+        found = locator.evaluate(TARGET_JS, timeout=1000)
+    except Exception as exc:  # noqa: BLE001 - a journal read must not fail a step
+        logger.debug("Could not read the step's target: %s", exc)
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _focused_target(page: Any) -> Optional[Dict[str, Any]]:
+    try:
+        found = page.evaluate(FOCUSED_JS)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not read the focused element: %s", exc)
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _form_record(page: Any) -> Optional[Dict[str, Any]]:
+    """The record a classic form shows, from g_form in whichever frame has it."""
+    try:
+        found = run_in_frames(page, expression=FORM_RECORD_EXPR)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not read the form record: %s", exc)
+        return None
+    value = found.get("value") if found.get("ok") else None
+    return value if isinstance(value, dict) and value.get("sys_id") else None
+
+
 def _run_step(
     page: Any,
     step: Dict[str, Any],
@@ -963,11 +994,12 @@ def _run_step(
         return {"url": landed}
 
     if name == "type" and not selector:
+        focused = _focused_target(page) if context.get("journal") else None
         try:
             page.keyboard.type(step["value"] or "")
         except Exception as exc:  # noqa: BLE001
             raise ActionError(f"Could not type: {exc}", index=index) from exc
-        return {}
+        return {"target": focused} if focused else {}
 
     if name == "wait_for":
         deadline = time.time() + timeout_ms / 1000.0
@@ -1025,6 +1057,12 @@ def _run_step(
             "ready for it (e.g. required fields filled). Nothing was clicked.",
             index=index,
         )
+
+    if context.get("journal"):
+        # Read before acting: a click that navigates leaves nothing to read after.
+        target = _target_of(locator)
+        if target:
+            notes["target"] = target
 
     if name == "drag":
         try:
@@ -1107,8 +1145,15 @@ def act(
     session: Optional[Dict[str, Any]] = None,
     allow_server_script: bool = False,
     snapshot: Optional[str] = None,
+    journal: bool = False,
+    shot_on_fail: bool = False,
 ) -> Dict[str, Any]:
     """Run the batch, then drain what it caused. Same raw shape as capture().
+
+    ``journal`` adds what a run journal needs and the response does not: the
+    page before the steps, what each step touched, and the form's record.
+    ``shot_on_fail`` takes a viewport capture when a step failed and none was
+    asked for.
 
     ``allow_server_script`` carries the caller's second approval for running
     server-side code; without it a batch that would do so is refused with
@@ -1157,6 +1202,10 @@ def act(
                 # Lit for the whole batch: this is the case where "was that me
                 # or the model?" is asked most, because the page is moving.
                 _set_activity(page, True)
+                before: Dict[str, Any] = {}
+                if journal:
+                    before = {"url_before": _page_url(page), "title_before": _page_title(page)}
+                step_session = {**(session or {}), "journal": True} if journal else session
 
                 dialogs: List[Dict[str, Any]] = []
 
@@ -1185,7 +1234,9 @@ def act(
                         "selector": step["selector"],
                     }
                     try:
-                        entry.update(_run_step(page, step, index, session, allow_server_script))
+                        entry.update(
+                            _run_step(page, step, index, step_session, allow_server_script)
+                        )
                         entry["ok"] = True
                         if settles_after(steps, index):
                             entry.update(_settle(page))
@@ -1215,10 +1266,16 @@ def act(
                 # The page as the steps left it, so the next batch can point at
                 # what is there now without another round trip.
                 outline = take_snapshot(page, snapshot) if snapshot else None
+                mode = screenshot
+                if shot_on_fail and failure is not None and mode == "none" and screenshot_path:
+                    mode = "viewport"
                 shot, shot_note = _screenshot(
-                    page, mode=screenshot, selector=selector, destination=screenshot_path
+                    page, mode=mode, selector=selector, destination=screenshot_path
                 )
+                if journal:
+                    before["form_record"] = _form_record(page)
                 return {
+                    **before,
                     "url": str(page.url),
                     "title": str(drained.get("title") or _page_title(page)),
                     "seq": int(drained.get("seq") or 0),
