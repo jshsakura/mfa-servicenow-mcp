@@ -10,6 +10,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from servicenow_mcp.auth.auth_manager import AuthManager
+from servicenow_mcp.services import update_set_scan as _scan
 from servicenow_mcp.tools._preview import build_update_preview
 from servicenow_mcp.tools.sn_api import count_response, invalidate_query_cache, sn_query_page
 from servicenow_mcp.utils.config import ServerConfig
@@ -682,9 +683,11 @@ def commit(
     changeset_id: str,
     commit_message: Optional[str] = None,
     confirm_other_author: Optional[str] = None,
+    confirm_scan: Optional[str] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    """Mark an update set complete — after showing what it holds and whose it is."""
+    """Mark an update set complete — after showing what it holds and whose it is,
+    and after the platform's Update Set Scan has passed (see update_set_scan)."""
     try:
         info = _commit_preflight(config, auth_manager, changeset_id)
     except Exception as exc:  # noqa: BLE001
@@ -729,9 +732,9 @@ def commit(
             "ships their work too; the user must agree by name."
         )
 
-    if dry_run or unapproved:
+    def _ask(error: Optional[str]) -> Dict[str, Any]:
         out: Dict[str, Any] = {
-            "success": not unapproved,
+            "success": error is None,
             "dry_run": dry_run,
             "written": False,
             "preflight": info,
@@ -744,9 +747,35 @@ def commit(
                 + ")."
             ),
         }
-        if unapproved:
-            out["error"] = "OTHER_AUTHORS_NOT_APPROVED"
+        if error:
+            out["error"] = error
         return out
+
+    if unapproved:
+        return _ask("OTHER_AUTHORS_NOT_APPROVED")
+
+    # The scan was a step callers were told to run and kept skipping, so it is
+    # run here, on every commit and every preview — never remembered.
+    name = str(info["set"].get("name") or "")
+    if info["entries"]:
+        scan = _scan.scan_update_set(config, auth_manager, changeset_id)
+    else:
+        scan = {"ran": False, "clean": True, "why": "the set is empty; there is nothing to scan"}
+    info["scan"] = scan
+    scan_accepted = scan.get("clean") or (
+        bool(name) and str(confirm_scan or "").strip().lower() == name.lower()
+    )
+    if not scan.get("clean"):
+        approvals["confirm_scan"] = name
+        notes.append(
+            _scan.describe(scan) + " Completing anyway needs the user's word: "
+            f"confirm_scan='{name}'."
+        )
+
+    if dry_run:
+        return _ask(None if scan_accepted else "SCAN_NOT_CLEAN")
+    if not scan_accepted:
+        return _ask("SCAN_NOT_CLEAN")
 
     data: Dict[str, Any] = {"state": "complete"}
     if commit_message:

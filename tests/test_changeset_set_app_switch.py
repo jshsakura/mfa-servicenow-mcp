@@ -9,9 +9,24 @@ did — so a write that forgets to switch fails here, not only on an instance.
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from servicenow_mcp.services import changeset as cs_svc
 from servicenow_mcp.tools import session_context_tools as sct
 from servicenow_mcp.utils.config import AuthConfig, AuthType, BasicAuthConfig, ServerConfig
+
+
+@pytest.fixture(autouse=True)
+def _scan_passes(monkeypatch):
+    """These tests are about commit's other checks; the scan gate has its own."""
+    from servicenow_mcp.services import update_set_scan
+
+    monkeypatch.setattr(
+        update_set_scan,
+        "scan_update_set",
+        lambda *a, **k: {"ran": True, "clean": True, "result": {"number": "SR0001"}},
+    )
+
 
 SET_ID = "aaaa1111bbbb2222cccc3333dddd4444"
 SET_APP = "bbbb2222cccc3333dddd4444eeee5555"

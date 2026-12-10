@@ -81,6 +81,10 @@ class ManageChangesetParams(BaseModel):
         default=None,
         description="Comma list of the other authors the user agreed to; dry_run names them.",
     )
+    confirm_scan: Optional[str] = Field(
+        default=None,
+        description="commit: the set's name, if the user accepts a scan that did not pass.",
+    )
 
     # get (list mode) params
     limit: int = Field(default=10, description="Max records (get list mode)")
@@ -227,6 +231,7 @@ def manage_changeset(
             changeset_id=params.changeset_id,
             commit_message=params.commit_message,
             confirm_other_author=params.confirm_other_author,
+            confirm_scan=params.confirm_scan,
             dry_run=params.dry_run,
         )
     # move_file / remove_file
