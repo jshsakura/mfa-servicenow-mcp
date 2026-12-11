@@ -8,6 +8,7 @@ reproduces that with two connections; CI has no browser, so it skips there.
 """
 
 import socket
+import types
 
 import pytest
 
@@ -40,7 +41,7 @@ def _free_port():
 
 def _confirm_results(other_holds_dialogs):
     sync_api = pytest.importorskip("playwright.sync_api")
-    if not hasattr(sync_api, "sync_playwright"):
+    if not isinstance(sync_api, types.ModuleType) or not getattr(sync_api, "__file__", None):
         pytest.skip("playwright.sync_api is a test stub, not the real package")
     port = _free_port()
     with sync_api.sync_playwright() as p:
@@ -80,7 +81,7 @@ def test_with_the_hold_the_acting_connection_gets_to_accept():
 
 def _page():
     sync_api = pytest.importorskip("playwright.sync_api")
-    if not hasattr(sync_api, "sync_playwright"):
+    if not isinstance(sync_api, types.ModuleType) or not getattr(sync_api, "__file__", None):
         pytest.skip("playwright.sync_api is a test stub, not the real package")
     return sync_api
 
