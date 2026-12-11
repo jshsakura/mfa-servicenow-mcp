@@ -1,4 +1,4 @@
-"""Say when the instance stored less than a write sent.
+"""Stop a write the instance would store shorter than sent; say it when one slips by.
 
 The Table API answers a write with the record as stored, and a string longer
 than its column's max_length comes back cut to fit, with a 200 and no error.
@@ -7,10 +7,15 @@ first 40 characters, every tool reported "Created business rule '<cut name>'",
 and the caller re-sent the same name three times before shortening it by guess,
 because nothing said WHY it kept coming back short.
 
-This watches every Table API write a tool call makes — any tool, one place —
-and compares each string field sent with the value in the write's own
-response. No extra request. What it reports it read: a field the response did
-not carry is not checked, and is not reported either way.
+Two checks on every Table API write a tool call makes — any tool, one place:
+
+1. Before it is sent: each string value is measured against its column's
+   max_length from sys_dictionary (the table and its ancestors, read once per
+   table and kept). Over the limit, nothing is sent and the call fails with the
+   field, the limit and the length. Only a limit that was READ refuses: an
+   unreadable dictionary sends the write as before.
+2. After: each string sent is compared with the record in the write's own
+   response, so a cut the first check could not see is still reported.
 """
 
 from __future__ import annotations
@@ -84,6 +89,112 @@ def truncations(table: str, sent: Dict[str, Any], stored: Dict[str, Any]) -> Lis
     return out
 
 
+class FieldTooLong(ValueError):
+    """A write that would be cut to fit its column. Nothing was sent."""
+
+
+# Strings this long are CLOBs on most instances and are not cut at max_length
+# the way a varchar is; checking them would refuse writes that store fine.
+_CLOB_FROM = 4000
+_LIMITS: Dict[tuple, Dict[str, int]] = {}
+
+
+def _get_rows(original: Any, base: str, table: str, query: str, fields: str) -> Optional[list]:
+    url = f"{base}/api/now/table/{table}"
+    params = {
+        "sysparm_query": query,
+        "sysparm_fields": fields,
+        "sysparm_exclude_reference_link": "true",
+        "sysparm_limit": "200",
+    }
+    try:
+        response = original("GET", url, params=params, timeout=15)
+        if not 200 <= int(response.status_code) < 300:
+            return None
+        rows = response.json().get("result")
+    except Exception:  # noqa: BLE001 - unread: the caller sends the write unchecked
+        return None
+    return rows if isinstance(rows, list) else None
+
+
+def _limits(original: Any, base: str, table: str) -> Optional[Dict[str, int]]:
+    """{field: max_length} of the varchar string columns a write to *table* can set.
+
+    The table and every ancestor (a field may be defined on sys_metadata, task...);
+    the nearest definition wins. None when any read failed — never cached then,
+    and never read as "no limits".
+    """
+    key = (base, table)
+    if key in _LIMITS:
+        return _LIMITS[key]
+    chain: List[str] = [table]
+    while len(chain) < 10:
+        rows = _get_rows(original, base, "sys_db_object", f"name={chain[-1]}", "super_class.name")
+        if rows is None:
+            return None
+        parent = str((rows[0] if rows else {}).get("super_class.name") or "")
+        if not parent or parent in chain:
+            break
+        chain.append(parent)
+    rows = _get_rows(
+        original,
+        base,
+        "sys_dictionary",
+        f"nameIN{','.join(chain)}^internal_type=string^max_length<{_CLOB_FROM}",
+        "name,element,max_length",
+    )
+    if rows is None:
+        return None
+    limits: Dict[str, int] = {}
+    for table_name in reversed(chain):  # ancestors first, so the nearest wins
+        for row in rows:
+            if row.get("name") == table_name and row.get("element"):
+                try:
+                    limits[str(row["element"])] = int(row.get("max_length") or 0)
+                except (TypeError, ValueError):
+                    continue
+    _LIMITS[key] = limits
+    return limits
+
+
+def too_long(sent: Dict[str, Any], limits: Dict[str, int]) -> List[Dict[str, Any]]:
+    """Fields whose string value is longer than a known positive max_length."""
+    out = []
+    for field, value in sent.items():
+        limit = limits.get(field) or 0
+        if isinstance(value, str) and limit > 0 and len(value) > limit:
+            out.append({"field": field, "length": len(value), "max_length": limit})
+    return out
+
+
+def _precheck(original: Any, method: str, url: str, kwargs: Dict[str, Any]) -> None:
+    if _NOTES.get() is None or str(method).upper() not in _WRITES:
+        return
+    sent = kwargs.get("json")
+    table = _table_of(str(url))
+    if (
+        not table
+        or not isinstance(sent, dict)
+        or not any(isinstance(v, str) for v in sent.values())
+    ):
+        return
+    parts = urlparse(str(url))
+    limits = _limits(original, f"{parts.scheme}://{parts.netloc}", table)
+    if not limits:
+        return
+    over = too_long(sent, limits)
+    if over:
+        detail = "; ".join(
+            f"{table}.{o['field']} is {o['length']} characters, its column holds {o['max_length']}"
+            for o in over
+        )
+        raise FieldTooLong(
+            f"Not written: {detail}. The instance would save only the first "
+            f"{over[0]['max_length']} characters, with no error. Shorten the value to fit "
+            "(or ask the user before widening the column), then send it again."
+        )
+
+
 def _table_of(url: str) -> str:
     path = urlparse(url).path
     if _TABLE_API not in path:
@@ -122,6 +233,12 @@ def watch(auth_manager: Any) -> None:
     original = auth_manager.make_request
 
     def make_request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            _precheck(original, method, url, kwargs)
+        except FieldTooLong:
+            raise
+        except Exception:  # noqa: BLE001 - a broken check never blocks a write
+            logger.debug("max_length pre-check failed", exc_info=True)
         response = original(method, url, *args, **kwargs)
         try:
             observe(method, url, kwargs, response)

@@ -26,7 +26,8 @@ class _Auth:
         self.calls = 0
 
     def make_request(self, method, url, max_retries=1, **kwargs):
-        self.calls += 1
+        if method != "GET":  # the pre-check's dictionary reads are not writes
+            self.calls += 1
         return self.response
 
 
@@ -90,3 +91,83 @@ def test_outside_a_tool_call_nothing_is_collected():
     auth = _Auth(_Resp({"name": CUT}))
     svc.watch(auth)
     auth.make_request("POST", URL, json={"name": NAME})  # no begin(): no error, no notes
+
+
+# --- before the write: max_length from sys_dictionary ----------------------
+
+import pytest  # noqa: E402
+
+
+class _Dict:
+    """Answers the two reads the pre-check makes, and records writes."""
+
+    def __init__(self, *, fail=False, response=None):
+        self.fail = fail
+        self.writes = 0
+        self.gets = 0
+        self.response = response or _Resp({"name": CUT})
+
+    def make_request(self, method, url, max_retries=1, **kwargs):
+        if method == "GET":
+            self.gets += 1
+            if self.fail:
+                return _Resp(None, status=403)
+            query = kwargs["params"]["sysparm_query"]
+            if "sys_db_object" in url:
+                parent = "sys_metadata" if query == "name=sys_script" else ""
+                return _Resp([{"super_class.name": parent}], status=200)
+            return _Resp(
+                [
+                    {"name": "sys_metadata", "element": "sys_name", "max_length": "255"},
+                    {"name": "sys_script", "element": "name", "max_length": "40"},
+                ],
+                status=200,
+            )
+        self.writes += 1
+        return self.response
+
+
+@pytest.fixture(autouse=True)
+def _fresh_limits():
+    svc._LIMITS.clear()
+
+
+def test_an_over_long_value_is_refused_before_anything_is_sent():
+    auth = _Dict()
+    svc.watch(auth)
+    token = svc.begin()
+    with pytest.raises(
+        svc.FieldTooLong, match="sys_script.name is 44 characters, its column holds 40"
+    ):
+        auth.make_request("POST", URL, json={"name": NAME})
+    svc.end(token)
+    assert auth.writes == 0
+
+
+def test_a_value_that_fits_is_sent_and_limits_are_read_once_per_table():
+    auth = _Dict(response=_Resp({"name": "short"}))
+    svc.watch(auth)
+    token = svc.begin()
+    auth.make_request("POST", URL, json={"name": "short", "sys_name": "x" * 200})
+    reads = auth.gets
+    auth.make_request("PATCH", URL + "/x", json={"name": "short"})
+    svc.end(token)
+    assert auth.writes == 2 and auth.gets == reads
+
+
+def test_an_unreadable_dictionary_never_blocks_and_is_not_cached():
+    auth = _Dict(fail=True)
+    svc.watch(auth)
+    token = svc.begin()
+    auth.make_request("POST", URL, json={"name": NAME})  # sent, unchecked
+    notes = svc.end(token)
+    assert auth.writes == 1
+    assert svc._LIMITS == {}
+    # ...and the after-check still reports the cut it can see.
+    assert [n["field"] for n in notes] == ["name"]
+
+
+def test_an_inherited_limit_applies():
+    limits = svc._limits(_Dict().make_request, "https://test.service-now.com", "sys_script")
+    assert limits == {"sys_name": 255, "name": 40}
+    assert svc.too_long({"sys_name": "y" * 256}, limits)[0]["max_length"] == 255
