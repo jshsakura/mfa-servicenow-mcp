@@ -440,6 +440,19 @@ def test_a_warning_the_cap_left_out_is_still_listed_later(tmp_path):
     assert [g["msg"] for g in second["console"]["top"]] == [left_out]
 
 
+def test_reply_blocks_drop_nulls_and_empty_lists_but_keep_zero_counts(tmp_path):
+    """`source: null, line: null, frame: null` rode on almost every console group."""
+    out = report.compact(
+        {"events": [_console(1, 1, "boom")], "frames": {"observed": 0}},
+        artifacts_dir=str(tmp_path / "w"),
+    )
+
+    assert out["console"]["top"] == [{"level": "error", "msg": "boom", "count": 1}]
+    assert out["console"]["warnings"] == 0 and out["console"]["groups_omitted"] == 0
+    assert out["network"] == {"xhr": 0, "failed": 0}
+    assert "1 console error(s): boom" in out["verdict"]
+
+
 def test_compact_reports_dropped_events_rather_than_hiding_truncation():
     raw = {"url": "u", "seq": 500, "dropped": 120, "events": []}
 
