@@ -343,6 +343,103 @@ def test_compact_writes_bodies_to_disk_and_returns_only_a_path(tmp_path):
     assert len(saved) == 2
 
 
+def _page_chatter(seq):
+    return [
+        _console(
+            seq, 1, 'getMessage (key="5 new notifications received"): synchronous use', "warn"
+        ),
+        _console(seq + 1, 2, "Requested userPref : glide.ui.date_format does not exist!!!", "warn"),
+    ]
+
+
+def test_a_warning_already_listed_in_this_window_is_counted_not_repeated(tmp_path):
+    """Platform chatter rode on nearly every reply: 19% of all debug output, measured."""
+    window = str(tmp_path / "w")
+    first = report.compact({"events": _page_chatter(1)}, artifacts_dir=window)
+    assert len(first["console"]["top"]) == 2
+
+    # The digit in the notification count differs; it is still the same warning.
+    again = _page_chatter(10)
+    again[0]["msg"] = again[0]["msg"].replace("5", "7")
+    second = report.compact(
+        {"events": again + [_console(20, 3, "boom"), _console(21, 4, "brand new", "warn")]},
+        artifacts_dir=window,
+    )
+
+    console = second["console"]
+    assert console["warnings"] == 3 and console["warnings_already_shown"] == 2
+    assert [g["msg"] for g in console["top"]] == ["boom", "brand new"]
+
+
+def test_an_error_is_listed_again_on_every_reply(tmp_path):
+    """A persisting error is what a caller verifying a fix needs to see again."""
+    window = str(tmp_path / "w")
+    for _ in range(2):
+        out = report.compact({"events": [_console(1, 1, "boom")]}, artifacts_dir=window)
+        assert out["console"]["top"][0]["msg"] == "boom"
+        assert "warnings_already_shown" not in out["console"]
+
+
+def test_only_familiar_warnings_leave_a_one_line_console_and_a_clean_verdict(tmp_path):
+    window = str(tmp_path / "w")
+    report.compact({"events": _page_chatter(1)}, artifacts_dir=window)
+
+    out = report.compact(
+        {"events": _page_chatter(5), "frames": {"observed": 0}}, artifacts_dir=window
+    )
+
+    assert out["console"] == {"errors": 0, "warnings": 2, "warnings_already_shown": 2}
+    assert "network" not in out
+    assert out["verdict"].startswith("No browser errors")
+
+
+def test_another_window_or_no_window_still_lists_the_warning(tmp_path):
+    report.compact({"events": _page_chatter(1)}, artifacts_dir=str(tmp_path / "a"))
+
+    other = report.compact({"events": _page_chatter(1)}, artifacts_dir=str(tmp_path / "b"))
+    summary = report.summarize_console(_page_chatter(1), limit=None)
+    unkeyed = [report._fold_known_warnings(summary, "") for _ in range(2)]
+
+    for console in [other["console"], *unkeyed]:
+        assert len(console["top"]) == 2
+        assert "warnings_already_shown" not in console
+
+
+def test_a_new_warning_takes_the_slot_a_familiar_one_gave_up(tmp_path):
+    """Folding runs before the cap, so the cap no longer hides the new one."""
+    window = str(tmp_path / "w")
+    familiar = [
+        _console(i * 10 + j, 1, f"old warning {chr(97 + i)}", "warn")
+        for i in range(report.MAX_CONSOLE_GROUPS)
+        for j in range(3)
+    ]
+    report.compact({"events": familiar}, artifacts_dir=window)
+
+    out = report.compact(
+        {"events": familiar + [_console(999, 2, "new warning", "warn")]}, artifacts_dir=window
+    )
+
+    assert [g["msg"] for g in out["console"]["top"]] == ["new warning"]
+    assert out["console"]["groups_omitted"] == 0
+
+
+def test_a_warning_the_cap_left_out_is_still_listed_later(tmp_path):
+    """Only what was actually shown counts as told."""
+    window = str(tmp_path / "w")
+    many = [
+        _console(i, 1, f"warning {chr(97 + i)}", "warn")
+        for i in range(report.MAX_CONSOLE_GROUPS + 1)
+    ]
+    first = report.compact({"events": many}, artifacts_dir=window)
+    assert first["console"]["groups_omitted"] == 1
+    listed = {g["msg"] for g in first["console"]["top"]}
+    (left_out,) = {e["msg"] for e in many} - listed
+
+    second = report.compact({"events": many}, artifacts_dir=window)
+
+    assert [g["msg"] for g in second["console"]["top"]] == [left_out]
+
+
 def test_compact_reports_dropped_events_rather_than_hiding_truncation():
     raw = {"url": "u", "seq": 500, "dropped": 120, "events": []}
 

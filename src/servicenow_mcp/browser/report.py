@@ -76,6 +76,18 @@ SERVER_LOG_NOTE = (
 )
 _SERVER_NOTE_TOLD: set = set()
 
+# Console WARNING groups already listed in this window, by artifacts_dir.
+# Measured over a week of real sessions: ServiceNow's own page chatter
+# (getMessage "synchronous use not supported", missing userPref, a second
+# sn-translate, ExperimentationSDK) rides on nearly every reply, and repeating
+# a warning the caller has already seen was 19% of ALL debug-window output.
+# So a warning group is listed once per window; after that only its count
+# remains (``warnings_already_shown``) and the full text stays in the artifacts
+# file. ERRORS are never folded: a persisting error is exactly what a caller
+# verifying a fix needs to see again. No window key ("") folds nothing — there
+# is no way to know what that caller was shown.
+_WARNINGS_TOLD: Dict[str, set] = {}
+
 # Two identical calls further apart than this are a user clicking twice on
 # purpose, not a double-submit bug.
 DUPLICATE_WINDOW_MS = 5_000
@@ -104,7 +116,9 @@ def _path_of(url: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def summarize_console(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def summarize_console(
+    events: Sequence[Dict[str, Any]], *, limit: Optional[int] = MAX_CONSOLE_GROUPS
+) -> Dict[str, Any]:
     groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
     errors = warnings = 0
 
@@ -138,11 +152,12 @@ def summarize_console(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     # Errors first: a warning that repeats more must not push the one error
     # out of the groups shown — or out of the verdict's detail.
     ranked.sort(key=lambda item: item["level"] != "error")
+    shown = ranked if limit is None else ranked[:limit]
     return {
         "errors": errors,
         "warnings": warnings,
-        "top": ranked[:MAX_CONSOLE_GROUPS],
-        "groups_omitted": max(0, len(ranked) - MAX_CONSOLE_GROUPS),
+        "top": shown,
+        "groups_omitted": len(ranked) - len(shown),
     }
 
 
@@ -359,6 +374,43 @@ def write_artifacts(directory: str, events: Sequence[Dict[str, Any]]) -> Optiona
     return path
 
 
+def _fold_known_warnings(console: Dict[str, Any], artifacts_dir: str) -> Dict[str, Any]:
+    """Drop warning groups this window already listed; keep their count.
+
+    Folding happens on the ranked groups, so a NEW warning that the cap would
+    have pushed out behind a familiar one now gets its slot.
+    """
+    ranked = list(console.get("top") or [])
+    out = dict(console)
+    if not artifacts_dir:
+        out["top"] = ranked[:MAX_CONSOLE_GROUPS]
+        out["groups_omitted"] = len(ranked) - len(out["top"])
+        return out
+    told = _WARNINGS_TOLD.setdefault(artifacts_dir, set())
+    kept: List[Dict[str, Any]] = []
+    folded_events = folded_groups = 0
+    for group in ranked:
+        if group.get("level") != "warn":
+            kept.append(group)
+            continue
+        key = (group.get("level"), _normalize_message(str(group.get("msg") or "")))
+        if key in told:
+            folded_events += _whole(group.get("count"))
+            folded_groups += 1
+            continue
+        kept.append(group)
+    out["top"] = kept[:MAX_CONSOLE_GROUPS]
+    out["groups_omitted"] = len(kept) - len(out["top"])
+    # Only what was actually listed counts as told: a group the cap left out
+    # was never seen, so it stays eligible for a later reply.
+    for group in out["top"]:
+        if group.get("level") == "warn":
+            told.add((group.get("level"), _normalize_message(str(group.get("msg") or ""))))
+    if folded_groups:
+        out["warnings_already_shown"] = folded_events
+    return out
+
+
 def _whole(value: Any) -> int:
     """A count from the page, or 0 — never an exception.
 
@@ -381,7 +433,7 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
     events: Iterable[Dict[str, Any]] = raw.get("events") or []
     events = [event for event in events if isinstance(event, dict)]
 
-    console = summarize_console(events)
+    console = _fold_known_warnings(summarize_console(events, limit=None), artifacts_dir)
     network = summarize_network(events)
     page_messages = summarize_page_messages(events)
     watched = float(raw.get("watched_seconds") or 0.0)
@@ -414,9 +466,12 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
     # A clean pass is fully said by the verdict line (which carries the XHR
     # count); the all-zero blocks only restated it. Anything non-zero — or an
     # unread buffer, where zero would be a claim nobody checked — keeps both.
+    # Warnings this window has already listed do not make a pass unclean: their
+    # count still rides in a one-line console block below, the text does not.
+    new_warnings = _whole(console.get("warnings")) - _whole(console.get("warnings_already_shown"))
     clean = (
         not console.get("errors")
-        and not console.get("warnings")
+        and not new_warnings
         and not network.get("failed")
         and not network.get("duplicates")
         and not page_messages.get("errors")
@@ -424,6 +479,12 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
     if not clean or raw.get("events_unread") or unobserved or census_missing:
         report["console"] = console
         report["network"] = network
+    elif console.get("warnings_already_shown"):
+        report["console"] = {
+            "errors": 0,
+            "warnings": console.get("warnings"),
+            "warnings_already_shown": console.get("warnings_already_shown"),
+        }
     if unobserved:
         report["frames_unobserved"] = unobserved[:MAX_ANOMALIES]
     if page_messages.get("errors"):
