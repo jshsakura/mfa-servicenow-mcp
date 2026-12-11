@@ -158,7 +158,7 @@ class _BrowserWorker:
             if _endpoint_alive(endpoint):
                 return cached
             self._invalidate(endpoint)
-        browser = self.ensure_pw().chromium.connect_over_cdp(endpoint)
+        browser = leave_dialogs_to_their_owner(self.ensure_pw().chromium.connect_over_cdp(endpoint))
         self._browsers[endpoint] = browser
         return browser
 
@@ -179,6 +179,30 @@ class _BrowserWorker:
             except Exception:  # noqa: BLE001 - best-effort shutdown
                 pass
             self._pw = None
+
+
+def _leave_dialog(dialog: Any) -> None:
+    """Hold a dialog this connection did not raise: neither accept nor dismiss."""
+
+
+def leave_dialogs_to_their_owner(browser: Any) -> Any:
+    """Stop this connection from cancelling dialogs that belong to someone else.
+
+    Playwright cancels any confirm() its connection has no listener for, on
+    the driver, at once. Every session sharing the window keeps a warm
+    connection, so a confirm that one act was about to accept was already
+    cancelled by an idle neighbour: measured live 12 of 12 with a second
+    connection, and the action ("Review 단계로 전환하시겠습니까?") silently
+    did not happen. A listener that does nothing turns that off: the acting
+    connection accepts (6 of 6), and with nobody acting the dialog stays up
+    for the person at the window, as it would with no automation attached.
+    """
+    for context in list(getattr(browser, "contexts", None) or []):
+        try:
+            context.on("dialog", _leave_dialog)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Could not hold dialogs on a context: %s", exc)
+    return browser
 
 
 def _is_connected(browser: Any) -> bool:
@@ -285,7 +309,7 @@ def cdp_browser(endpoint: str) -> Iterator[Any]:
     from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
     with sync_playwright() as pw:
-        browser = pw.chromium.connect_over_cdp(endpoint)
+        browser = leave_dialogs_to_their_owner(pw.chromium.connect_over_cdp(endpoint))
         try:
             yield browser
         finally:

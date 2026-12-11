@@ -833,6 +833,20 @@ def settles_after(steps: Sequence[Dict[str, Any]], index: int) -> bool:
 _NAVIGATING = frozenset({"goto", "reload"})
 
 
+def cancelled_dialog(dialogs: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """Why a step's dialog was cancelled under it, or None if every one was accepted."""
+    for dialog in dialogs:
+        if not dialog.get("accepted"):
+            return (
+                f"The page asked {dialog.get('type')} {dialog.get('message')!r} and it was "
+                "CANCELLED before this call could accept it, so the action did not happen. "
+                "Another session connected to this window cancels dialogs it does not "
+                "handle (one on an older server version): /mcp reconnect it, then run "
+                "this step again."
+            )
+    return None
+
+
 def wait_ends_on_settle(steps: Sequence[Dict[str, Any]], index: int) -> bool:
     """Whether the `wait` at step *index* (1-based) may end once the page settles.
 
@@ -1485,6 +1499,7 @@ def act(
                 failure: Optional[Dict[str, Any]] = None
                 for index, step in enumerate(steps, start=1):
                     started = time.time()
+                    dialogs_before = len(dialogs)
                     entry: Dict[str, Any] = {
                         "step": index,
                         "action": step["action"],
@@ -1498,6 +1513,11 @@ def act(
                                 _run_step(page, step, index, step_session, allow_server_script)
                             )
                         entry["ok"] = True
+                        cancelled = cancelled_dialog(dialogs[dialogs_before:])
+                        if cancelled:
+                            # The step "worked" but what it asked for did not
+                            # happen; waiting on its result would only time out.
+                            raise ActionError(cancelled, index=index)
                         if settles_after(steps, index):
                             entry.update(_settle(page))
                     except ActionError as exc:
