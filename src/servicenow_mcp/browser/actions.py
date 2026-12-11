@@ -316,6 +316,61 @@ _ATTR_EQUALS = re.compile(r"""\[\s*([\w-]+)\s*([*^$|~]?=)\s*(["'])(.*?)\3\s*\]""
 _NTH_SUFFIX = re.compile(r"\s*>>\s*nth=(-?\d+)\s*$")
 
 
+FIELD_PREFIX = "field="
+_FIELD_NAME = re.compile(r"^[\w.:-]+$")
+_DOTTED_ID = re.compile(r"^#([\w-]+(?:\.[\w-]+)+)$")
+
+
+def field_selector(name: str) -> str:
+    """CSS for the input a user types into for field *name*, in any ServiceNow UI.
+
+    Measured on PDI (incident form, portal form page, catalog item): classic
+    controls are ``<table>.<name>`` and, for references, the visible
+    ``sys_display.<table>.<name>``; portal and catalog variables are
+    ``sp_formfield_<name>``, one each; a classic journal field takes input in the
+    activity stream box. Hidden copies match too, and the resolver takes the
+    visible one — the same rule as every other selector.
+    """
+    n = name.replace('"', "")
+    return ", ".join(
+        [
+            f'input[id$=".{n}"]:not([type=hidden])',
+            f'select[id$=".{n}"]',
+            f'textarea[id$=".{n}"]',
+            f'[id="sp_formfield_{n}"]',
+            f'[data-stream-text-input="{n}"]',
+        ]
+    )
+
+
+def step_selector(selector: str) -> str:
+    """What a step's selector resolves as: a snapshot ref, a field name, or as given.
+
+    ``field=caller_id`` is the field name ``screen`` reports, so a caller that
+    read the screen never has to learn the DOM to type into it.
+    """
+    if selector.startswith(FIELD_PREFIX):
+        name = selector[len(FIELD_PREFIX) :].strip()
+        if not _FIELD_NAME.match(name):
+            raise ValueError(
+                f"field= takes a field name as screen lists it (e.g. field=caller_id), got {name!r}."
+            )
+        return field_selector(name)
+    return as_selector(selector)
+
+
+def dotted_id_selector(selector: str) -> Optional[str]:
+    """``#incident.short_description`` read as the id it names, or None.
+
+    Classic ServiceNow ids contain dots, so the CSS a caller writes for one
+    parses as an id plus classes and matches nothing. Only a fallback: tried when
+    the selector as written matched nothing, because ``#a.b`` is also valid CSS
+    for id a with class b.
+    """
+    match = _DOTTED_ID.match(selector.strip())
+    return f'[id="{match.group(1)}"]' if match else None
+
+
 def caseless_selector(selector: str) -> Optional[str]:
     """The same selector with every quoted attribute value compared ignoring case.
 
@@ -383,6 +438,7 @@ def _resolve_locator(
         return _resolve_ref(page, selector)
     deadline = time.time() + max(0.0, timeout_ms / 1000.0)
     relaxed = caseless_selector(selector)
+    as_id = dotted_id_selector(selector)
     hidden = 0
     while True:
         hidden = 0
@@ -402,6 +458,18 @@ def _resolve_locator(
             if visible is not None:
                 return visible
             hidden += matches.count()
+        if not seen and as_id:
+            for target in _targets(page):
+                if _has(target, as_id):
+                    if notes is not None:
+                        notes["matched_as_id"] = as_id
+                    return _resolve_locator(
+                        page,
+                        as_id,
+                        max(0, int((deadline - time.time()) * 1000)),
+                        need_visible=need_visible,
+                        notes=notes,
+                    )
         if not seen and relaxed:
             # Same wait, same deadline: only what counts as a match is wider, and
             # only to one element. Said in the step, so the caller fixes its label.
@@ -707,13 +775,13 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
         normalized.append(
             {
                 "action": name,
-                "selector": (as_selector(str(selector)) if selector else None),
+                "selector": (step_selector(str(selector)) if selector else None),
                 "value": (None if raw.get("value") is None else str(raw.get("value"))),
                 "key": (str(raw["key"]) if raw.get("key") else None),
                 "ms": max(0, min(int(raw.get("ms") or 0), MAX_WAIT_MS)),
                 "timeout_ms": max(100, min(timeout_ms, MAX_STEP_TIMEOUT_MS)),
                 "state": state,
-                "to": (as_selector(str(raw["to"])) if raw.get("to") else None),
+                "to": (step_selector(str(raw["to"])) if raw.get("to") else None),
             }
         )
     return normalized
@@ -896,6 +964,63 @@ def _expect(page: Any, step: Dict[str, Any], index: int) -> Dict[str, Any]:
                 index=index,
             )
         time.sleep(_RESOLVE_POLL_S)
+
+
+_SELECT2_INFO = """el => (el.tagName === 'SELECT' && el.classList.contains('select2-offscreen') && el.id)
+  ? {id: el.id, options: [...el.options].map(o => [o.value, o.text.trim()])} : null"""
+
+
+def _select2_choose(locator: Any, value: str, timeout_ms: int) -> Optional[Dict[str, Any]]:
+    """Choose an option on a portal select2 field the way a person does, or None.
+
+    A Service Portal choice field is a select2 widget: the real <select> sits
+    off screen, and setting it — select_option, a change event, even jQuery —
+    leaves g_form unchanged (measured on PDI: urgency stayed 3). Opening the
+    widget and clicking the option updated g_form and re-ran the onChange
+    scripts (priority recalculated). ``value`` may be the stored value or the
+    label; anything else is refused with the options, nothing clicked.
+    """
+    try:
+        info = locator.evaluate(_SELECT2_INFO)
+    except Exception:  # noqa: BLE001 - not an element we can read: plain select path
+        return None
+    if not info:
+        return None
+    options = info["options"]
+    label = next((t for v, t in options if v == value), None) or next(
+        (t for _v, t in options if t == value), None
+    )
+    if label is None:
+        shown = ", ".join(f"{v}={t}" for v, t in options[:20])
+        raise ValueError(f"'{value}' is not an option here. Options (value=label): {shown}")
+    # From the element's own frame: a chained locator searches INSIDE the select,
+    # and the widget and its dropdown are elsewhere in the document.
+    frame = locator.element_handle(timeout=timeout_ms).owner_frame()
+    frame.locator(f'[id="s2id_{info["id"]}"] .select2-choice').first.click(timeout=timeout_ms)
+    results = frame.locator(".select2-drop-active .select2-result-label")
+    results.filter(has_text=re.compile("^" + re.escape(label) + "$")).first.click(
+        timeout=timeout_ms
+    )
+    return {"via": "select2", "chose": label}
+
+
+def _check_option(locator: Any, value: str) -> None:
+    """Refuse at once, with the options, a value a <select> does not have.
+
+    select_option otherwise waits out the whole step timeout for an option that
+    will never appear. Only a refusal when the options were read and none has
+    this value or label; anything unreadable is left to select_option.
+    """
+    try:
+        options = locator.evaluate(
+            "el => el.tagName === 'SELECT' ? [...el.options].map(o => [o.value, o.text.trim()]) : null"
+        )
+    except Exception:  # noqa: BLE001
+        return
+    if not options or any(value in (v, t) for v, t in options):
+        return
+    shown = ", ".join(f"{v}={t}" for v, t in options[:20])
+    raise ValueError(f"'{value}' is not an option here. Options (value=label): {shown}")
 
 
 def _target_of(locator: Any) -> Optional[Dict[str, Any]]:
@@ -1169,8 +1294,9 @@ def _run_step(
     except LookupError as exc:
         raise ActionError(
             f"No element matched '{selector}' within {timeout_ms}ms "
-            "(searched the page and every frame). snapshot='page' lists what is there, "
-            "with refs to act on.",
+            "(searched the page and every frame). screen in this reply lists the form "
+            "fields (target one with field=<name>) and buttons; snapshot='page' lists "
+            "every element with refs.",
             index=index,
             near=near_matches(page, selector),
         ) from exc
@@ -1217,7 +1343,12 @@ def _run_step(
         elif name == "fill":
             locator.fill(step["value"], timeout=timeout_ms)
         elif name == "select":
-            locator.select_option(step["value"], timeout=timeout_ms)
+            via = _select2_choose(locator, step["value"] or "", timeout_ms)
+            if via:
+                notes.update(via)
+            else:
+                _check_option(locator, step["value"] or "")
+                locator.select_option(step["value"], timeout=timeout_ms)
         elif name == "check":
             locator.check(timeout=timeout_ms)
         elif name == "uncheck":

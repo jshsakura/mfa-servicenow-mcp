@@ -31,7 +31,7 @@ from .login import bring_forward_for_sign_in
 from .probe import PROBE_SCRIPT, dirty_script, drain_script, presence_script
 from .quiet_tab import open_tab, show_if_watched
 from .session import read_effective_user
-from .sn_screen import read_screen
+from .sn_screen import read_screen_whole
 from .snapshot import take as take_snapshot
 from .tab_owner import claimed_by_others, drop_pin, write_pin
 from .window import WindowState
@@ -807,7 +807,7 @@ def capture(
                 # The platform's own structure (form fields, list, buttons,
                 # messages) — what an evaluate was being written for. Whole on
                 # an inspect: a read is a request to look.
-                screen = read_screen(page)
+                screen = read_screen_whole(page)
                 shot, shot_note = _screenshot(
                     page,
                     mode=screenshot,

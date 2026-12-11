@@ -119,6 +119,16 @@ SCREEN_SCRIPT = r"""
         if (!ctrl) flags.push('read-only?');
         else if (call(() => gf.isReadOnly(gf.getGlideUIElement(name), ctrl))) flags.push('read-only');
       } else if (call(() => gf.isReadOnly(name))) flags.push('read-only');
+      if (where === 'portal') {
+        // Portal text fields commit to g_form on blur (measured: typed text read
+        // back as "" until Tab). The box and g_form disagreeing is said, or a
+        // fill that worked reads as one that did not.
+        const box = document.getElementById('sp_formfield_' + name);
+        const typed = box && box.tagName !== 'SELECT' && box.type !== 'checkbox' && typeof box.value === 'string' ? box.value : null;
+        if (typed && typed !== String(raw == null ? '' : raw) && typed !== String(shownValue == null ? '' : shownValue)) {
+          flags.push(`typed ${JSON.stringify(clip(typed, 40))} not committed, Tab commits`);
+        }
+      }
       if (offTab) flags.push('other tab');
       if (journal) flags.push('journal, activity stream');
       if (flags.length) line += ' [' + flags.join(', ') + ']';
@@ -288,6 +298,26 @@ def _field_name(line: str) -> str:
 _LAST_SCREEN: Dict[str, Dict[str, Any]] = {}
 
 
+def _url_key(page: Any) -> str:
+    try:
+        return str(page.url).split("#", 1)[0]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def read_screen_whole(page: Any) -> Dict[str, Any]:
+    """read_screen, always whole, remembered so the next act can send a diff.
+
+    For inspect: a read is a request to look, so it is never a diff — but what
+    the caller has now seen is the baseline the following act compares to.
+    """
+    screen = read_screen(page)
+    key = _url_key(page)
+    if key and "unread" not in screen:
+        _LAST_SCREEN[key] = screen
+    return screen
+
+
 def read_screen_delta(page: Any) -> Dict[str, Any]:
     """read_screen, but a form already reported at this URL comes back as a diff.
 
@@ -296,9 +326,8 @@ def read_screen_delta(page: Any) -> Dict[str, Any]:
     moves one value costs one line, not the whole form.
     """
     screen = read_screen(page)
-    try:
-        key = str(page.url).split("#", 1)[0]
-    except Exception:  # noqa: BLE001
+    key = _url_key(page)
+    if not key or "unread" in screen:
         return screen
     previous = _LAST_SCREEN.get(key)
     _LAST_SCREEN[key] = screen

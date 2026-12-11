@@ -274,3 +274,36 @@ def test_portal_form_reads_through_getglideform_and_names_the_widgets(browser):
     assert out["portal"]["widgets"] == ["Form"]
     assert "Save" in out["buttons"] and "Profile menu" not in out["buttons"]
     assert out["messages"] == ["Required information Caller"]
+
+
+def test_an_inspect_read_is_whole_and_becomes_the_baseline_for_the_next_act():
+    sn_screen._LAST_SCREEN.clear()
+    frame = _Frame(_form(['State (state) = "New" <1>', 'Caller (caller_id) = "alice"']))
+    page = _Page(frame)
+    assert len(sn_screen.read_screen_whole(page)["form"]["fields"]) == 2
+
+    frame.part = _form(['State (state) = "In Progress" <2>', 'Caller (caller_id) = "alice"'])
+    out = read_screen_delta(page)["form"]
+
+    assert out["fields"] == ['State (state) = "In Progress" <2>']
+    assert out["fields_unchanged"] == 1
+
+
+def test_an_unread_screen_never_becomes_the_baseline():
+    sn_screen._LAST_SCREEN.clear()
+    page = _Page(_Frame(raises=True))
+    sn_screen.read_screen_whole(page)
+    assert sn_screen._LAST_SCREEN == {}
+
+
+PORTAL_TYPED = PORTAL_FORM.replace(
+    "<button>Save</button>",
+    '<input id="sp_formfield_caller_id" value="ali"><button>Save</button>',
+)
+
+
+def test_portal_text_typed_but_not_yet_committed_is_said(browser):
+    # Measured: portal fields commit to g_form on blur; until then g_form reads "".
+    form = _run(browser, PORTAL_TYPED)["form"]
+
+    assert 'typed "ali" not committed, Tab commits' in _field(form, "caller_id")

@@ -241,7 +241,7 @@ class DebugAction(BaseModel):
     ]
     selector: Optional[str] = Field(
         default=None,
-        description="A snapshot ref (e5), CSS, text=..., or xpath=... Frames are searched too.",
+        description="field=<name> from screen, a snapshot ref (e5), CSS, text=..., or xpath=... Frames searched too.",
     )
     value: Optional[str] = Field(
         default=None,

@@ -1,0 +1,146 @@
+"""field=<name>, classic dotted ids, and choosing an option on any ServiceNow form.
+
+The Chromium half runs real actions code against DOM in the shapes measured on
+a PDI: classic ids are ``<table>.<name>`` (reference input ``sys_display.*``),
+portal and catalog fields are ``sp_formfield_<name>``, and a portal choice is a
+select2 widget whose real <select> is off screen — setting that select left
+g_form unchanged; only opening the widget and clicking the option worked.
+"""
+
+import types
+from typing import Any, Iterator
+
+import pytest
+
+from servicenow_mcp.browser import actions
+from servicenow_mcp.browser.actions import (
+    _check_option,
+    _resolve_locator,
+    _select2_choose,
+    dotted_id_selector,
+    step_selector,
+)
+
+
+def test_field_prefix_becomes_a_selector_for_every_ui():
+    css = step_selector("field=caller_id")
+    for part in (
+        'input[id$=".caller_id"]:not([type=hidden])',
+        'select[id$=".caller_id"]',
+        '[id="sp_formfield_caller_id"]',
+        '[data-stream-text-input="caller_id"]',
+    ):
+        assert part in css
+
+
+def test_field_prefix_refuses_what_is_not_a_field_name():
+    with pytest.raises(ValueError, match="field=caller_id"):
+        step_selector("field=caller id")
+
+
+def test_refs_and_plain_selectors_are_unchanged():
+    assert step_selector("e5") == "aria-ref=e5"
+    assert step_selector("#sysverb_insert") == "#sysverb_insert"
+
+
+def test_normalize_rewrites_field_selectors():
+    (step,) = actions.normalize([{"action": "fill", "selector": "field=number", "value": "x"}])
+    assert '[id="sp_formfield_number"]' in step["selector"]
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        ("#incident.short_description", '[id="incident.short_description"]'),
+        ("#sys_display.incident.caller_id", '[id="sys_display.incident.caller_id"]'),
+        ("#sysverb_insert", None),
+        ("#a .b", None),
+    ],
+)
+def test_dotted_id_reading(selector, expected):
+    assert dotted_id_selector(selector) == expected
+
+
+# ---------------------------------------------------------------- real Chromium
+
+FORM = """<!doctype html><html><body>
+<input id="incident.short_description">
+<input id="incident.caller_id" type="hidden">
+<input id="sys_display.incident.caller_id">
+<div id="label.incident.caller_id">Caller</div>
+<select id="incident.state"><option value="1">New</option><option value="2">In Progress</option></select>
+<input id="sp_formfield_number">
+<select id="sp_formfield_urgency" class="select2-offscreen" aria-hidden="true" tabindex="-1"
+  style="position:absolute;left:-10000px">
+  <option value="1">1 - High</option><option value="3" selected>3 - Low</option></select>
+<div id="s2id_sp_formfield_urgency"><a class="select2-choice">3 - Low</a></div>
+<script>
+window.chosen = null;
+document.querySelector('#s2id_sp_formfield_urgency .select2-choice').addEventListener('click', () => {
+  const drop = document.createElement('div');
+  drop.className = 'select2-drop select2-drop-active';
+  for (const [v, t] of [['1', '1 - High'], ['3', '3 - Low']]) {
+    const d = document.createElement('div');
+    d.className = 'select2-result-label'; d.textContent = t;
+    d.addEventListener('click', () => { window.chosen = v; drop.remove(); });
+    drop.appendChild(d);
+  }
+  document.body.appendChild(drop);
+});
+</script></body></html>"""
+
+
+@pytest.fixture(scope="module")
+def page() -> Iterator[Any]:
+    sync_api = pytest.importorskip("playwright.sync_api")
+    if not isinstance(sync_api, types.ModuleType) or not getattr(sync_api, "__file__", None):
+        pytest.skip("playwright.sync_api is a test stub, not the real package")
+    with sync_api.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception as exc:  # noqa: BLE001 - no browser installed (CI)
+            pytest.skip(f"Chromium not available: {exc}")
+        pg = browser.new_page()
+        pg.set_content(FORM)
+        yield pg
+        browser.close()
+
+
+def _id_of(page, selector):
+    loc = _resolve_locator(page, step_selector(selector), 1000, need_visible=True)
+    return loc.evaluate("e => e.id")
+
+
+def test_field_reaches_the_visible_input_never_the_hidden_value_or_the_label(page):
+    assert _id_of(page, "field=caller_id") == "sys_display.incident.caller_id"
+    assert _id_of(page, "field=short_description") == "incident.short_description"
+    assert _id_of(page, "field=number") == "sp_formfield_number"
+
+
+def test_a_classic_dotted_id_written_as_css_still_finds_its_element(page):
+    notes = {}
+    loc = _resolve_locator(
+        page, "#incident.short_description", 1000, need_visible=True, notes=notes
+    )
+    assert loc.evaluate("e => e.id") == "incident.short_description"
+    assert notes["matched_as_id"] == '[id="incident.short_description"]'
+
+
+def test_a_portal_choice_is_chosen_through_the_widget_by_value_or_label(page):
+    loc = page.locator("#sp_formfield_urgency")
+    assert _select2_choose(loc, "1", 2000) == {"via": "select2", "chose": "1 - High"}
+    assert page.evaluate("window.chosen") == "1"
+    assert _select2_choose(loc, "3 - Low", 2000) == {"via": "select2", "chose": "3 - Low"}
+    assert page.evaluate("window.chosen") == "3"
+
+
+def test_an_unknown_option_is_refused_at_once_with_the_options(page):
+    with pytest.raises(ValueError, match="1=1 - High"):
+        _select2_choose(page.locator("#sp_formfield_urgency"), "bogus", 2000)
+    with pytest.raises(ValueError, match="2=In Progress"):
+        _check_option(page.locator('[id="incident.state"]'), "Closed")
+    _check_option(page.locator('[id="incident.state"]'), "In Progress")  # label is fine
+
+
+def test_a_plain_select_is_not_treated_as_a_widget(page):
+    assert _select2_choose(page.locator('[id="incident.state"]'), "2", 1000) is None
