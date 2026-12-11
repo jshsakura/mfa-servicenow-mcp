@@ -33,7 +33,7 @@ from servicenow_mcp.resources.attachment_resources import (
 )
 from servicenow_mcp.resources.skill_resources import build_tool_to_skills_map, load_skills
 from servicenow_mcp.tools.sync_tools import set_instance_resolver
-from servicenow_mcp.utils import json_fast
+from servicenow_mcp.utils import json_fast, stored_value_check
 from servicenow_mcp.utils.chromium import check_chromium_install_hint
 from servicenow_mcp.utils.config import (
     ApiKeyConfig,
@@ -801,6 +801,7 @@ class ServiceNowMCP:
             self.config.instance_url,
             profile_label=self.active_instance_alias,
         )
+        stored_value_check.watch(self.auth_manager)
         self.instance_contexts: Dict[str, Dict[str, Any]] = self._build_instance_contexts()
         self.active_instance_meta = self._active_instance_meta()
         # The push path holds only the write target, so a promotion had no way to
@@ -979,13 +980,13 @@ class ServiceNowMCP:
                     timeout=self.config.timeout,
                     connect_timeout=self.config.connect_timeout,
                 )
+                peer_auth = AuthManager(config.auth, config.instance_url, profile_label=alias)
+                stored_value_check.watch(peer_auth)
                 contexts[alias] = {
                     "alias": alias,
                     "definition": definition,
                     "config": config,
-                    "auth_manager": AuthManager(
-                        config.auth, config.instance_url, profile_label=alias
-                    ),
+                    "auth_manager": peer_auth,
                 }
             except Exception as exc:  # noqa: BLE001 — isolate per-entry failures
                 # Broad on purpose (one broken peer must never kill startup), but
@@ -2061,9 +2062,13 @@ class ServiceNowMCP:
         # crashes MFA/SSO login flows. Whitelisted heavy DATA tools (no Playwright)
         # may opt into a worker thread to stream progress; see _invoke_impl.
         try:
-            result = await self._invoke_impl(
-                name, impl_func, call_config, call_auth_manager, params
-            )
+            cut_token = stored_value_check.begin()
+            try:
+                result = await self._invoke_impl(
+                    name, impl_func, call_config, call_auth_manager, params
+                )
+            finally:
+                cut_on_save = stored_value_check.end(cut_token)
             logger.debug(f"Raw result type from tool '{name}': {type(result)}")
             # Local write journal (append-only, ~/.mfa_servicenow_mcp/write_journal):
             # guards prevent accidents, the journal PROVES what happened. Only
@@ -2149,6 +2154,14 @@ class ServiceNowMCP:
             from servicenow_mcp.tools.sn_api import invalidate_read_cache
 
             invalidate_read_cache()
+        if cut_on_save and isinstance(result, dict):
+            # The write landed, but not as sent: a "Created 'X'" over a cut X
+            # sent the caller back with the same value three times.
+            result = {
+                **result,
+                "truncated_on_save": cut_on_save,
+                "truncated_note": stored_value_check.describe(cut_on_save),
+            }
         if isinstance(result, dict) and not self._is_read_only_call(name, arguments):
             with self._scoped_active_instance(cross_instance_ctx):
                 us_ctx = update_set_context(self, name, arguments, result)
