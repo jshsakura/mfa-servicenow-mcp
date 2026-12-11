@@ -31,6 +31,7 @@ from .login import bring_forward_for_sign_in
 from .probe import PROBE_SCRIPT, dirty_script, drain_script, presence_script
 from .quiet_tab import open_tab, show_if_watched
 from .session import read_effective_user
+from .sn_screen import read_screen
 from .snapshot import take as take_snapshot
 from .tab_owner import claimed_by_others, drop_pin, write_pin
 from .window import WindowState
@@ -803,6 +804,10 @@ def capture(
                 # Before the screenshot for the same reason as evaluate: the
                 # outline and the picture describe one moment.
                 outline = take_snapshot(page, snapshot) if snapshot else None
+                # The platform's own structure (form fields, list, buttons,
+                # messages) — what an evaluate was being written for. Whole on
+                # an inspect: a read is a request to look.
+                screen = read_screen(page)
                 shot, shot_note = _screenshot(
                     page,
                     mode=screenshot,
@@ -812,6 +817,7 @@ def capture(
                 return {
                     "evaluation": evaluation,
                     "snapshot": outline,
+                    "screen": screen,
                     "url": str(page.url),
                     "title": str(drained.get("title") or _page_title(page)),
                     "seq": int(drained.get("seq") or 0),

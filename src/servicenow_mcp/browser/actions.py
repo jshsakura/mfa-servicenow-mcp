@@ -88,6 +88,7 @@ from .probe import busy_script
 from .server_scripts import ACTIVATING_ACTIONS, ServerScriptBlocked
 from .server_scripts import rejection as script_rejection
 from .server_scripts import surface_for_url
+from .sn_screen import read_screen_delta
 from .snapshot import REF_PREFIX, as_selector
 from .snapshot import take as take_snapshot
 from .window import WindowState
@@ -1349,6 +1350,10 @@ def act(
 
                 drained = _drain(page, marks)
                 page_state = read_page_state(page)
+                # What the steps left on screen in the platform's terms, so the
+                # next move needs no eval and no screenshot. A record already
+                # reported at this URL comes back as the fields that changed.
+                screen = read_screen_delta(page)
                 # The page as the steps left it, so the next batch can point at
                 # what is there now without another round trip.
                 outline = take_snapshot(page, snapshot) if snapshot else None
@@ -1385,6 +1390,7 @@ def act(
                     "events_note": drained.get("events_note"),
                     "steps": results,
                     "page_state": page_state,
+                    "screen": screen,
                     "snapshot": outline,
                     "dialogs": dialogs,
                     "failed_step": (failure["step"] if failure else None),

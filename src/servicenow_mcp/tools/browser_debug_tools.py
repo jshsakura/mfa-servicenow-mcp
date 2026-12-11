@@ -304,8 +304,8 @@ class ActInDebugWindowParams(BaseModel):
     screenshot: str = Field(
         default="none",
         description=(
-            "none | viewport | full | element. Visual questions only: page_state already "
-            "gives focus, open options, dialogs, alerts as text. full may be one screen."
+            "none | viewport | full | element. Visual questions only: screen and page_state "
+            "already give fields, buttons, dialogs, messages as text. full may be one screen."
         ),
     )
     selector: Optional[str] = Field(
@@ -881,7 +881,7 @@ def _forget_cached_reads() -> None:
 @register_tool(
     name="inspect_debug_window",
     params=InspectDebugWindowParams,
-    description="Read the shared debug window: element outline with refs, console errors, XHR, screenshot, CSS, JS. Never opens one.",
+    description="Read the shared debug window: screen (form fields, buttons, list), outline with refs, console errors, XHR, screenshot, JS. Never opens one.",
     serialization="raw_dict",
     return_type=dict,
 )
@@ -1030,6 +1030,8 @@ def _inspect_debug_window(
 
     if raw.get("evaluation"):
         result["evaluation"] = raw["evaluation"]
+    if raw.get("screen"):
+        result["screen"] = raw["screen"]
 
     if len(params.styles) > MAX_STYLE_SELECTORS:
         result["styles_omitted"] = len(params.styles) - MAX_STYLE_SELECTORS
@@ -1133,7 +1135,7 @@ def _write_journal(
 @register_tool(
     name="act_in_debug_window",
     params=ActInDebugWindowParams,
-    description="Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Steps settle; wait_for a selector or JS condition.",
+    description="Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Returns screen (fields, buttons, list, messages): no eval needed to read the page.",
     serialization="raw_dict",
     return_type=dict,
 )
@@ -1393,6 +1395,8 @@ def _act_in_debug_window(
         # Focused field, open list/menu, dialogs, alerts — as text. This is what
         # a screenshot was being taken for after nearly every step.
         "page_state": raw.get("page_state") or {},
+        # Form fields / list / buttons / messages as the platform holds them.
+        "screen": raw.get("screen") or {},
         **report,
     }
     if failed_step is not None:
