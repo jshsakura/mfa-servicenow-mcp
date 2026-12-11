@@ -76,3 +76,43 @@ def test_an_idle_neighbour_without_the_hold_cancels_the_confirm():
 
 def test_with_the_hold_the_acting_connection_gets_to_accept():
     assert _confirm_results(other_holds_dialogs=True) == [True, True, True]
+
+
+def _page():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    if not hasattr(sync_api, "sync_playwright"):
+        pytest.skip("playwright.sync_api is a test stub, not the real package")
+    return sync_api
+
+
+def test_dialogs_are_answered_in_the_page_so_no_native_one_is_drawn():
+    from servicenow_mcp.browser.actions import quiet_dialogs, take_dialogs
+
+    sync_api = _page()
+    with sync_api.sync_playwright() as p:
+        try:
+            launched = p.chromium.launch(headless=True)
+        except Exception as exc:  # noqa: BLE001
+            pytest.skip(f"Chromium not available: {exc}")
+        try:
+            page = launched.new_page()
+            page.set_content("<iframe srcdoc='<p>x</p>'></iframe>")
+            native = []
+            page.on("dialog", lambda d: (native.append(d.message), d.dismiss()))
+            quiet_dialogs(page)
+            assert page.evaluate("confirm('Move to review?')") is True
+            assert page.frames[1].evaluate("prompt('n', 'd')") == "d"
+            page.evaluate("alert('saved')")
+            got = take_dialogs(page, restore=True)
+            assert [(d["type"], d["message"]) for d in got] == [
+                ("confirm", "Move to review?"),
+                ("alert", "saved"),
+                ("prompt", "n"),
+            ]
+            assert native == []
+            # Given back: the next confirm is the page's own again.
+            assert page.evaluate("confirm('by hand')") is False
+            assert native == ["by hand"]
+            assert take_dialogs(page, restore=True) == []
+        finally:
+            launched.close()

@@ -56,6 +56,12 @@ default is to dismiss it, which would silently cancel the very action that was
 just requested — so dialogs are ACCEPTED and reported. The window is on the
 user's screen and the click was explicit; pretending it did not happen is the
 one option that helps nobody.
+
+They are answered INSIDE the page (alert/confirm/prompt wrapped in every frame
+for the length of the batch, then given back), so the browser never draws its
+own dialog: a native one pulls the window in front of the user's work, and any
+other session's connection could cancel it before this one accepted. The CDP
+accept remains only for a document a step opened after the wrap went in.
 """
 
 import json
@@ -833,6 +839,53 @@ def settles_after(steps: Sequence[Dict[str, Any]], index: int) -> bool:
 _NAVIGATING = frozenset({"goto", "reload"})
 
 
+# Answered in the page, so the browser never draws its own dialog: a native
+# confirm() pulls the window in front of whatever the user is doing (it did,
+# live, while a probe accepted them over CDP). The CDP accept stays as the
+# fallback for a document this has not reached yet (one a step just opened).
+_QUIET_DIALOGS = """(() => {
+  if (window.__snQuietDialogs) return;
+  const log = [], orig = {alert: window.alert, confirm: window.confirm, prompt: window.prompt};
+  const note = (type, m) => log.push({type, message: String(m === undefined ? '' : m).slice(0, 200),
+    accepted: true, answered: 'in page'});
+  window.__snQuietDialogs = {log, orig};
+  window.alert = function (m) { note('alert', m); };
+  window.confirm = function (m) { note('confirm', m); return true; };
+  window.prompt = function (m, d) { note('prompt', m); return d === undefined ? '' : String(d); };
+})()"""
+
+_TAKE_DIALOGS = """(restore) => {
+  const q = window.__snQuietDialogs;
+  if (!q) return [];
+  const out = q.log.splice(0);
+  if (restore) { Object.assign(window, q.orig); delete window.__snQuietDialogs; }
+  return out;
+}"""
+
+
+def quiet_dialogs(page: Any) -> None:
+    """Answer alert/confirm/prompt inside every frame until :func:`take_dialogs` restores them."""
+    for frame in list(page.frames):
+        try:
+            frame.evaluate(_QUIET_DIALOGS)
+        except Exception as exc:  # noqa: BLE001 - a detached or cross-origin frame
+            logger.debug("Could not quiet dialogs in a frame: %s", exc)
+
+
+def take_dialogs(page: Any, *, restore: bool = False) -> List[Dict[str, Any]]:
+    """The dialogs answered in the page since the last take; ``restore`` gives them back."""
+    out: List[Dict[str, Any]] = []
+    for frame in list(page.frames):
+        try:
+            got = frame.evaluate(_TAKE_DIALOGS, restore)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Could not read quieted dialogs: %s", exc)
+            continue
+        if isinstance(got, list):
+            out.extend(d for d in got if isinstance(d, dict))
+    return out
+
+
 def cancelled_dialog(dialogs: Sequence[Dict[str, Any]]) -> Optional[str]:
     """Why a step's dialog was cancelled under it, or None if every one was accepted."""
     for dialog in dialogs:
@@ -1505,6 +1558,7 @@ def act(
                         "action": step["action"],
                         "selector": step["selector"],
                     }
+                    quiet_dialogs(page)
                     try:
                         if step["action"] == "wait" and wait_ends_on_settle(steps, index):
                             entry.update(_settled_wait(page, step["ms"]))
@@ -1513,6 +1567,7 @@ def act(
                                 _run_step(page, step, index, step_session, allow_server_script)
                             )
                         entry["ok"] = True
+                        dialogs.extend(take_dialogs(page))
                         cancelled = cancelled_dialog(dialogs[dialogs_before:])
                         if cancelled:
                             # The step "worked" but what it asked for did not
@@ -1536,6 +1591,9 @@ def act(
                     # that fires its XHR 300ms later is the common case.
                     time.sleep(settle_s)
 
+                # Hand the page its own dialogs back: one the user raises by
+                # hand later must ask them, not be answered for them.
+                dialogs.extend(take_dialogs(page, restore=True))
                 try:
                     page.remove_listener("dialog", _on_dialog)
                 except Exception as exc:  # noqa: BLE001
@@ -1590,6 +1648,9 @@ def act(
                     "skipped": max(0, len(steps) - len(results)),
                 }
             finally:
+                if page is not None:
+                    # Idempotent: the normal path has already restored them.
+                    take_dialogs(page, restore=True)
                 try:
                     if page is not None:
                         _set_activity(page, False)
