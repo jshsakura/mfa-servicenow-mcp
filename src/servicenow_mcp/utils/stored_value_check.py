@@ -69,7 +69,9 @@ def truncations(table: str, sent: Dict[str, Any], stored: Dict[str, Any]) -> Lis
         if not isinstance(value, str) or field not in stored:
             continue
         kept = _stored(stored[field])
-        if not isinstance(kept, str):
+        if not isinstance(kept, str) or not kept:
+            # Empty is not a cut. Whether it is a loss depends on the column
+            # (a journal field is empty after every write): differences() decides.
             continue
         if value.rstrip() == kept.rstrip() or len(kept) >= len(value.rstrip()):
             continue
@@ -77,6 +79,7 @@ def truncations(table: str, sent: Dict[str, Any], stored: Dict[str, Any]) -> Lis
             continue
         out.append(
             {
+                "kind": "truncated",
                 "table": table,
                 "sys_id": str(_stored(stored.get("sys_id")) or ""),
                 "field": field,
@@ -117,6 +120,54 @@ def _get_rows(original: Any, base: str, table: str, query: str, fields: str) -> 
     return rows if isinstance(rows, list) else None
 
 
+_CHAINS: Dict[tuple, List[str]] = {}
+_TYPES: Dict[tuple, Dict[str, str]] = {}
+
+
+def _chain(original: Any, base: str, table: str) -> Optional[List[str]]:
+    """*table* and its ancestors, nearest first; None when unread (not cached)."""
+    key = (base, table)
+    if key in _CHAINS:
+        return _CHAINS[key]
+    chain: List[str] = [table]
+    while len(chain) < 10:
+        rows = _get_rows(original, base, "sys_db_object", f"name={chain[-1]}", "super_class.name")
+        if rows is None:
+            return None
+        parent = str((rows[0] if rows else {}).get("super_class.name") or "")
+        if not parent or parent in chain:
+            break
+        chain.append(parent)
+    _CHAINS[key] = chain
+    return chain
+
+
+def _types(original: Any, base: str, table: str, fields: List[str]) -> Optional[Dict[str, str]]:
+    """{field: internal_type} for *fields*; None when unread. Nearest definition wins."""
+    known = _TYPES.setdefault((base, table), {})
+    missing = [f for f in fields if f not in known]
+    if missing:
+        chain = _chain(original, base, table)
+        if chain is None:
+            return None
+        rows = _get_rows(
+            original,
+            base,
+            "sys_dictionary",
+            f"nameIN{','.join(chain)}^elementIN{','.join(missing)}",
+            "name,element,internal_type",
+        )
+        if rows is None:
+            return None
+        for table_name in reversed(chain):
+            for row in rows:
+                if row.get("name") == table_name and row.get("element"):
+                    known[str(row["element"])] = str(row.get("internal_type") or "")
+        for f in missing:
+            known.setdefault(f, "")  # read, and not a column: never judged
+    return {f: known.get(f, "") for f in fields}
+
+
 def _limits(original: Any, base: str, table: str) -> Optional[Dict[str, int]]:
     """{field: max_length} of the varchar string columns a write to *table* can set.
 
@@ -127,15 +178,9 @@ def _limits(original: Any, base: str, table: str) -> Optional[Dict[str, int]]:
     key = (base, table)
     if key in _LIMITS:
         return _LIMITS[key]
-    chain: List[str] = [table]
-    while len(chain) < 10:
-        rows = _get_rows(original, base, "sys_db_object", f"name={chain[-1]}", "super_class.name")
-        if rows is None:
-            return None
-        parent = str((rows[0] if rows else {}).get("super_class.name") or "")
-        if not parent or parent in chain:
-            break
-        chain.append(parent)
+    chain = _chain(original, base, table)
+    if chain is None:
+        return None
     rows = _get_rows(
         original,
         base,
@@ -202,8 +247,126 @@ def _table_of(url: str) -> str:
     return path.split(_TABLE_API, 1)[1].split("/", 1)[0]
 
 
-def observe(method: str, url: str, kwargs: Dict[str, Any], response: Any) -> None:
-    """Record any cut in one write's response. Never raises, never reads twice."""
+# Empty after a successful write by design: a journal entry leaves its field,
+# a password is not returned.
+_NEVER_COMPARED = frozenset(
+    {"journal", "journal_input", "journal_list", "password", "password2", "user_password"}
+)
+# Stored in a canonical form the sent text rarely matches (timezone, padding,
+# units): only an EMPTY result is a finding for these.
+_EMPTY_ONLY = frozenset(
+    {
+        "glide_date",
+        "glide_date_time",
+        "glide_time",
+        "due_date",
+        "glide_duration",
+        "timer",
+        "currency",
+        "price",
+        "decimal",
+        "float",
+    }
+)
+
+
+def _norm(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value).replace("\r\n", "\n").strip()
+
+
+def _same(sent: str, value: str, display: str, kind: str) -> bool:
+    if sent in (value, display) or sent.lower() == display.lower():
+        return True
+    if kind == "glide_list":
+        return {p.strip() for p in sent.split(",")} in (
+            {p.strip() for p in value.split(",")},
+            {p.strip() for p in display.split(",")},
+        )
+    try:
+        return float(sent) == float(value)
+    except ValueError:
+        return False
+
+
+def _read_back(
+    original: Any, base: str, table: str, sys_id: str, fields: List[str]
+) -> Optional[dict]:
+    url = f"{base}/api/now/table/{table}/{sys_id}"
+    params = {"sysparm_display_value": "all", "sysparm_fields": ",".join(fields)}
+    try:
+        response = original("GET", url, params=params, timeout=15)
+        if not 200 <= int(response.status_code) < 300:
+            return None
+        result = response.json().get("result")
+    except Exception:  # noqa: BLE001 - unread: nothing is claimed
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def differences(
+    original: Any, base: str, table: str, sent: Dict[str, Any], stored: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """Fields stored as something other than what was sent, proven by a read-back.
+
+    Candidates come free from the write's response; each is then judged on the
+    record's value AND display value, by its column type, so a choice label, a
+    reference by name or a reordered list is not reported. Nothing is claimed
+    about a field whose type or read-back could not be read.
+    """
+    sys_id = str(_stored(stored.get("sys_id")) or "")
+    candidates = [
+        f
+        for f, v in sent.items()
+        if f != "sys_id"
+        and isinstance(v, (str, int, float, bool))
+        and f in stored
+        and _norm(v) != _norm(_stored(stored[f]) if _stored(stored[f]) is not None else "")
+    ]
+    if not candidates or not sys_id:
+        return []
+    kinds = _types(original, base, table, candidates)
+    if kinds is None:
+        return []
+    candidates = [f for f in candidates if kinds.get(f) and kinds[f] not in _NEVER_COMPARED]
+    if not candidates:
+        return []
+    back = _read_back(original, base, table, sys_id, candidates)
+    if back is None:
+        return []
+    out: List[Dict[str, Any]] = []
+    for field in candidates:
+        cell = back.get(field)
+        if not isinstance(cell, dict):
+            continue
+        value, display = _norm(cell.get("value") or ""), _norm(cell.get("display_value") or "")
+        wanted, kind = _norm(sent[field]), kinds[field]
+        if not wanted or _same(wanted, value, display, kind):
+            continue
+        if value or display:
+            if kind in _EMPTY_ONLY:
+                continue
+            if wanted.startswith(value) and len(value) < len(wanted):
+                continue  # a cut: reported by truncations()
+        out.append(
+            {
+                "kind": "dropped" if not (value or display) else "differs",
+                "table": table,
+                "sys_id": sys_id,
+                "field": field,
+                "sent": wanted[:80],
+                "stored": value[:80],
+                "stored_display": display[:80],
+            }
+        )
+    return out
+
+
+def observe(
+    method: str, url: str, kwargs: Dict[str, Any], response: Any, original: Any = None
+) -> None:
+    """Record what one write did not store as sent. Never raises."""
     notes = _NOTES.get()
     if notes is None or str(method).upper() not in _WRITES:
         return
@@ -219,6 +382,11 @@ def observe(method: str, url: str, kwargs: Dict[str, Any], response: Any) -> Non
         return
     if isinstance(result, dict):
         notes.extend(truncations(table, sent, result))
+        if original is not None:
+            parts = urlparse(str(url))
+            notes.extend(
+                differences(original, f"{parts.scheme}://{parts.netloc}", table, sent, result)
+            )
 
 
 def watch(auth_manager: Any) -> None:
@@ -241,7 +409,7 @@ def watch(auth_manager: Any) -> None:
             logger.debug("max_length pre-check failed", exc_info=True)
         response = original(method, url, *args, **kwargs)
         try:
-            observe(method, url, kwargs, response)
+            observe(method, url, kwargs, response, original)
         except Exception:  # noqa: BLE001 - observation must never fail a write
             logger.debug("stored-value check failed", exc_info=True)
         return response
@@ -251,14 +419,27 @@ def watch(auth_manager: Any) -> None:
 
 
 def describe(notes: List[Dict[str, Any]]) -> str:
-    """One sentence per cut, with the fix — what the caller needs to not retry blind."""
-    parts = [
-        f"{n['table']}.{n['field']} was saved as its first {n['stored_length']} of "
-        f"{n['sent_length']} characters (the column's max length; dropped: {n['lost']!r})"
-        for n in notes
-    ]
-    return (
-        "; ".join(parts)
-        + ". Sending the same value again will be cut the same way: shorten it to fit, "
-        "or ask the user before widening the column."
-    )
+    """One sentence per field, with what to do — so the caller does not retry blind."""
+    parts = []
+    for n in notes:
+        where = f"{n['table']}.{n['field']}"
+        if n.get("kind") == "truncated":
+            parts.append(
+                f"{where} was saved as its first {n['stored_length']} of {n['sent_length']} "
+                f"characters (the column's max length; dropped: {n['lost']!r}) — resending cuts "
+                "it the same way: shorten it, or ask the user before widening the column"
+            )
+        elif n.get("kind") == "dropped":
+            parts.append(
+                f"{where} was sent {n['sent']!r} but stored EMPTY — the instance ignored it "
+                "(ACL, read-only, a business rule, or a value it rejects); resending will not "
+                "change that: find out why before retrying"
+            )
+        else:
+            shown = n["stored_display"] or n["stored"]
+            parts.append(
+                f"{where} was sent {n['sent']!r} but stored {shown!r}"
+                + (f" ({n['stored']})" if n["stored"] and n["stored"] != shown else "")
+                + " — not what was asked; check the value (choice/reference name) before retrying"
+            )
+    return "Written, but not as sent: " + "; ".join(parts) + "."

@@ -2155,12 +2155,12 @@ class ServiceNowMCP:
 
             invalidate_read_cache()
         if cut_on_save and isinstance(result, dict):
-            # The write landed, but not as sent: a "Created 'X'" over a cut X
-            # sent the caller back with the same value three times.
+            # The write landed, but not as sent (cut, ignored, or changed): a
+            # "Created 'X'" over a cut X sent the caller back three times.
             result = {
                 **result,
-                "truncated_on_save": cut_on_save,
-                "truncated_note": stored_value_check.describe(cut_on_save),
+                "stored_not_as_sent": cut_on_save,
+                "stored_note": stored_value_check.describe(cut_on_save),
             }
         if isinstance(result, dict) and not self._is_read_only_call(name, arguments):
             with self._scoped_active_instance(cross_instance_ctx):
