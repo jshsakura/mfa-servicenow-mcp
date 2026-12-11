@@ -759,6 +759,27 @@ def settles_after(steps: Sequence[Dict[str, Any]], index: int) -> bool:
     return step["action"] in SETTLING_ACTIONS and following != "wait"
 
 
+# Steps that fetch a page from the server. A pause right before one is time for
+# the SERVER (an async rule, a flow) to finish — nothing the open page can show —
+# so it is kept whole.
+_NAVIGATING = frozenset({"goto", "reload"})
+
+
+def wait_ends_on_settle(steps: Sequence[Dict[str, Any]], index: int) -> bool:
+    """Whether the `wait` at step *index* (1-based) may end once the page settles.
+
+    Measured on two days of test runs: 559 fixed waits, 27 minutes, nearly all
+    "click, wait 3000, read the page". That pause is for the page to react, and
+    the settle check (recent requests done, page state unchanged) says when it
+    has. Kept whole: a wait that opens the batch (nothing this batch did to
+    settle from — it may be waiting on a person) and one before a navigation.
+    """
+    if index <= 1:
+        return False
+    following = steps[index]["action"] if index < len(steps) else None
+    return following not in _NAVIGATING
+
+
 def _busy(page: Any) -> int:
     """Recent requests still open, or -1 when the page cannot say."""
     try:
@@ -767,7 +788,7 @@ def _busy(page: Any) -> int:
         return -1
 
 
-def _settle(page: Any) -> Dict[str, Any]:
+def _settle(page: Any, cap_ms: Optional[int] = None) -> Dict[str, Any]:
     """Wait until what the page shows stops changing and its recent requests are done.
 
     Returns ``{}`` when it settled, ``{"settle_capped": reason}`` when the cap was
@@ -775,8 +796,10 @@ def _settle(page: Any) -> Dict[str, Any]:
     counter to read (a probe from before this build) — settled on what it shows,
     which is said rather than passed off as the full check.
     """
+    if cap_ms is None:
+        cap_ms = SETTLE_CAP_MS
     started = time.time()
-    deadline = started + SETTLE_CAP_MS / 1000.0
+    deadline = started + cap_ms / 1000.0
     last = None
     stable_since = started
     no_signal = False
@@ -795,8 +818,24 @@ def _settle(page: Any) -> Dict[str, Any]:
             return {"settle_signal": "page state only"} if no_signal else {}
         if now >= deadline:
             why = f"{busy} request(s) still open" if busy > 0 else "the page kept changing"
-            return {"settle_capped": f"{SETTLE_CAP_MS}ms, {why}"}
+            return {"settle_capped": f"{cap_ms}ms, {why}"}
         time.sleep(_SETTLE_POLL_S)
+
+
+def _settled_wait(page: Any, ms: int) -> Dict[str, Any]:
+    """A `wait` that ends when the page has settled, never later than *ms*.
+
+    Says which it was: ``ended`` names an early end, and a pause that ran its
+    full length because the page never went quiet carries ``settle_capped``.
+    """
+    started = time.time()
+    outcome = _settle(page, cap_ms=ms)
+    waited = int((time.time() - started) * 1000)
+    out: Dict[str, Any] = {"waited_ms": waited, "requested_ms": ms}
+    if "settle_capped" not in outcome and waited < ms:
+        out["ended"] = "page settled"
+    out.update(outcome)
+    return out
 
 
 def _expect_where(state: Dict[str, Any], needle: str, scope: str) -> Optional[str]:
@@ -1321,9 +1360,12 @@ def act(
                         "selector": step["selector"],
                     }
                     try:
-                        entry.update(
-                            _run_step(page, step, index, step_session, allow_server_script)
-                        )
+                        if step["action"] == "wait" and wait_ends_on_settle(steps, index):
+                            entry.update(_settled_wait(page, step["ms"]))
+                        else:
+                            entry.update(
+                                _run_step(page, step, index, step_session, allow_server_script)
+                            )
                         entry["ok"] = True
                         if settles_after(steps, index):
                             entry.update(_settle(page))

@@ -156,3 +156,42 @@ def test_the_batch_budget_covers_every_settle():
     steps = actions.normalize([{"action": "press", "key": "Enter"}] * 3)
     plain = sum(s["timeout_ms"] for s in steps) / 1000.0 + 60.0
     assert actions.budget_seconds(steps) == plain + 3 * actions.SETTLE_CAP_MS / 1000.0
+
+
+# --- wait ends on settle ---------------------------------------------------
+
+
+def test_a_wait_after_a_step_ends_when_the_page_settles():
+    # Measured: 559 fixed waits in two days, nearly all "click, wait, read".
+    page = ScriptedPage([MENU], busy=[0])
+    started = time.time()
+    out = actions._settled_wait(page, 3000)
+    assert time.time() - started < 1.5
+    assert out["ended"] == "page settled" and out["requested_ms"] == 3000
+    assert out["waited_ms"] < 3000
+
+
+def test_a_wait_that_never_settles_runs_its_length_and_says_so():
+    out = actions._settled_wait(ScriptedPage([MENU], busy=[2]), 400)
+    assert "ended" not in out
+    assert out["settle_capped"] == "400ms, 2 request(s) still open"
+
+
+def test_waits_that_stay_whole_first_step_and_before_a_navigation():
+    steps = actions.normalize(
+        [
+            {"action": "wait", "ms": 500},  # opens the batch: may wait on a person
+            {"action": "click", "selector": "#a"},
+            {"action": "wait", "ms": 500},  # before a click: the page's reaction
+            {"action": "click", "selector": "#b"},
+            {"action": "wait", "ms": 500},  # before a reload: the SERVER's time
+            {"action": "reload"},
+            {"action": "wait", "ms": 500},  # last: the page's reaction
+        ]
+    )
+    assert [actions.wait_ends_on_settle(steps, i) for i in (1, 3, 5, 7)] == [
+        False,
+        True,
+        False,
+        True,
+    ]

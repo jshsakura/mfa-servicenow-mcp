@@ -253,7 +253,7 @@ class DebugAction(BaseModel):
     key: Optional[str] = Field(default=None, description="Key for press, e.g. Enter.")
     ms: Optional[int] = Field(
         default=None,
-        description="Fixed pause for action='wait'. Avoid: steps settle on their own; wait_for a selector or condition.",
+        description="Max pause for action='wait'; ends once the page settles (full before goto/reload). Prefer wait_for.",
     )
     timeout_ms: Optional[int] = Field(default=None, description="Per-step timeout. Default 5000.")
     state: Optional[str] = Field(
