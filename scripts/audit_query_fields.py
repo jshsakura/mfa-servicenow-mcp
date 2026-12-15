@@ -465,40 +465,29 @@ def _load_env() -> None:
 
 
 def _client():
-    from servicenow_mcp.auth.auth_manager import AuthManager
-    from servicenow_mcp.utils.config import (
-        AuthConfig,
-        AuthType,
-        BasicAuthConfig,
-        BrowserAuthConfig,
-        ServerConfig,
-    )
+    """Config + auth for the instance the MCP SERVER would talk to.
 
-    url = os.environ["SERVICENOW_INSTANCE_URL"]
-    if (os.environ.get("SERVICENOW_AUTH_TYPE") or "browser").lower() == "basic":
-        auth_cfg = AuthConfig(
-            type=AuthType.BASIC,
-            basic=BasicAuthConfig(
-                username=os.environ["SERVICENOW_USERNAME"],
-                password=os.environ["SERVICENOW_PASSWORD"],
-            ),
-        )
-    else:
-        auth_cfg = AuthConfig(
-            type=AuthType.BROWSER,
-            # The password too: without it the login window opens on an empty
-            # login.do and waits out its full 5-minute cap for nobody — the
-            # server passes it, so a script that re-auths must as well.
-            browser=BrowserAuthConfig(
-                username=os.environ.get("SERVICENOW_USERNAME", ""),
-                password=os.environ.get("SERVICENOW_PASSWORD") or None,
-            ),
-        )
-    config = ServerConfig(instance_url=url, auth=auth_cfg)
+    Built by the server's own loader (cli.create_config), so the active alias
+    in SERVICENOW_INSTANCE_CONFIG wins over the legacy SERVICENOW_INSTANCE_URL
+    exactly as it does for the server. Reading the legacy URL directly made the
+    audit sweep a different instance than the one in use — and once that host
+    was retired, every table came back UNREADABLE.
+    """
+    from servicenow_mcp.auth.auth_manager import AuthManager
+    from servicenow_mcp.cli import create_config, parse_args
+
+    argv = sys.argv
+    sys.argv = [argv[0]]  # the audit's own arguments are not the server's
+    try:
+        config = create_config(parse_args())
+    finally:
+        sys.argv = argv
     # The server keys its browser session by the active instance alias. Without
     # the same label this script read a session file the server never refreshes
     # — it expired mid-sweep and left a dozen tables UNCHECKED.
     profile = (os.environ.get("SERVICENOW_ACTIVE_INSTANCE") or "").strip() or None
+    host = (config.instance_url.split("//", 1)[-1].split(".", 1)[0]) or "?"
+    print(f"Auditing instance {profile or host!r}")
     return config, AuthManager(config.auth, config.instance_url, profile_label=profile)
 
 
