@@ -1914,7 +1914,10 @@ def _component_field_files(table_dir: Path, name: str, table_name: str) -> Dict[
     """field_name -> on-disk file for one downloaded component. Local-only, no network."""
     fields: Dict[str, Path] = {}
     safe = _safe_rel_path(name)
-    folder = table_dir / safe
+    # The _map key is normally the folder itself; _safe_name would rewrite
+    # non-ASCII letters a configuration-type folder keeps.
+    literal = name and ".." not in name.split("/") and (table_dir / name).is_dir()
+    folder = table_dir / name if literal else table_dir / safe
     folder_map = _folder_layout_field_map(table_name) or {}
     for filename, field_name in folder_map.items():
         fpath = folder / filename
@@ -1935,28 +1938,100 @@ def _enumerate_local_components(root: Path) -> Dict[Tuple[str, str], Dict[str, P
     return {key: fields for key, (fields, _d, _s) in _enumerate_with_dirs(root).items()}
 
 
+@lru_cache(maxsize=1)
+def _config_record_tables() -> frozenset:
+    """Tables downloaded as whole configuration records (source_tools)."""
+    from .source_tools import SOURCE_CONFIG
+
+    return frozenset(cfg["table"] for cfg in SOURCE_CONFIG.values() if cfg.get("config_record"))
+
+
+# The pseudo-field a configuration record is compared by: its _metadata.json.
+_METADATA_FIELD = "_metadata"
+
+
 def _enumerate_with_dirs(
-    root: Path,
+    root: Path, *, include_config: bool = False
 ) -> Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]]:
-    """(table, name) -> (field files, its table dir, its sys_id)."""
+    """(table, name) -> (field files, its table dir, its sys_id).
+
+    include_config adds configuration records, whose content is _metadata.json
+    (field ``_metadata``) — for comparison only; nothing pushes that file.
+    """
     out: Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]] = {}
-    for table_name in sorted(_all_supported_tables()):
+    config_tables = _config_record_tables() if include_config else frozenset()
+    for table_name in sorted(_all_supported_tables() | config_tables):
         for table_dir in _find_table_dirs(root, table_name):
             for name, sys_id in _read_map_json(table_dir).items():
                 fields = _component_field_files(table_dir, name, table_name)
+                if table_name in config_tables and ".." not in name.split("/"):
+                    # The _map key IS the folder the downloader wrote, already
+                    # sanitized — and kept in any script, which _safe_name is not.
+                    meta = table_dir / name / "_metadata.json"
+                    if meta.is_file():
+                        fields[_METADATA_FIELD] = meta
                 if fields:
                     out[(table_name, name)] = (fields, table_dir, str(sys_id or ""))
     return out
 
 
-def _download_record(table_dir: Path) -> Dict[str, Any]:
-    """The ``full`` run in ``<table>/_download.json``, or {} when there is none."""
+def _metadata_key_changes(left: Path, right: Path) -> List[str]:
+    """`_metadata.<key>` for each stored value that differs between two records.
+
+    Stamps that move on every save are not a change anyone made; a file that
+    does not parse is reported whole rather than read as equal.
+    """
+    from .source_tools import CONFIG_VOLATILE_FIELDS
+
+    try:
+        lm = json_fast.loads(left.read_text(encoding="utf-8"))
+        rm = json_fast.loads(right.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [_METADATA_FIELD]
+    if not isinstance(lm, dict) or not isinstance(rm, dict):
+        return [_METADATA_FIELD]
+    skip = set(CONFIG_VOLATILE_FIELDS) | {"downloaded_at"}
+    keys = sorted((set(lm) | set(rm)) - skip)
+    return [f"{_METADATA_FIELD}.{k}" for k in keys if lm.get(k) != rm.get(k)]
+
+
+def _download_record(table_dir: Path, run: str = "full") -> Dict[str, Any]:
+    """The *run* (``full`` / ``last_subset``) in ``<table>/_download.json``, or {}."""
     try:
         data = json_fast.loads((table_dir / "_download.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    full = data.get("full") if isinstance(data, dict) else None
-    return full if isinstance(full, dict) else {}
+    rec = data.get(run) if isinstance(data, dict) else None
+    return rec if isinstance(rec, dict) else {}
+
+
+def _subset_absence_proof(present_dir: Path, other_dir: Path, name: str) -> Tuple[bool, str]:
+    """The same proof from two FILTERED downloads (tables= / sys_ids=).
+
+    Sound only when both sides ran the same query, the other read all of it,
+    and this record was written by that run on this side — a record left over
+    from an earlier, wider download may sit outside the query, where the other
+    side never looked.
+    """
+    other = _download_record(other_dir, "last_subset")
+    mine = _download_record(present_dir, "last_subset")
+    if not other or not mine:
+        return False, "other side has no complete-download record for this table (re-download)"
+    if not other.get("complete"):
+        return False, (
+            f"other side read {other.get('records_read')} of "
+            f"{other.get('server_total')} records for this table"
+        )
+    if mine.get("query") != other.get("query"):
+        return False, "the two sides were downloaded with different queries"
+    try:
+        meta = json_fast.loads((present_dir / "_sync_meta.json").read_text(encoding="utf-8"))
+        written = str((meta.get(name) or {}).get("downloaded_at") or "")
+    except (OSError, ValueError, AttributeError):
+        written = ""
+    if not written or written < str(mine.get("downloaded_at") or ""):
+        return False, "this record predates this side's last download of the table"
+    return True, ""
 
 
 def _table_dir_instance_url(table_dir: Path) -> str:
@@ -1995,7 +2070,9 @@ def _record_link(table_dir: Path, table: str, sys_id: str) -> str:
     return f"{base}/{table}.do?sys_id={sys_id}" if base and sys_id else ""
 
 
-def _absence_proof(present_dir: Path, present_root: Path, other_root: Path) -> Tuple[bool, str]:
+def _absence_proof(
+    present_dir: Path, present_root: Path, other_root: Path, name: str = ""
+) -> Tuple[bool, str]:
     """Is a record missing under *other_root* proven absent on that instance?
 
     Only when the other side read the same table dir completely under the same
@@ -2009,7 +2086,7 @@ def _absence_proof(present_dir: Path, present_root: Path, other_root: Path) -> T
         return False, "table dir is not under its root"
     other = _download_record(other_dir)
     if not other:
-        return False, "other side has no complete-download record for this table (re-download)"
+        return _subset_absence_proof(present_dir, other_dir, name)
     if not other.get("complete"):
         return False, (
             f"other side read {other.get('records_read')} of "
@@ -2030,7 +2107,7 @@ def _only_in_entry(
     other_root: Path,
 ) -> Dict[str, Any]:
     _fields, table_dir, sys_id = hit
-    proven, why = _absence_proof(table_dir, present_root, other_root)
+    proven, why = _absence_proof(table_dir, present_root, other_root, name)
     entry: Dict[str, Any] = {
         "table": table,
         "name": name,
@@ -2098,8 +2175,8 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     printed only when the other side read that table completely under the same
     query (its _download.json); otherwise it is "only_in_<side>_unconfirmed".
     """
-    left_comps = _enumerate_with_dirs(left)
-    right_comps = _enumerate_with_dirs(right)
+    left_comps = _enumerate_with_dirs(left, include_config=True)
+    right_comps = _enumerate_with_dirs(right, include_config=True)
     components: List[Dict[str, Any]] = []
     status_counts: Dict[str, int] = {}
     for table, name in sorted(set(left_comps) | set(right_comps)):
@@ -2112,7 +2189,18 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
         else:
             assert lhit is not None and rhit is not None
             field_diffs = _diff_field_files(lhit[0], rhit[0], context_lines, with_bodies=False)
-            changed = [d["field"] for d in field_diffs if d["status"] != "unchanged"]
+            changed = []
+            for d in field_diffs:
+                if d["status"] == "unchanged":
+                    continue
+                if d["field"] == _METADATA_FIELD and d["status"] == "modified":
+                    # Name the values that differ, not the file — and a file
+                    # that differs only in its stamps is not a difference.
+                    changed += _metadata_key_changes(
+                        lhit[0][_METADATA_FIELD], rhit[0][_METADATA_FIELD]
+                    )
+                else:
+                    changed.append(d["field"])
             status = "different" if changed else "identical"
             status_counts[status] = status_counts.get(status, 0) + 1
             if not changed:

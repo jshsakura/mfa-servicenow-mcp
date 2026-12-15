@@ -67,6 +67,7 @@ from servicenow_mcp.utils.sync_anchor import field_sha as _field_sha
 from servicenow_mcp.utils.sync_anchor import (
     is_mirror_artifact,
     local_edits_decision,
+    metadata_file_sha,
     reconcile_field,
     rerun_call,
     sweep_legacy_baseline,
@@ -915,6 +916,295 @@ SOURCE_CONFIG: Dict[str, Dict[str, Any]] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Configuration records — catalog and form/list/choice/rule tables.
+#
+# A record here has no script body to write: what it IS is its field values.
+# So the whole record is fetched (no sysparm_fields), every STORED value lands in
+# _metadata.json — never a display value, which follows the session language and
+# would read as a change between two instances set to different languages — and
+# the record is anchored by one sha over that file (`metadata_sha` in
+# _sync_meta), not by field_shas, which name pushable body files.
+#
+# Scope: most of these tables carry sys_scope. Four do not (measured live:
+# sys_choice, sys_ui_element, sys_ui_list_element, sys_ui_related_list_entry),
+# and a condition on a column a table lacks is DROPPED by the server — the read
+# returns the whole table. Rows of three of them take the scope of the parent
+# they hang off (`scope_path`, a dot-walk proven live to filter); sys_choice has
+# no parent record and is downloaded only under a tables= filter.
+# ---------------------------------------------------------------------------
+
+# Stamps that move on every save and on no change anyone made. Kept in
+# _sync_meta (the anchor needs them), never in _metadata.json, so two instances
+# holding the same configuration compare equal.
+CONFIG_VOLATILE_FIELDS = frozenset(
+    {"sys_updated_on", "sys_updated_by", "sys_created_on", "sys_created_by", "sys_mod_count"}
+)
+
+
+def _config_type(
+    table: str,
+    identifier_fields: List[str],
+    *,
+    collection_field: Optional[str] = None,
+    collection_value: Optional[str] = None,
+    cat_item_field: Optional[str] = None,
+    scope_path: Optional[str] = "sys_scope.scope",
+    target_table_field: Optional[str] = None,
+    exclude_classes: Optional[List[str]] = None,
+    source_fields: Optional[List[str]] = None,
+    extra_fields: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """One configuration-record type for SOURCE_CONFIG.
+
+    identifier_fields — joined with '.', the readable folder key (name + element
+        + value + language for a choice); a key two records share gets the usual
+        sys_id suffix.
+    collection_field / collection_value — the table the record configures,
+        written to _metadata.json as `collection` so records group by process.
+    cat_item_field — the catalog item it belongs to, written as `cat_item`.
+    scope_path — the field the scope filter is put on; None = no scope column
+        anywhere, so the type needs tables=.
+    extra_fields — dot-walked values a whole-record read cannot return; read
+        once more with the same query, sys_id + these fields only.
+    """
+    summary = ["sys_id", *(f for f in identifier_fields if "." not in f)]
+    for field in (collection_field, cat_item_field, target_table_field):
+        if field and "." not in field and field not in summary:
+            summary.append(field)
+    summary += ["sys_updated_on", "sys_updated_by"]
+    cfg: Dict[str, Any] = {
+        "table": table,
+        "config_record": True,
+        "identifier_field": identifier_fields[0],
+        "identifier_fields": list(identifier_fields),
+        "summary_fields": summary,
+        "source_fields": list(source_fields or []),
+        # Not searched: search_server_code reads code, and a config row has none.
+        "search_fields": [],
+        "lookup_fields": ["sys_id"],
+        "scope_path": scope_path,
+        "extra_fields": list(extra_fields or []),
+    }
+    if collection_field:
+        cfg["collection_field"] = collection_field
+    if collection_value:
+        cfg["collection_value"] = collection_value
+    if cat_item_field:
+        cfg["cat_item_field"] = cat_item_field
+    if target_table_field:
+        cfg["target_table_field"] = target_table_field
+    if exclude_classes:
+        cfg["exclude_classes"] = list(exclude_classes)
+    return cfg
+
+
+_CATALOG_CONFIG_TYPES: Dict[str, Dict[str, Any]] = {
+    # Record producers are a child class with bodies of their own; the producer
+    # type owns them so one record never lands in two folders.
+    "catalog_item": _config_type(
+        "sc_cat_item",
+        ["name"],
+        collection_field="sys_class_name",
+        cat_item_field="sys_id",
+        exclude_classes=["sc_cat_item_producer"],
+    ),
+    "record_producer": _config_type(
+        "sc_cat_item_producer",
+        ["name"],
+        collection_field="table_name",
+        cat_item_field="sys_id",
+        target_table_field="table_name",
+        source_fields=["script", "post_insert_script", "save_script"],
+    ),
+    # A variable name repeats across items (requested_for on every one), so the
+    # folder leads with the item — or the variable set — it belongs to.
+    "catalog_variable": _config_type(
+        "item_option_new",
+        ["cat_item.name", "variable_set.name", "name"],
+        collection_value="sc_cat_item",
+        cat_item_field="cat_item",
+        extra_fields=["cat_item.name", "variable_set.name"],
+    ),
+    "catalog_variable_choice": _config_type(
+        "question_choice",
+        ["question.cat_item.name", "question.name", "value"],
+        collection_value="sc_cat_item",
+        extra_fields=["question.cat_item", "question.cat_item.name", "question.name"],
+        cat_item_field="question.cat_item",
+    ),
+    "variable_set": _config_type("item_option_new_set", ["name"], collection_value="sc_cat_item"),
+    "variable_set_item": _config_type(
+        "io_set_item", ["sys_id"], collection_value="sc_cat_item", cat_item_field="sc_cat_item"
+    ),
+    # Also a child of sys_ui_policy, so the ui family carries its scripts as
+    # files; here it is the whole record, for comparison, with nothing to push.
+    "catalog_ui_policy": _config_type(
+        "catalog_ui_policy",
+        ["catalog_item.name", "variable_set.name", "short_description"],
+        collection_value="sc_cat_item",
+        cat_item_field="catalog_item",
+        extra_fields=["catalog_item.name", "variable_set.name"],
+    ),
+    "catalog_ui_policy_action": _config_type(
+        "catalog_ui_policy_action",
+        ["sys_id"],
+        collection_value="sc_cat_item",
+        cat_item_field="catalog_item",
+    ),
+    "catalog_item_category": _config_type(
+        "sc_cat_item_category",
+        ["sys_id"],
+        collection_value="sc_cat_item",
+        cat_item_field="sc_cat_item",
+    ),
+}
+
+_FORM_CONFIG_TYPES: Dict[str, Dict[str, Any]] = {
+    "choice": _config_type(
+        "sys_choice",
+        # dependent_value: one subcategory value lives under several categories.
+        ["name", "element", "dependent_value", "value", "language"],
+        collection_field="name",
+        scope_path=None,
+        target_table_field="name",
+    ),
+    "ui_message": _config_type("sys_ui_message", ["key", "language"]),
+    "dictionary": _config_type(
+        "sys_dictionary", ["name", "element"], collection_field="name", target_table_field="name"
+    ),
+    "field_label": _config_type(
+        "sys_documentation",
+        ["name", "element", "language"],
+        collection_field="name",
+        target_table_field="name",
+    ),
+    "system_property": _config_type("sys_properties", ["name"]),
+    # Catalog UI policy actions are a child class the catalog family owns.
+    "ui_policy_action": _config_type(
+        "sys_ui_policy_action",
+        ["table", "field"],
+        collection_field="table",
+        target_table_field="table",
+        exclude_classes=["catalog_ui_policy_action"],
+    ),
+    "approval_rule": _config_type(
+        "sysrule_approvals",
+        ["name"],
+        collection_field="table",
+        target_table_field="table",
+        source_fields=["script"],
+    ),
+    "assignment_rule": _config_type(
+        "sysrule_assignment",
+        ["name"],
+        collection_field="table",
+        target_table_field="table",
+        source_fields=["script"],
+    ),
+    "sla_definition": _config_type(
+        "contract_sla", ["name"], collection_field="collection", target_table_field="collection"
+    ),
+    "form_section": _config_type(
+        "sys_ui_section",
+        # The view is a reference: view_name is a legacy column, blank on most
+        # rows (measured), so the view's own name is read through it.
+        ["name", "view.name", "caption"],
+        collection_field="name",
+        target_table_field="name",
+        extra_fields=["view.name"],
+    ),
+    "form_element": _config_type(
+        "sys_ui_element",
+        # Identity is the section it sits in plus the field; position is a value
+        # (moving a field is a change, not a different record).
+        [
+            "sys_ui_section.name",
+            "sys_ui_section.view.name",
+            "sys_ui_section.caption",
+            "element",
+        ],
+        collection_field="sys_ui_section.name",
+        scope_path="sys_ui_section.sys_scope.scope",
+        target_table_field="sys_ui_section.name",
+        extra_fields=["sys_ui_section.name", "sys_ui_section.view.name", "sys_ui_section.caption"],
+    ),
+    "list_layout": _config_type(
+        "sys_ui_list",
+        # A related list's layout hangs off its parent table and relationship.
+        ["name", "view.name", "parent", "element"],
+        collection_field="name",
+        target_table_field="name",
+        extra_fields=["view.name"],
+    ),
+    "list_element": _config_type(
+        "sys_ui_list_element",
+        ["list_id.name", "list_id.view.name", "list_id.parent", "list_id.element", "element"],
+        collection_field="list_id.name",
+        scope_path="list_id.sys_scope.scope",
+        target_table_field="list_id.name",
+        extra_fields=["list_id.name", "list_id.view.name", "list_id.parent", "list_id.element"],
+    ),
+    "related_list": _config_type(
+        "sys_ui_related_list",
+        ["name", "view.name"],
+        collection_field="name",
+        target_table_field="name",
+        extra_fields=["view.name"],
+    ),
+    "related_list_entry": _config_type(
+        "sys_ui_related_list_entry",
+        ["list_id.name", "list_id.view.name", "related_list"],
+        collection_field="list_id.name",
+        scope_path="list_id.sys_scope.scope",
+        target_table_field="list_id.name",
+        extra_fields=["list_id.name", "list_id.view.name"],
+    ),
+}
+
+SOURCE_CONFIG.update(_CATALOG_CONFIG_TYPES)
+SOURCE_CONFIG.update(_FORM_CONFIG_TYPES)
+CONFIG_RECORD_TYPES = frozenset(_CATALOG_CONFIG_TYPES) | frozenset(_FORM_CONFIG_TYPES)
+
+
+def _scope_clause(source_cfg: Dict[str, Any], scope: str) -> Optional[str]:
+    """The scope condition for this type, or None when it has no scope column."""
+    if source_cfg.get("config_record"):
+        path = source_cfg.get("scope_path")
+        return f"{path}={scope}" if path else None
+    return f"sys_scope.scope={scope}"
+
+
+def _config_metadata(
+    record: Dict[str, Any], source_cfg: Dict[str, Any], base: Dict[str, Any]
+) -> Dict[str, Any]:
+    """_metadata.json for a configuration record: every stored value, sorted keys.
+
+    Body fields that are written as files are left out (the file is the copy),
+    as are the volatile stamps. A password-type property's value is ciphertext
+    tied to the instance it came from: kept out, its presence noted instead.
+    """
+    meta = dict(base)
+    skip = set(source_cfg.get("source_fields") or []) | CONFIG_VOLATILE_FIELDS
+    for key, value in record.items():
+        if key in skip or key in base or "." in key:
+            continue
+        meta[key] = value if isinstance(value, str) else ("" if value is None else str(value))
+    if source_cfg["table"] == "sys_properties" and str(meta.get("type", "")).startswith("password"):
+        meta["value"] = "<not stored: password property>"
+    coll_field = source_cfg.get("collection_field")
+    if coll_field:
+        meta["collection"] = str(record.get(coll_field) or "")
+    elif source_cfg.get("collection_value"):
+        meta["collection"] = source_cfg["collection_value"]
+    cat_field = source_cfg.get("cat_item_field")
+    if cat_field:
+        meta["cat_item"] = str(record.get(cat_field) or "")
+    for field in source_cfg.get("extra_fields") or []:
+        meta[field] = str(record.get(field) or "")
+    return {k: meta[k] for k in sorted(meta)}
+
+
 def _type_of(name: Any) -> Any:
     """A table name (sp_widget) as its source type (widget); anything else unchanged.
 
@@ -970,11 +1260,25 @@ class SearchServerCodeParams(BaseModel):
                 value = text.strip("[]").replace('"', "").split(",")
         names = [str(v).strip() for v in value if str(v).strip()]
         types = [_type_of(n) for n in names]
+        config_only = [
+            n
+            for n, t in zip(names, types, strict=True)
+            if SOURCE_CONFIG.get(t, {}).get("config_record")
+            and not SOURCE_CONFIG[t]["search_fields"]
+        ]
+        if config_only:
+            raise ValueError(
+                f"{config_only} hold configuration, not code: read rows with "
+                "sn_query(table=..., query=...), or bring them local with "
+                "download_server_sources(families=['catalog'|'config'], tables=[...])."
+            )
         unknown = [n for n, t in zip(names, types, strict=True) if t not in SOURCE_CONFIG]
         if unknown:
             raise ValueError(
                 f"tables has no source type for {unknown}; searchable tables: "
-                + ", ".join(sorted(c["table"] for c in SOURCE_CONFIG.values()))
+                + ", ".join(
+                    sorted(c["table"] for c in SOURCE_CONFIG.values() if c["search_fields"])
+                )
             )
         return list(dict.fromkeys(types))
 
@@ -2699,6 +3003,12 @@ def _safe_filename(value: str) -> str:
     return safe.strip("._") or "unnamed"
 
 
+def _safe_config_filename(value: str) -> str:
+    """_safe_filename that keeps letters of any script (\\w is Unicode)."""
+    safe = re.sub(r"[^\w.-]+", "_", value.strip())
+    return safe.strip("._") or "unnamed"
+
+
 # Qualifier segment for a record whose qualifier field is empty (e.g. a
 # notification with no target table). Leading '_' is unreachable from
 # _safe_filename, which strips it — so a real qualifier can never land here.
@@ -2748,13 +3058,28 @@ def _record_identifier_and_folder(
     _metadata.json, never from its parent directory's name.
     """
     sys_id = str(record.get("sys_id") or "")
-    name = record.get(source_cfg["identifier_field"]) or record.get("name")
+    identifier_fields = source_cfg.get("identifier_fields")
+    name: Any
+    if identifier_fields:
+        # A configuration row is known by several columns (table.element.value.
+        # language for a choice); no `name` fallback — on these tables `name` is
+        # the TABLE, and every row of one table would share a folder.
+        name = ".".join(str(record.get(f)) for f in identifier_fields if record.get(f))
+    else:
+        name = record.get(source_cfg["identifier_field"]) or record.get("name")
     if not name:
         folder_fields = source_cfg.get("folder_fields")
         if folder_fields:
             name = "_".join(str(record[f]) for f in folder_fields if record.get(f))
     name = str(name or sys_id)
-    segments = [_safe_filename(_strip_scope_prefix(name, scope))]
+    if identifier_fields:
+        # Configuration keys are mostly human labels (catalog item names in any
+        # language): keep letters of every script, or 'Laptop 요청' and 'Laptop
+        # 신청' both become 'Laptop_' and only a sys_id tells them apart. New
+        # tables only — an existing family's folders must not move.
+        segments = [_safe_config_filename(_strip_scope_prefix(name, scope))]
+    else:
+        segments = [_safe_filename(_strip_scope_prefix(name, scope))]
     qualifier_field = source_cfg.get("folder_qualifier_field")
     if qualifier_field:
         # Depth is uniform WITHIN a type. A blank qualifier would otherwise drop
@@ -3040,6 +3365,7 @@ def _scope_name_clashes(
     scope: str,
     records: List[Dict[str, Any]],
     page_size: int,
+    narrow: Optional[str] = None,
 ) -> Dict[str, Set[str]]:
     """Folder -> sys_ids for every record in the SCOPE sharing a folder with *records*.
 
@@ -3052,13 +3378,25 @@ def _scope_name_clashes(
     names = sorted({str(r.get(ident)) for r in records if r.get(ident)})
     if not names:
         return {}
-    fields = {"sys_id", ident, "sys_scope.scope"}
+    scope_clause = _scope_clause(source_cfg, _escape_query_value(scope))
+    if scope_clause is None:
+        # No scope column: there is no "whole scope" to check against, and a
+        # condition on sys_scope would be dropped — the read would be the table.
+        return {}
+    fields = {"sys_id", ident}
+    if not source_cfg.get("config_record"):
+        fields.add("sys_scope.scope")
     if "name" in source_cfg["summary_fields"]:  # the identifier's fallback, where it exists
         fields.add("name")
     if source_cfg.get("folder_qualifier_field"):
         fields.add(source_cfg["folder_qualifier_field"])
     fields.update(source_cfg.get("folder_fields") or [])
-    base = [f"sys_scope.scope={_escape_query_value(scope)}"] + _class_exclusion_filters(source_cfg)
+    fields.update(source_cfg.get("identifier_fields") or [])
+    base = [scope_clause] + _class_exclusion_filters(source_cfg)
+    if narrow:
+        # A configuration key leads with the table it configures, so namesakes
+        # only ever sit on the same table — the tables= filter is all of them.
+        base.append(narrow)
     clashes: Dict[str, Set[str]] = {}
     for chunk in _chunked(names, _NAME_CLASH_CHUNK):
         names_q = "^OR".join(f"{ident}={_escape_query_value(n)}" for n in chunk)
@@ -3099,6 +3437,7 @@ def _download_source_types(
     emit_per_type: bool = False,
     on_local_edits: str = LOCAL_EDITS_KEEP,
     subset: bool = False,
+    clash_narrow: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Core download loop shared by all individual download tools.
 
@@ -3174,10 +3513,17 @@ def _download_source_types(
         # server's own monotonic counter, not a local snapshot (see sync_tools).
         if "sys_mod_count" not in all_fields:
             all_fields.append("sys_mod_count")
+        is_config = bool(source_cfg.get("config_record"))
+        # A configuration record is read WHOLE (no sysparm_fields): its values are
+        # the content, and a hand-kept field list is one more list to drift from
+        # the table. References come back as bare sys_ids (exclude_reference_link).
+        body_fields = "" if is_config else ",".join(all_fields)
         restrict_source_page_size = (
             bool(source_cfg["source_fields"]) and source_type not in skip_empty_source_retry
         )
         effective_page_size = min(page_size, 10) if restrict_source_page_size else page_size
+        if is_config and not source_cfg["source_fields"]:
+            effective_page_size = 100
 
         # Build base query filters (class, active, extra)
         base_filters: List[str] = _class_exclusion_filters(source_cfg)
@@ -3186,17 +3532,31 @@ def _download_source_types(
         if source_type in extra_query:
             base_filters.append(extra_query[source_type])
 
+        scope_clause = _scope_clause(source_cfg, scope)
         if query_override and source_type in query_override:
             parts = [query_override[source_type]] + base_filters
+        elif scope_clause is None:
+            # No scope column (sys_choice): the caller's filter IS the query.
+            # Refuse rather than read the whole table: a type with no filter at
+            # all would be every row on the instance.
+            if not base_filters:
+                warnings.append(
+                    f"{source_type}: {table} has no scope column, so it is read only "
+                    "under a tables= filter — skipped."
+                )
+                type_results[source_type] = {"count": 0, "skipped": "needs_tables_filter"}
+                return type_results, manifest_entries, warnings, deletion_candidates, total_files
+            parts = base_filters
         else:
-            parts = [f"sys_scope.scope={scope}"] + base_filters
+            parts = [scope_clause] + base_filters
         query = "^".join(parts)
 
-        recon_query = (
-            query_override[source_type]
-            if (query_override and source_type in query_override)
-            else f"sys_scope.scope={scope}"
-        )
+        if query_override and source_type in query_override:
+            recon_query = query_override[source_type]
+        elif scope_clause is None:
+            recon_query = query
+        else:
+            recon_query = scope_clause
 
         # Incremental is REMOTE-FIRST: read the server's ledger for this family
         # (sys_id + stamps, no bodies) and let each record's own anchor decide
@@ -3333,7 +3693,7 @@ def _download_source_types(
                         auth_manager,
                         table=table,
                         query=body_query,
-                        fields=",".join(all_fields),
+                        fields=body_fields,
                         page_size=effective_page_size,
                         max_records=remaining,
                         display_value=False,
@@ -3361,6 +3721,39 @@ def _download_source_types(
                 warnings.append(f"{source_type}: fetch failed — {_last_exc}")
             type_results[source_type] = {"count": 0, "error": str(_last_exc)}
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
+
+        # Dot-walked values a whole-record read cannot return (the parent's table
+        # for a form element). Read once more under the same queries, sys_id +
+        # those fields only. A failed read is named and leaves the value blank
+        # with `<field>_known: false` — never a blank that reads as "none".
+        extras_known = True
+        if is_config and source_cfg.get("extra_fields") and records:
+            extra_by_id: Dict[str, Dict[str, Any]] = {}
+            try:
+                for body_query in body_queries:
+                    for row in sn_query_all(
+                        config,
+                        auth_manager,
+                        table=table,
+                        query=body_query,
+                        fields=",".join(["sys_id", *source_cfg["extra_fields"]]),
+                        page_size=100,
+                        max_records=max_per_type,
+                        display_value=False,
+                        fail_silently=False,
+                        parallel=False,
+                    ):
+                        extra_by_id[str(row.get("sys_id") or "")] = row
+            except Exception as exc:  # noqa: BLE001 - reported, never silent
+                extras_known = False
+                warnings.append(
+                    f"{source_type}: could not read {source_cfg['extra_fields']} ({exc}) — "
+                    "those values are blank and marked unknown in _metadata.json."
+                )
+            for rec in records:
+                row = extra_by_id.get(str(rec.get("sys_id") or ""), {})
+                for field in source_cfg["extra_fields"]:
+                    rec[field] = row.get(field, "")
 
         # Incremental: the ledger is the full read of the query; the body fetch
         # only covered the stale part of it.
@@ -3440,7 +3833,13 @@ def _download_source_types(
             # read that fails writes nothing rather than guessing a folder.
             try:
                 for cand, ids in _scope_name_clashes(
-                    config, auth_manager, source_cfg, scope, records, page_size
+                    config,
+                    auth_manager,
+                    source_cfg,
+                    scope,
+                    records,
+                    page_size,
+                    narrow=(clash_narrow or {}).get(source_type),
                 ).items():
                     dup_sys_ids.setdefault(cand, set()).update(ids)
             except Exception as exc:
@@ -3452,6 +3851,7 @@ def _download_source_types(
                 type_results[source_type] = {"count": 0, "error": f"name check failed: {exc}"}
                 return type_results, manifest_entries, warnings, deletion_candidates, total_files
         ambiguous = {n for n, ids in dup_sys_ids.items() if len(ids) > 1}
+        suffixed: List[str] = []
         seen_safe_names: Dict[str, str] = {}
         # Prior on-disk watermarks. Used by the resume-skip branch to preserve a
         # record's existing sys_updated_on (never bump a skipped record to the
@@ -3475,11 +3875,16 @@ def _download_source_types(
 
             if safe_name in ambiguous:
                 safe_name = f"{safe_name}.{sys_id[:8]}"
-                warnings.append(
-                    f"{source_type}: '{name}' is not unique in this scope; wrote it to "
-                    f"folder '{safe_name}' (sys_id-suffixed). Consider a "
-                    f"folder_qualifier_field for {table} to give it a readable folder."
-                )
+                if is_config:
+                    # Expected on configuration rows (duplicate choices, a field
+                    # split across a section): one line per type, not per row.
+                    suffixed.append(safe_name)
+                else:
+                    warnings.append(
+                        f"{source_type}: '{name}' is not unique in this scope; wrote it to "
+                        f"folder '{safe_name}' (sys_id-suffixed). Consider a "
+                        f"folder_qualifier_field for {table} to give it a readable folder."
+                    )
             prior_sys_id = seen_safe_names.get(safe_name)
             if prior_sys_id and prior_sys_id != sys_id:
                 # Unreachable short of an 8-hex-prefix clash. Suffix the full sys_id
@@ -3503,10 +3908,16 @@ def _download_source_types(
                 "source_table": table,
                 "sys_id": sys_id,
             }
-            for sf in source_cfg["summary_fields"]:
-                val = record.get(sf)
-                if val is not None:
-                    metadata[sf] = str(val) if not isinstance(val, str) else val
+            if is_config:
+                metadata = _config_metadata(record, source_cfg, metadata)
+                if not extras_known:
+                    for field in source_cfg.get("extra_fields") or []:
+                        metadata[f"{field}_known"] = "false"
+            else:
+                for sf in source_cfg["summary_fields"]:
+                    val = record.get(sf)
+                    if val is not None:
+                        metadata[sf] = str(val) if not isinstance(val, str) else val
 
             # Related-table gates. `<key>_known` travels WITH the value because a
             # blank one has two meanings: this record requires none, or the read
@@ -3783,6 +4194,18 @@ def _download_source_types(
                 if safe_name in sync_meta:
                     sync_meta[safe_name]["field_shas"] = _record_field_shas(record_dir, _src_fields)
 
+        if suffixed:
+            warnings.append(
+                f"{source_type}: {len(suffixed)} record(s) share a key with another and were "
+                f"written to sys_id-suffixed folders, e.g. {', '.join(suffixed[:3])}."
+            )
+        if is_config:
+            # The record's anchor: one sha over the file that IS its content, so
+            # an incremental read can tell a copy on disk from a claim about one
+            # (sync_anchor.anchor_matches_disk).
+            for safe_name, entry in sync_meta.items():
+                entry["metadata_sha"] = metadata_file_sha(type_dir / safe_name)
+
         merge_map_file(
             type_dir / "_map.json",
             name_map,
@@ -4016,14 +4439,25 @@ _SOURCE_FAMILIES: Dict[str, List[str]] = {
     "security": _SECURITY_SOURCE_TYPES,  # ACLs
     "admin": _ADMIN_SCRIPT_TYPES,  # fix scripts, scheduled jobs, script actions, notifications, transforms
     "theme": _THEME_TYPES,  # portal theme/variables/CSS/header-footer, Next Experience theme/style
+    # Configuration records (no body to speak of): whole record in _metadata.json.
+    "catalog": list(
+        _CATALOG_CONFIG_TYPES
+    ),  # items, producers, variables, sets, catalog UI policies
+    "config": list(_FORM_CONFIG_TYPES),  # choices, messages, dictionary, properties, rules, layouts
 }
+# Families too large on scope='global' to read without a tables= filter:
+# sys_dictionary / sys_documentation / sys_choice run to tens of thousands of rows.
+_FILTER_REQUIRED_ON_GLOBAL = {"config"}
 _SOURCE_FAMILY_NAMES = sorted(_SOURCE_FAMILIES)
 
 
 class DownloadSourcesParams(_ScopeDownloadParams):
     families: List[str] = Field(
         ...,
-        description="Families: script_includes, server_scripts, ui, api, security, admin, theme.",
+        description=(
+            "Families: script_includes, server_scripts, ui, api, security, admin, theme; "
+            "catalog, config = config records (whole record, no body)."
+        ),
     )
 
     @field_validator("families", mode="before")
@@ -4109,9 +4543,10 @@ def _report_other_scopes(
     for st in source_types:
         cfg = SOURCE_CONFIG[st]
         clause = _table_filter_clause(cfg, tables)
-        if clause is None:
+        scope_field = cfg.get("scope_path", "sys_scope.scope")
+        if clause is None or not scope_field:
             continue
-        parts = [f"sys_scope.scope!={_escape_query_value(params.scope)}"]
+        parts = [f"{scope_field}!={_escape_query_value(params.scope)}"]
         parts += _class_exclusion_filters(cfg)
         if st == "acl" and params.acl_script_only:
             parts.append("scriptISNOTEMPTY")
@@ -4126,7 +4561,7 @@ def _report_other_scopes(
             continue
         if not total:
             continue
-        groups = sn_count_by_group(config, auth_manager, cfg["table"], query, "sys_scope.scope")
+        groups = sn_count_by_group(config, auth_manager, cfg["table"], query, scope_field)
         if groups is None or sum(groups.values()) != total:
             unread.append(f"{st} ({total} records, scopes unread)")
             continue
@@ -4148,7 +4583,10 @@ def _report_other_scopes(
 @register_tool(
     "download_server_sources",
     params=DownloadSourcesParams,
-    description="Targeted source families (SIs/BRs/UI/api/security/admin/theme). Whole app: download_app_sources.",
+    description=(
+        "Targeted source families (SIs/BRs/UI/api/security/admin/theme) or config records "
+        "(catalog/config). Whole app: download_app_sources."
+    ),
     serialization="raw_dict",
     return_type=dict,
 )
@@ -4178,6 +4616,17 @@ def download_server_sources(
         return {"success": False, "message": f"Not table names: {bad_tables[:5]}."}
 
     params, scope_resolution = apply_scope_namespace(config, auth_manager, params)
+    config_families = [f for f in params.families if f in ("catalog", "config")]
+    if params.customer_only and config_families:
+        # Several configuration tables have no sys_package column, and a
+        # condition on a missing column is dropped: the read would be the table.
+        return {
+            "success": False,
+            "message": (
+                f"customer_only does not apply to {config_families}: some of their tables have "
+                "no package column. Filter them with tables= or sys_ids= instead."
+            ),
+        }
     if params.customer_only and params.scope != "global":
         return {
             "success": False,
@@ -4201,7 +4650,18 @@ def download_server_sources(
     if "security" in params.families and not params.acl_script_only:
         skip_empty_source_retry = {"acl"}
     no_table_column: List[str] = []
+    needs_filter: List[str] = []
+    clash_narrow: Dict[str, str] = {}
+    unfiltered = not (tables or sys_ids)
     for st in source_types:
+        cfg = SOURCE_CONFIG[st]
+        if unfiltered and cfg.get("config_record"):
+            family = next(f for f, types in _SOURCE_FAMILIES.items() if st in types)
+            if cfg.get("scope_path") is None or (
+                params.scope == "global" and family in _FILTER_REQUIRED_ON_GLOBAL
+            ):
+                needs_filter.append(st)
+                continue
         clauses: List[str] = []
         if st == "acl" and params.acl_script_only:
             clauses.append("scriptISNOTEMPTY")
@@ -4215,10 +4675,27 @@ def download_server_sources(
                 no_table_column.append(st)
                 continue
             clauses.append(clause)  # last: its ^OR chain binds to its own first term
+            if cfg.get("config_record"):
+                clash_narrow[st] = clause
         if clauses:
             extra_q[st] = "^".join(clauses)
-    source_types = [st for st in source_types if st not in no_table_column]
+    source_types = [
+        st for st in source_types if st not in no_table_column and st not in needs_filter
+    ]
     if not source_types:
+        if needs_filter and not no_table_column:
+            return {
+                "success": False,
+                "message": (
+                    f"{needs_filter} need tables= (or sys_ids=): "
+                    + (
+                        "on scope='global' they run to tens of thousands of rows"
+                        if params.scope == "global"
+                        else "they have no scope column"
+                    )
+                    + ". e.g. tables=['incident']."
+                ),
+            }
         return {
             "success": False,
             "message": (
@@ -4243,6 +4720,7 @@ def download_server_sources(
         emit_per_type=True,
         on_local_edits=params.on_local_edits,
         subset=subset,
+        clash_narrow=clash_narrow or None,
     )
     result = _build_download_result(
         params.scope,
@@ -4255,6 +4733,12 @@ def download_server_sources(
     )
     if no_table_column:
         result["skipped_no_table_column"] = no_table_column
+    if needs_filter:
+        result["skipped_needs_tables"] = needs_filter
+        result["skipped_needs_tables_note"] = (
+            "Not read: these need tables= (or sys_ids=) — no scope column, or too large on "
+            "scope='global'. Re-run with tables=['<table>']."
+        )
     if tables and not sys_ids:
         _report_other_scopes(config, auth_manager, params, source_types, tables, result)
     if params.customer_only:

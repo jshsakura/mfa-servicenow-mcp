@@ -84,6 +84,13 @@ def anchor_matches_disk(record_dir: Path, entry: Dict[str, Any]) -> bool:
     if not record_dir.is_dir():
         return False
     shas = entry.get("field_shas") or {}
+    metadata_sha = entry.get("metadata_sha")
+    if metadata_sha:
+        # A configuration record: its content is _metadata.json itself.
+        if metadata_file_sha(record_dir) != metadata_sha:
+            return False
+        if not shas:
+            return True
     if not shas:
         return False
     for field_name, stored in shas.items():
@@ -98,6 +105,18 @@ def anchor_matches_disk(record_dir: Path, entry: Dict[str, Any]) -> bool:
         except (OSError, UnicodeDecodeError):
             return False
     return True
+
+
+def metadata_file_sha(record_dir: Path) -> str:
+    """sha of a record folder's _metadata.json, '' when it cannot be read.
+
+    The anchor of a configuration record, which has no body file: its field
+    values ARE its content (source_tools.CONFIG_RECORD_TYPES).
+    """
+    try:
+        return field_sha((record_dir / "_metadata.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 def normalize_for_hash(text: str) -> str:
