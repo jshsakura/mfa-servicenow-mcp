@@ -560,6 +560,37 @@ def test_compare_instances_reports_changed_and_missing(monkeypatch: pytest.Monke
     assert result["changed"][0]["key"] == "x_app.A"
 
 
+def test_compare_instances_short_page_with_hidden_rows_is_not_complete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """Row ACLs drop rows from a page after the limit, so a short page with a
+    larger server total is not the whole table — a hidden row must not be
+    reported as "only in" the other instance."""
+    server = _build_multi_server(monkeypatch, tmp_path)
+
+    def fake_query_page(config, _auth_manager, **_kwargs):
+        if "dev" in config.instance_url:
+            return ([{"api_name": "x_app.A"}, {"api_name": "x_app.B"}], 2)
+        return ([{"api_name": "x_app.A"}], 2)  # x_app.B exists but is hidden
+
+    monkeypatch.setattr("servicenow_mcp.tools.sn_api.sn_query_page", fake_query_page)
+
+    result = server._compare_instances_impl(
+        {
+            "source": "dev",
+            "target": "test",
+            "table": "sys_script_include",
+            "key_field": "api_name",
+            "fields": "api_name",
+        }
+    )
+
+    assert result["complete"] is False
+    assert "ACL" in result["incomplete_because"]["test"]
+    assert "only_in_source" not in result
+    assert result["only_in_source_within_fetched"] == ["x_app.B"]
+
+
 def test_compare_instances_ignores_session_language_labels(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):

@@ -2950,6 +2950,77 @@ def _retry_empty_source(
     return fetched
 
 
+def _write_download_record(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    type_dir: Path,
+    *,
+    source_type: str,
+    table: str,
+    query: str,
+    read: int,
+    capped: bool,
+    incremental: bool,
+    subset: bool,
+    warnings: List[str],
+) -> Dict[str, Any]:
+    """Write ``<table>/_download.json``: what this download proves it covered.
+
+    ``full`` is the last run over the whole scope query; ``last_subset`` the last
+    run narrowed by sys_ids / tables / package. A subset run never touches
+    ``full``: re-fetching three records must not erase the proof that the whole
+    table was read.
+
+    A record missing locally means "absent on the server" ONLY if the table was
+    read completely under the same query. ``capped=false`` never said that — a
+    pager that stopped early, or rows hidden by ACLs, leave it false while
+    records are missing. So the server's own count is read and kept beside the
+    number read; ``complete`` is true only when both are known and agree.
+    """
+    server_total: Optional[int]
+    try:
+        server_total = sn_count(config, auth_manager, table, query)
+        total_error = ""
+    except Exception as exc:
+        server_total = None
+        total_error = str(exc)
+    complete = server_total is not None and not capped and read >= server_total
+    record: Dict[str, Any] = {
+        "source_type": source_type,
+        "table": table,
+        "query": query,
+        "server_total": server_total,
+        "records_read": read,
+        "capped": capped,
+        "complete": complete,
+        "incremental": incremental,
+        "downloaded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if server_total is None:
+        record["server_total_error"] = total_error
+        warnings.append(
+            f"{source_type}: could not read the server's count for this query ({total_error}) "
+            "— completeness UNVERIFIED; a record missing locally may still exist on the server."
+        )
+    elif not complete and not capped and read < server_total:
+        warnings.append(
+            f"{source_type}: INCOMPLETE — the server counts {server_total} records for this "
+            f"query, {read} were readable. Missing ones may be hidden by ACLs from this "
+            "session; do not read a record missing locally as absent on the server."
+        )
+    path = type_dir / "_download.json"
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(existing, dict):
+            existing = {}
+    except (OSError, ValueError):
+        existing = {}
+    existing["last_subset" if subset else "full"] = record
+    type_dir.mkdir(parents=True, exist_ok=True)
+    _dl_write_json(path, existing)
+    return record
+
+
 def _class_exclusion_filters(source_cfg: Dict[str, Any]) -> List[str]:
     """`sys_class_name!=X` for each child class another type downloads itself."""
     return [
@@ -3217,7 +3288,25 @@ def _download_source_types(
                     warnings.append(f"{source_type}: reconcile check failed — {exc}")
 
         if nothing_stale:
-            type_results[source_type] = {"count": 0, "up_to_date": len(ledger)}
+            dl_record = _write_download_record(
+                config,
+                auth_manager,
+                type_dir,
+                source_type=source_type,
+                table=table,
+                query=query,
+                read=len(ledger),
+                capped=len(ledger) >= max_per_type,
+                incremental=True,
+                subset=subset,
+                warnings=warnings,
+            )
+            type_results[source_type] = {
+                "count": 0,
+                "up_to_date": len(ledger),
+                "server_total": dl_record["server_total"],
+                "complete": dl_record["complete"],
+            }
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
 
         _last_exc: Optional[Exception] = None
@@ -3271,8 +3360,29 @@ def _download_source_types(
             type_results[source_type] = {"count": 0, "error": str(_last_exc)}
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
 
+        # Incremental: the ledger is the full read of the query; the body fetch
+        # only covered the stale part of it.
+        covered = len(ledger) if id_chunks is not None else len(records)
+        dl_record = _write_download_record(
+            config,
+            auth_manager,
+            type_dir,
+            source_type=source_type,
+            table=table,
+            query=query,
+            read=covered,
+            capped=covered >= max_per_type,
+            incremental=id_chunks is not None,
+            subset=subset,
+            warnings=warnings,
+        )
+
         if not records:
-            type_results[source_type] = {"count": 0}
+            type_results[source_type] = {
+                "count": 0,
+                "server_total": dl_record["server_total"],
+                "complete": dl_record["complete"],
+            }
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
 
         # Completeness guard: sn_query_all returns exactly `max_per_type` rows
@@ -3732,6 +3842,8 @@ def _download_source_types(
             # Machine-readable completeness flag so any analysis built on this
             # tree can refuse/flag instead of trusting a truncated source.
             "capped": capped,
+            "server_total": dl_record["server_total"],
+            "complete": dl_record["complete"],
         }
         if backfilled_records:
             # Disk-truth signal: records whose missing field files were just

@@ -309,7 +309,10 @@ def _run_with_counts(config, auth, tmp_path, fake, totals, groups, **kw):
     seen = []
 
     def count(config, auth_manager, table, query=""):
-        seen.append((table, query))
+        # Only the other-scope counts; each download also counts its own query
+        # for _download.json.
+        if "sys_scope.scope!=" in query:
+            seen.append((table, query))
         value = totals.get(table, 0)
         if isinstance(value, Exception):
             raise value

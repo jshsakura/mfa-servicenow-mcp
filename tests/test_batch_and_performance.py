@@ -321,12 +321,12 @@ class TestParallelPageFailureHandling:
                     fail_silently=False,
                 )
 
-    def test_permanent_mid_page_failure_truncates_at_gap_and_warns(
+    def test_permanent_mid_page_failure_skips_the_gap_and_warns(
         self, mock_config, mock_auth, caplog
     ):
-        """If a middle page is still empty after retry (fail_silently=True), the
-        merge stops at the gap — it must never splice in the later pages as if
-        the data were contiguous — and it logs a truncation warning."""
+        """A middle page still empty after retry (fail_silently=True) is skipped,
+        not treated as the end: row ACLs empty a page with readable rows after
+        it, and stopping there dropped every later page without a word."""
         from servicenow_mcp.tools.sn_api import sn_query_all
 
         def _mock_page(
@@ -350,10 +350,9 @@ class TestParallelPageFailureHandling:
                     max_records=self.TOTAL,
                 )
 
-        # Contiguous prefix only: offsets 0, 50, 100 = 150 rows. The 200/250
-        # pages must NOT be appended over the gap at 150.
-        assert len(rows) == 150
-        assert any("truncated" in r.getMessage() for r in caplog.records)
+        # Every page but the empty one: the pages after the gap are still read.
+        assert len(rows) == self.TOTAL - self.PAGE
+        assert any("empty after retry" in r.getMessage() for r in caplog.records)
 
     def test_clean_parallel_fetch_does_no_extra_retry(self, mock_config, mock_auth):
         """Regression: when every page succeeds, the retry path is never taken —
@@ -383,3 +382,70 @@ class TestParallelPageFailureHandling:
 
         assert len(rows) == self.TOTAL
         assert all(count == 1 for count in calls.values()), f"unexpected retries: {calls}"
+
+
+class TestShortPagesAreNotTheEnd:
+    """Row ACLs filter each page AFTER the limit, so a page can come back short
+    with readable rows behind it. A pager that stopped there read 19 of 618."""
+
+    @staticmethod
+    def _pages(total, hide_at, report_total):
+        def _mock_page(config, auth, *, limit, offset, **kw):
+            rows = [{"sys_id": f"r{i}"} for i in range(offset, min(offset + limit, total))]
+            rows = [r for r in rows if r["sys_id"] not in hide_at]
+            return rows, (total if report_total and offset == 0 else None)
+
+        return _mock_page
+
+    def test_short_page_with_total_keeps_reading(self, mock_config, mock_auth):
+        from servicenow_mcp.tools.sn_api import sn_query_all
+
+        mock = self._pages(30, {"r15"}, report_total=True)
+        with patch("servicenow_mcp.tools.sn_api.sn_query_page", side_effect=mock):
+            rows = sn_query_all(
+                mock_config,
+                mock_auth,
+                table="sysauto_script",
+                query="",
+                fields="sys_id",
+                page_size=10,
+                max_records=1000,
+                parallel=False,
+            )
+        assert len(rows) == 29
+        assert {"sys_id": "r29"} in rows
+
+    def test_short_first_page_with_total_keeps_reading(self, mock_config, mock_auth):
+        from servicenow_mcp.tools.sn_api import sn_query_all
+
+        hidden = {f"r{i}" for i in range(10)}  # the whole first page is hidden
+        mock = self._pages(25, hidden, report_total=True)
+        with patch("servicenow_mcp.tools.sn_api.sn_query_page", side_effect=mock):
+            rows = sn_query_all(
+                mock_config,
+                mock_auth,
+                table="sysauto_script",
+                query="",
+                fields="sys_id",
+                page_size=10,
+                max_records=1000,
+                parallel=False,
+            )
+        assert len(rows) == 15
+
+    def test_short_page_without_total_reads_until_an_empty_page(self, mock_config, mock_auth):
+        from servicenow_mcp.tools.sn_api import sn_query_all
+
+        mock = self._pages(30, {"r15"}, report_total=False)
+        with patch("servicenow_mcp.tools.sn_api.sn_query_page", side_effect=mock):
+            rows = sn_query_all(
+                mock_config,
+                mock_auth,
+                table="sysauto_script",
+                query="",
+                fields="sys_id",
+                page_size=10,
+                max_records=1000,
+                parallel=False,
+            )
+        assert len(rows) == 29

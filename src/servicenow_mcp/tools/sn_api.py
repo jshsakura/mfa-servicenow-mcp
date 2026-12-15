@@ -850,58 +850,54 @@ def sn_query_all(
         display_value=display_value,
         fail_silently=fail_silently,
     )
-    if not first_rows:
-        return []
-
     rows: List[Dict[str, Any]] = list(first_rows)
-    if len(first_rows) < first_fetch:
+    if total_count is None:
+        return _query_rest_unknown_total(
+            config,
+            auth_manager,
+            rows,
+            table=table,
+            query=query,
+            fields=fields,
+            size=size,
+            cap=cap,
+            first_fetch=first_fetch,
+            display_value=display_value,
+            fail_silently=fail_silently,
+        )
+
+    # Pages are walked by OFFSET up to the server's total, never ended by a
+    # short or empty page. Row ACLs are applied per page AFTER the limit, so a
+    # page can come back short — or empty — with more readable rows behind it.
+    # Stopping there read 19 of 618 records and reported the download complete.
+    end = min(total_count, cap)
+    # Whatever is left fits one request: ask for it in one (<=100 rows).
+    if 0 < end - first_fetch <= 100:
+        size = end - first_fetch
+    offsets = list(range(first_fetch, end, size))
+    if not offsets:
         return rows[:cap]
 
-    # Determine how many records remain
-    remaining = cap - len(rows)
-    if remaining <= 0:
-        return rows[:cap]
+    def _fetch_page(page_offset: int) -> List[Dict[str, Any]]:
+        page_rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table=table,
+            query=query,
+            fields=fields,
+            limit=min(size, end - page_offset),
+            offset=page_offset,
+            no_count=True,
+            display_value=display_value,
+            fail_silently=fail_silently,
+        )
+        return page_rows
 
-    # If we know the total, we can calculate exact page offsets for parallel fetch
-    if parallel and total_count is not None:
-        server_remaining = min(total_count - len(rows), remaining)
-        if server_remaining <= 0:
-            return rows[:cap]
-
-        # --- Dynamic page_size: if remaining fits in one page (<=100), enlarge ---
-        dynamic_size = min(server_remaining, 100) if server_remaining <= 100 else size
-
-        offsets = []
-        off = len(rows)
-        while off < len(rows) + server_remaining:
-            offsets.append(off)
-            off += dynamic_size
-
-        def _fetch_page(page_offset: int) -> List[Dict[str, Any]]:
-            fetch = min(dynamic_size, cap - page_offset)
-            if fetch <= 0:
-                return []
-            # Subsequent pages skip total count for speed
-            page_rows, _ = sn_query_page(
-                config,
-                auth_manager,
-                table=table,
-                query=query,
-                fields=fields,
-                limit=fetch,
-                offset=page_offset,
-                no_count=True,
-                display_value=display_value,
-                fail_silently=fail_silently,
-            )
-            return page_rows
-
-        # Parallel fetch of remaining pages (reuse lazily-created executor).
+    page_results: Dict[int, List[Dict[str, Any]]] = {}
+    if parallel and len(offsets) > 1:
         # When fail_silently=False, sn_query_page raises on error; capture those
-        # so they can be re-raised after the loop instead of being swallowed into
-        # an empty page — an empty page is otherwise indistinguishable from
-        # end-of-data and would silently truncate the result.
-        page_results: Dict[int, List[Dict[str, Any]]] = {}
+        # so they are re-raised after the loop instead of being swallowed into
+        # an empty page.
         page_errors: Dict[int, BaseException] = {}
         executor = _get_page_executor()
         fetch_page = carry_call_scope(_fetch_page)
@@ -912,51 +908,56 @@ def sn_query_all(
                 page_results[page_offset] = future.result()
             except Exception as exc:  # only reachable when fail_silently=False
                 page_errors[page_offset] = exc
-
         if page_errors:
-            # Surface the earliest-offset failure deterministically.
             raise page_errors[min(page_errors)]
+    else:
+        for off in offsets:
+            page_results[off] = _fetch_page(off)
 
-        # Merge in offset order. Every computed offset is < total_count, so an
-        # empty page is unexpected — a silenced transient miss (fail_silently=True)
-        # or a table that shrank mid-fetch — rather than genuine end-of-data.
-        # Retry such a page once sequentially before stopping, so a single
-        # dropped page never silently truncates the pages that follow it.
-        for off in sorted(page_results.keys()):
-            chunk = page_results[off]
+    for off in offsets:
+        chunk = page_results.get(off) or []
+        if not chunk and fail_silently:
+            # Under fail_silently an empty page may be a swallowed error rather
+            # than a page of hidden rows: ask once more, then move ON — the
+            # pages after it are still there.
+            chunk = _fetch_page(off)
             if not chunk:
-                retry_rows, _ = sn_query_page(
-                    config,
-                    auth_manager,
-                    table=table,
-                    query=query,
-                    fields=fields,
-                    limit=min(dynamic_size, cap - off),
-                    offset=off,
-                    no_count=True,
-                    display_value=display_value,
-                    fail_silently=True,
+                logger.warning(
+                    "sn_query_all: page at offset %s empty after retry (table=%s); "
+                    "continuing with the next page",
+                    off,
+                    table,
                 )
-                if not retry_rows:
-                    logger.warning(
-                        "sn_query_all: page at offset %s still empty after retry; "
-                        "stopping merge — result truncated at %s rows (table=%s)",
-                        off,
-                        len(rows),
-                        table,
-                    )
-                    break
-                chunk = retry_rows
-            rows.extend(chunk)
-            if len(rows) >= cap:
-                break
+        rows.extend(chunk)
+        if len(rows) >= cap:
+            break
+    return rows[:cap]
 
-        return rows[:cap]
 
-    # --- Fallback: sequential pagination (total_count unknown or parallel=False) ---
-    offset = len(rows)
+def _query_rest_unknown_total(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    rows: List[Dict[str, Any]],
+    *,
+    table: str,
+    query: str,
+    fields: str,
+    size: int,
+    cap: int,
+    first_fetch: int,
+    display_value: "bool | str",
+    fail_silently: bool,
+) -> List[Dict[str, Any]]:
+    """Sequential paging when the server sent no X-Total-Count.
+
+    With no total, only an EMPTY page can end the walk: a short one may just
+    have had rows hidden by ACLs. One extra request beats a silent miss.
+    """
+    offset = first_fetch
     while len(rows) < cap:
-        fetch = min(size, cap - len(rows))
+        fetch = min(size, cap - offset) if offset < cap else 0
+        if fetch <= 0:
+            break
         chunk, _ = sn_query_page(
             config,
             auth_manager,
@@ -972,10 +973,7 @@ def sn_query_all(
         if not chunk:
             break
         rows.extend(chunk)
-        if len(chunk) < fetch:
-            break
         offset += fetch
-
     return rows[:cap]
 
 

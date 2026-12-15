@@ -975,7 +975,8 @@ class TestDownloadSourceTypes:
         # One call — the ledger. "Nothing to fetch" is the server's answer here,
         # and an empty fetch set must not widen back into a full-scope download.
         assert mock_all.call_count == 1
-        assert result["type_results"]["script_include"] == {"count": 0, "up_to_date": 1}
+        tr = result["type_results"]["script_include"]
+        assert (tr["count"], tr["up_to_date"]) == (0, 1)
 
     @patch("servicenow_mcp.tools.source_tools.sn_query_all")
     def test_partially_reconciled_record_still_records_the_shas_it_can_prove(

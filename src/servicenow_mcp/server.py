@@ -2593,11 +2593,17 @@ class ServiceNowMCP:
         target_rows, target_total = fetch(target)
 
         def cut_reason(rows: List[Dict[str, Any]], total: Optional[int]) -> Optional[str]:
-            if len(rows) < limit:
-                return None  # a short page is the whole answer
+            # A short page is NOT the whole answer: row ACLs drop rows from a
+            # page after the limit is applied, so only the server's total can
+            # say nothing is missing. Read as complete, those hidden rows came
+            # out as "only in <other instance>".
             if total is None:
                 return "server total unknown"
-            return "fetched less than the server total" if total > len(rows) else None
+            if total <= len(rows):
+                return None
+            if len(rows) < min(limit, total):
+                return f"{total - len(rows)} of {total} rows not readable by this session (ACL)"
+            return "fetched less than the server total"
 
         cut = {
             source: cut_reason(source_rows, source_total),
@@ -2725,8 +2731,9 @@ class ServiceNowMCP:
         if not complete:
             result["incomplete_because"] = {a: r for a, r in cut.items() if r}
             result["only_in_unreliable_because"] = (
-                "a side was cut at limit; a record missing from one side may sit beyond "
-                "the cut. Raise limit or narrow query; only_in_*_within_fetched are not facts."
+                "a side was not read completely (cut at limit, or rows this session's ACLs "
+                "hide); a record missing from one side may be among them. Raise limit or "
+                "narrow query; only_in_*_within_fetched are not facts."
             )
             result["only_in_source_within_fetched_count"] = len(only_source)
             result["only_in_target_within_fetched_count"] = len(only_target)
