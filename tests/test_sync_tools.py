@@ -742,7 +742,9 @@ class TestDiffLocalComponent:
         assert "script" in widget["changed_fields"]
         # summary only — field names, no diff bodies
         assert set(widget.keys()) == {"table", "name", "status", "changed_fields"}
-        assert comps[("sys_script_include", "MyUtil")]["status"] == "identical"
+        # Identical components are counted, not listed.
+        assert ("sys_script_include", "MyUtil") not in comps
+        assert result["summary"]["identical"] >= 1
 
     def test_compare_to_roots_only_in_one_side(
         self, mock_config, mock_auth, download_root, tmp_path
@@ -766,7 +768,123 @@ class TestDiffLocalComponent:
         )
 
         comps = {(c["table"], c["name"]): c for c in result["components"]}
-        assert comps[("sp_widget", "right-only")]["status"] == "only_in_right"
+        # The left side never proved it read sp_widget completely, so the
+        # record may exist there: unconfirmed, with the reason.
+        entry = comps[("sp_widget", "right-only")]
+        assert entry["status"] == "only_in_right_unconfirmed"
+        assert "complete-download record" in entry["because"]
+        assert "unconfirmed_note" in result
+
+    @staticmethod
+    def _download_json(table_dir, *, complete=True, query="sys_scope.scope=global", url=""):
+        record = {
+            "query": query,
+            "server_total": 2,
+            "records_read": 2 if complete else 1,
+            "capped": False,
+            "complete": complete,
+            "instance_url": url,
+        }
+        (table_dir / "_download.json").write_text(json.dumps({"full": record}), encoding="utf-8")
+
+    def _right_only_setup(self, download_root, tmp_path):
+        import shutil
+
+        right = tmp_path / "right_root"
+        shutil.copytree(download_root, right)
+        extra = right / "global" / "sp_widget" / "right-only"
+        extra.mkdir(parents=True)
+        (extra / "script.js").write_text("var only = 1;", encoding="utf-8")
+        (right / "global" / "sp_widget" / "_map.json").write_text(
+            json.dumps({"my-widget": "wid-1", "right-only": "aaaa1111bbbb2222cccc3333dddd4444"}),
+            encoding="utf-8",
+        )
+        return right
+
+    def test_compare_to_roots_only_in_is_confirmed_by_a_complete_read(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        right = self._right_only_setup(download_root, tmp_path)
+        self._download_json(download_root / "global" / "sp_widget")
+        self._download_json(right / "global" / "sp_widget", url="https://test.service-now.com")
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        entry = {(c["table"], c["name"]): c for c in result["components"]}[
+            ("sp_widget", "right-only")
+        ]
+        assert entry["status"] == "only_in_right"
+        assert "because" not in entry
+        assert entry["right_url"] == (
+            "https://test.service-now.com/sp_widget.do?sys_id=aaaa1111bbbb2222cccc3333dddd4444"
+        )
+
+    def test_compare_to_roots_only_in_stays_unconfirmed_on_a_short_read(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        right = self._right_only_setup(download_root, tmp_path)
+        self._download_json(download_root / "global" / "sp_widget", complete=False)
+        self._download_json(right / "global" / "sp_widget")
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        entry = {(c["table"], c["name"]): c for c in result["components"]}[
+            ("sp_widget", "right-only")
+        ]
+        assert entry["status"] == "only_in_right_unconfirmed"
+        assert "read 1 of 2" in entry["because"]
+
+    def test_compare_to_roots_different_queries_are_not_proof(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        right = self._right_only_setup(download_root, tmp_path)
+        self._download_json(download_root / "global" / "sp_widget", query="active=true")
+        self._download_json(right / "global" / "sp_widget")
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        entry = {(c["table"], c["name"]): c for c in result["components"]}[
+            ("sp_widget", "right-only")
+        ]
+        assert entry["status"] == "only_in_right_unconfirmed"
+        assert "different queries" in entry["because"]
+
+    def test_compare_to_roots_links_both_sides_of_a_difference(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        import shutil
+
+        right = tmp_path / "right_root"
+        shutil.copytree(download_root, right)
+        (right / "global" / "sp_widget" / "my-widget" / "script.js").write_text(
+            "var x = 999;", encoding="utf-8"
+        )
+        self._download_json(download_root / "global" / "sp_widget", url="https://dev.example.com")
+        self._download_json(right / "global" / "sp_widget", url="https://qa.example.com/")
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        widget = {(c["table"], c["name"]): c for c in result["components"]}[
+            ("sp_widget", "my-widget")
+        ]
+        assert widget["left_url"] == "https://dev.example.com/sp_widget.do?sys_id=wid-1"
+        assert widget["right_url"] == "https://qa.example.com/sp_widget.do?sys_id=wid-1"
 
     def test_compare_to_component_returns_bodies(
         self, mock_config, mock_auth, download_root, tmp_path

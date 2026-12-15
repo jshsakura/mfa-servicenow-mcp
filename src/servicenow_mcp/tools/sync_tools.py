@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from pydantic import BaseModel, Field
 
@@ -1932,14 +1932,116 @@ def _component_field_files(table_dir: Path, name: str, table_name: str) -> Dict[
 
 def _enumerate_local_components(root: Path) -> Dict[Tuple[str, str], Dict[str, Path]]:
     """(table, name) -> {field: file path} for every downloaded component under root."""
-    out: Dict[Tuple[str, str], Dict[str, Path]] = {}
+    return {key: fields for key, (fields, _d, _s) in _enumerate_with_dirs(root).items()}
+
+
+def _enumerate_with_dirs(
+    root: Path,
+) -> Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]]:
+    """(table, name) -> (field files, its table dir, its sys_id)."""
+    out: Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]] = {}
     for table_name in sorted(_all_supported_tables()):
         for table_dir in _find_table_dirs(root, table_name):
-            for name in _read_map_json(table_dir):
+            for name, sys_id in _read_map_json(table_dir).items():
                 fields = _component_field_files(table_dir, name, table_name)
                 if fields:
-                    out[(table_name, name)] = fields
+                    out[(table_name, name)] = (fields, table_dir, str(sys_id or ""))
     return out
+
+
+def _download_record(table_dir: Path) -> Dict[str, Any]:
+    """The ``full`` run in ``<table>/_download.json``, or {} when there is none."""
+    try:
+        data = json_fast.loads((table_dir / "_download.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    full = data.get("full") if isinstance(data, dict) else None
+    return full if isinstance(full, dict) else {}
+
+
+def _table_dir_instance_url(table_dir: Path) -> str:
+    """Base URL of the instance a table dir was downloaded from, or "".
+
+    Recorded in _download.json since it was added. An older tree is matched by
+    the rule that named it — ``temp/<first host label>/<scope>/<table>`` —
+    against the configured instances; anything that does not match exactly one
+    is left without a link rather than given a guessed one.
+    """
+    data: Any = {}
+    try:
+        data = json_fast.loads((table_dir / "_download.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if isinstance(data, dict):
+        for key in ("full", "last_subset"):
+            url = str((data.get(key) or {}).get("instance_url") or "")
+            if url:
+                return url.rstrip("/")
+    label = table_dir.parent.parent.name.lower()
+    try:
+        entries = load_instance_config_env(os.getenv(INSTANCE_CONFIG_ENV))
+    except (ValueError, TypeError):
+        return ""
+    matches = {
+        str(e.get("url") or "").rstrip("/")
+        for e in entries.values()
+        if (urlparse(str(e.get("url") or "")).hostname or "").split(".")[0].lower() == label
+    }
+    return matches.pop() if len(matches) == 1 else ""
+
+
+def _record_link(table_dir: Path, table: str, sys_id: str) -> str:
+    base = _table_dir_instance_url(table_dir)
+    return f"{base}/{table}.do?sys_id={sys_id}" if base and sys_id else ""
+
+
+def _absence_proof(present_dir: Path, present_root: Path, other_root: Path) -> Tuple[bool, str]:
+    """Is a record missing under *other_root* proven absent on that instance?
+
+    Only when the other side read the same table dir completely under the same
+    query. Otherwise the record may simply not have been fetched — an unread
+    table, a capped or ACL-short read, a subset download — and "only in" would
+    be a claim nobody checked.
+    """
+    try:
+        other_dir = other_root / present_dir.relative_to(present_root)
+    except ValueError:
+        return False, "table dir is not under its root"
+    other = _download_record(other_dir)
+    if not other:
+        return False, "other side has no complete-download record for this table (re-download)"
+    if not other.get("complete"):
+        return False, (
+            f"other side read {other.get('records_read')} of "
+            f"{other.get('server_total')} records for this table"
+        )
+    mine = _download_record(present_dir)
+    if mine and mine.get("query") != other.get("query"):
+        return False, "the two sides were downloaded with different queries"
+    return True, ""
+
+
+def _only_in_entry(
+    table: str,
+    name: str,
+    side: str,
+    hit: Tuple[Dict[str, Path], Path, str],
+    present_root: Path,
+    other_root: Path,
+) -> Dict[str, Any]:
+    _fields, table_dir, sys_id = hit
+    proven, why = _absence_proof(table_dir, present_root, other_root)
+    entry: Dict[str, Any] = {
+        "table": table,
+        "name": name,
+        "status": f"only_in_{side}" if proven else f"only_in_{side}_unconfirmed",
+    }
+    link = _record_link(table_dir, table, sys_id)
+    if link:
+        entry[f"{side}_url"] = link
+    if not proven:
+        entry["because"] = why
+    return entry
 
 
 def _diff_field_files(
@@ -1990,39 +2092,55 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     'left' is `path`, 'right' is `compare_to`. Bodies stay on disk — per-component
     status + which fields differ (names), not the diff text. Drill into one
     component with path=<that file/dir>, compare_to=<right root> for full bodies.
+
+    Identical components are counted, not listed. Every listed one carries a
+    link to the record on each instance it exists on. "only_in_<side>" is
+    printed only when the other side read that table completely under the same
+    query (its _download.json); otherwise it is "only_in_<side>_unconfirmed".
     """
-    left_comps = _enumerate_local_components(left)
-    right_comps = _enumerate_local_components(right)
+    left_comps = _enumerate_with_dirs(left)
+    right_comps = _enumerate_with_dirs(right)
     components: List[Dict[str, Any]] = []
-    for table, name in sorted(set(left_comps) | set(right_comps)):
-        lf = left_comps.get((table, name))
-        rf = right_comps.get((table, name))
-        if lf is None:
-            components.append({"table": table, "name": name, "status": "only_in_right"})
-            continue
-        if rf is None:
-            components.append({"table": table, "name": name, "status": "only_in_left"})
-            continue
-        field_diffs = _diff_field_files(lf, rf, context_lines, with_bodies=False)
-        changed = [d["field"] for d in field_diffs if d["status"] != "unchanged"]
-        comp: Dict[str, Any] = {
-            "table": table,
-            "name": name,
-            "status": "different" if changed else "identical",
-        }
-        if changed:
-            comp["changed_fields"] = changed
-        components.append(comp)
     status_counts: Dict[str, int] = {}
-    for c in components:
-        status_counts[c["status"]] = status_counts.get(c["status"], 0) + 1
-    return {
+    for table, name in sorted(set(left_comps) | set(right_comps)):
+        lhit = left_comps.get((table, name))
+        rhit = right_comps.get((table, name))
+        if lhit is None and rhit is not None:
+            comp = _only_in_entry(table, name, "right", rhit, right, left)
+        elif rhit is None and lhit is not None:
+            comp = _only_in_entry(table, name, "left", lhit, left, right)
+        else:
+            assert lhit is not None and rhit is not None
+            field_diffs = _diff_field_files(lhit[0], rhit[0], context_lines, with_bodies=False)
+            changed = [d["field"] for d in field_diffs if d["status"] != "unchanged"]
+            status = "different" if changed else "identical"
+            status_counts[status] = status_counts.get(status, 0) + 1
+            if not changed:
+                continue
+            comp = {"table": table, "name": name, "status": status, "changed_fields": changed}
+            for side, (_f, table_dir, sys_id) in (("left", lhit), ("right", rhit)):
+                link = _record_link(table_dir, table, sys_id)
+                if link:
+                    comp[f"{side}_url"] = link
+            components.append(comp)
+            continue
+        status_counts[comp["status"]] = status_counts.get(comp["status"], 0) + 1
+        components.append(comp)
+    total = sum(status_counts.values())
+    result: Dict[str, Any] = {
         "mode": "compare_local_roots",
         "left": str(left),
         "right": str(right),
         "components": components,
-        "summary": {"total": len(components), **status_counts},
+        "summary": {"total": total, **status_counts},
     }
+    if any(c["status"].endswith("_unconfirmed") for c in components):
+        result["unconfirmed_note"] = (
+            "*_unconfirmed: the other side did not prove it read the whole table "
+            "(see each 'because'); the record may exist there. Re-download that side "
+            "in full before calling it missing."
+        )
+    return result
 
 
 def _diff_local_component_vs_root(

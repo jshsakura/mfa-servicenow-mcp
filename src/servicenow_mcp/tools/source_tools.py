@@ -2994,6 +2994,8 @@ def _write_download_record(
         "capped": capped,
         "complete": complete,
         "incremental": incremental,
+        # Where it came from, so an offline comparison can link each record.
+        "instance_url": str(config.instance_url or "").rstrip("/"),
         "downloaded_at": datetime.now(timezone.utc).isoformat(),
     }
     if server_total is None:
