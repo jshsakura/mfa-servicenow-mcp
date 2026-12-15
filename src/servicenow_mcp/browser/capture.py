@@ -27,7 +27,7 @@ from .badge import (
     show_badge_script,
 )
 from .evaluate import run_in_frames
-from .login import bring_forward_for_sign_in
+from .login import _live_url, bring_forward_for_sign_in, sign_in_state
 from .probe import PROBE_SCRIPT, dirty_script, drain_script, presence_script
 from .quiet_tab import open_tab, show_if_watched
 from .session import read_effective_user
@@ -792,6 +792,9 @@ def capture(
                     # window during which the user drives.
                     time.sleep(wait_s)
 
+                # Before anything is read: a tab passing through a sign-in page
+                # gets to move on first, so the read describes where it landed.
+                sign_in = sign_in_state(page)
                 drained = _drain(page, marks)
                 # Evaluated AFTER the drain so a question about the page's
                 # state is answered from the same moment the events describe,
@@ -818,7 +821,9 @@ def capture(
                     "evaluation": evaluation,
                     "snapshot": outline,
                     "screen": screen,
-                    "url": str(page.url),
+                    "sign_in": sign_in,
+                    # Asked of the document: page.url is a cache between calls.
+                    "url": _live_url(page) or str(page.url),
                     "title": str(drained.get("title") or _page_title(page)),
                     "seq": int(drained.get("seq") or 0),
                     "tab_id": str(drained.get("tabId") or ""),

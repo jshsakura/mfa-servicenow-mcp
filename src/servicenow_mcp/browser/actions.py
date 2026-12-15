@@ -89,6 +89,7 @@ from .capture import (
 from .evaluate import _frame_label, run_in_frames, run_in_page
 from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, restore
 from .journal import FOCUSED_JS, FORM_RECORD_EXPR, TARGET_JS
+from .login import _live_url, sign_in_state
 from .page_state import read_page_state, read_page_state_raw
 from .probe import busy_script
 from .server_scripts import ACTIVATING_ACTIONS, ServerScriptBlocked
@@ -1599,6 +1600,7 @@ def act(
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Could not detach the dialog listener: %s", exc)
 
+                sign_in = sign_in_state(page)
                 drained = _drain(page, marks)
                 page_state = read_page_state(page)
                 # What the steps left on screen in the platform's terms, so the
@@ -1618,7 +1620,8 @@ def act(
                     before["form_record"] = _form_record(page)
                 return {
                     **before,
-                    "url": str(page.url),
+                    "sign_in": sign_in,
+                    "url": _live_url(page) or str(page.url),
                     "title": str(drained.get("title") or _page_title(page)),
                     "seq": int(drained.get("seq") or 0),
                     "tab_id": str(drained.get("tabId") or ""),

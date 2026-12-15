@@ -538,6 +538,11 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
             report["screenshot_cost"] = SCREENSHOT_COST_NOTE
         else:
             report["screenshot_cost"] = SCREENSHOT_COST_SHORT
+    if raw.get("sign_in"):
+        # Decided in the tool (login.sign_in_state), never left to a reading of
+        # the url and title: a leftover MFA page in a signed-in window stopped
+        # a whole run.
+        report["sign_in"] = raw["sign_in"]
     if raw.get("styles"):
         report["styles"] = raw["styles"]
     if raw.get("snapshot"):

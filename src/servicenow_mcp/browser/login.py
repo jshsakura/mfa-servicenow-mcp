@@ -880,6 +880,94 @@ def needs_the_person(page: Any, instance_host: str = "") -> bool:
     return any(_selector_exists(target, _SN_SIGN_IN) for target in _login_targets(page))
 
 
+# How long a tab on a sign-in page is given to move on by itself before the
+# session is asked directly. A signed-in session passes through these pages
+# (login_redirect, a remembered-browser MFA step) in a second or two.
+SIGN_IN_SETTLE_S = 10.0
+_SIGN_IN_POLL_S = 0.5
+
+# A REST read in the window's own session, with its own CSRF token. Answers
+# with the HTTP status only — never a body — and never navigates the tab.
+# sys_user_preference, never sys_user: the same probe the API session uses.
+_SESSION_PROBE_JS = """async () => {
+  const token = (typeof g_ck !== 'undefined' && g_ck) ? g_ck : '';
+  const headers = { Accept: 'application/json' };
+  if (token) headers['X-UserToken'] = token;
+  try {
+    const r = await fetch(
+      '/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id',
+      { credentials: 'same-origin', headers: headers, redirect: 'manual' }
+    );
+    return { status: r.status, token: !!token };
+  } catch (e) {
+    return { status: 0, token: !!token, error: String(e) };
+  }
+}"""
+
+
+def _on_sign_in_page(page: Any) -> bool:
+    try:
+        return needs_the_person(page)
+    except Exception:  # noqa: BLE001 - needs_the_person never raises; belt and braces
+        return False
+
+
+def sign_in_state(page: Any, *, settle_s: float = SIGN_IN_SETTLE_S) -> Optional[Dict[str, Any]]:
+    """Does this tab really wait for a person? A definite answer, or None.
+
+    None: the tab is not on a sign-in page (the ordinary case — say nothing).
+
+    A tab showing login.do or validate_multifactor_auth_code.do was handed to
+    the caller as a bare url and title, and the caller decided. Measured: a
+    runner stopped a whole run on "다단계 인증 확인" in a window whose session
+    was signed in — the next goto went straight through. The tool holds what
+    decides it, so the tool answers:
+
+    1. Give the tab ``settle_s`` to move on by itself. A signed-in session
+       passes through these pages; if it left, nothing was waiting.
+    2. Still there: ask the window's session with one REST read. 200 means the
+       session is signed in and the page is a leftover — navigate on. 401 with
+       the page's own token means it is not — the person is needed.
+    3. Anything else is ``undetermined``, said as such — never "signed in".
+    """
+    if not _on_sign_in_page(page):
+        return None
+    deadline = time.time() + max(0.0, settle_s)
+    while time.time() < deadline:
+        time.sleep(_SIGN_IN_POLL_S)
+        if not _on_sign_in_page(page):
+            return {"needed": False, "state": "passed_through"}
+    try:
+        probe = page.evaluate(_SESSION_PROBE_JS)
+    except Exception as exc:  # noqa: BLE001 - mid-navigation or closed
+        probe = {"status": 0, "error": str(exc)}
+    status = int((probe or {}).get("status") or 0)
+    if status == 200:
+        return {
+            "needed": False,
+            "state": "signed_in",
+            "because": (
+                "the tab is still on a sign-in page, but the window's session answered "
+                "a REST read (200) — it is signed in. Navigate on; nothing waits for you."
+            ),
+        }
+    if status == 401 and (probe or {}).get("token"):
+        return {
+            "needed": True,
+            "state": "signed_out",
+            "because": "the window's session was refused (401) — sign in in the window.",
+        }
+    return {
+        "needed": None,
+        "state": "undetermined",
+        "because": (
+            f"the tab stayed on a sign-in page for {int(settle_s)} s and the session "
+            f"check was inconclusive (HTTP {status or 'none'}). Try one goto to the "
+            "page you need; if it lands on a sign-in page again, the person is needed."
+        ),
+    }
+
+
 def bring_forward_for_sign_in(page: Any, instance_host: str = "") -> bool:
     """Bring *page* to the front when it waits for the person, and only then.
 

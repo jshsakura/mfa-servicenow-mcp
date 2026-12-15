@@ -1022,7 +1022,9 @@ def _inspect_debug_window(
         )
     if identity.get("note"):
         result["session_note"] = identity["note"]
-    elif not identity.get("window_user"):
+    elif not identity.get("window_user") and not result.get("sign_in"):
+        # With a sign_in verdict on the result, that is the answer; this guess
+        # would only contradict it.
         result["session_note"] = (
             "Could not read a signed-in user from the page — the window may still "
             "need a login, or the page is not a ServiceNow UI."
