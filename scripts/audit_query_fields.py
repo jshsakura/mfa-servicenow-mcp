@@ -440,27 +440,32 @@ def collect() -> Dict[str, Dict[str, Set[str]]]:
 # ---------------------------------------------------------------------------
 
 
+# Either names an instance: the multi-instance config (with its active alias)
+# or the legacy single URL — the same two the server accepts.
+_INSTANCE_KEYS = ("SERVICENOW_INSTANCE_CONFIG", "SERVICENOW_INSTANCE_URL")
+
+
 def _load_env() -> None:
     """Adopt the MCP server's env so the audit reads the same instance.
 
     The server key is whatever the user named it — pinning it to one spelling
     made this script die on a KeyError, i.e. the field audit silently did not
-    run at all. Take any entry that carries SERVICENOW_INSTANCE_URL, and say so
+    run at all. Take any entry that names an instance (_INSTANCE_KEYS), and say so
     when none does rather than proceed against an unset instance.
     """
     mcp = REPO / ".mcp.json"
-    if not mcp.exists() or os.environ.get("SERVICENOW_INSTANCE_URL"):
+    if not mcp.exists() or any(os.environ.get(k) for k in _INSTANCE_KEYS):
         return
     servers = json.loads(mcp.read_text()).get("mcpServers") or {}
     for name, entry in servers.items():
         env = (entry or {}).get("env") or {}
-        if env.get("SERVICENOW_INSTANCE_URL"):
+        if any(env.get(k) for k in _INSTANCE_KEYS):
             print(f"Using instance env from .mcp.json server {name!r}")
             os.environ.update({k: str(v) for k, v in env.items()})
             return
     print(
-        "No .mcp.json server carries SERVICENOW_INSTANCE_URL — "
-        "set it in the environment, or the audit cannot reach a live schema."
+        "No .mcp.json server names an instance (SERVICENOW_INSTANCE_CONFIG or "
+        "SERVICENOW_INSTANCE_URL) — set one, or the audit cannot reach a live schema."
     )
 
 
