@@ -2484,6 +2484,17 @@ class ServiceNowMCP:
         return str(value or "")
 
     @staticmethod
+    def _stored_value(value: Any) -> Any:
+        """Stored value of a display_value=all cell.
+
+        The display label follows each session's language ("예" vs "true"), so
+        comparing it across instances reports identical records as changed.
+        """
+        if isinstance(value, dict) and "value" in value:
+            return value.get("value")
+        return value
+
+    @staticmethod
     def _normalize_compare_value(value: Any, *, normalize_strings: bool) -> Any:
         if isinstance(value, str) and normalize_strings:
             return "\n".join(line.rstrip() for line in value.replace("\r\n", "\n").split("\n"))
@@ -2659,10 +2670,10 @@ class ServiceNowMCP:
             diffs: Dict[str, Dict[str, Any]] = {}
             for field in compared_fields:
                 sval = self._normalize_compare_value(
-                    srow.get(field), normalize_strings=normalize_strings
+                    self._stored_value(srow.get(field)), normalize_strings=normalize_strings
                 )
                 tval = self._normalize_compare_value(
-                    trow.get(field), normalize_strings=normalize_strings
+                    self._stored_value(trow.get(field)), normalize_strings=normalize_strings
                 )
                 if sval != tval:
                     changed_fields.append(field)

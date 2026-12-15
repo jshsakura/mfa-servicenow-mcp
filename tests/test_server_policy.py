@@ -560,6 +560,65 @@ def test_compare_instances_reports_changed_and_missing(monkeypatch: pytest.Monke
     assert result["changed"][0]["key"] == "x_app.A"
 
 
+def test_compare_instances_ignores_session_language_labels(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """display_value=all cells carry a label in each session's language; only the
+    stored value may decide "changed"."""
+    server = _build_multi_server(monkeypatch, tmp_path)
+
+    def fake_query_page(config, _auth_manager, **_kwargs):
+        if "dev" in config.instance_url:
+            return (
+                [
+                    {
+                        "api_name": "x_app.A",
+                        "active": {"value": "true", "display_value": "예"},
+                        "access": {"value": "public", "display_value": "모든 애플리케이션 범위"},
+                    },
+                    {
+                        "api_name": "x_app.B",
+                        "active": {"value": "false", "display_value": "아니오"},
+                        "access": {"value": "public", "display_value": "모든 애플리케이션 범위"},
+                    },
+                ],
+                2,
+            )
+        return (
+            [
+                {
+                    "api_name": "x_app.A",
+                    "active": {"value": "true", "display_value": "true"},
+                    "access": {"value": "public", "display_value": "All application scopes"},
+                },
+                {
+                    "api_name": "x_app.B",
+                    "active": {"value": "true", "display_value": "true"},
+                    "access": {"value": "public", "display_value": "All application scopes"},
+                },
+            ],
+            2,
+        )
+
+    monkeypatch.setattr("servicenow_mcp.tools.sn_api.sn_query_page", fake_query_page)
+
+    result = server._compare_instances_impl(
+        {
+            "source": "dev",
+            "target": "test",
+            "table": "sys_script_include",
+            "key_field": "api_name",
+            "fields": "api_name,active,access",
+            "output": "full",
+        }
+    )
+
+    assert result["changed_count"] == 1
+    item = result["changed"][0]
+    assert item["key"] == "x_app.B"
+    assert item["fields_changed"] == ["active"]
+
+
 def test_compare_instances_leaves_the_same_log_trail_as_any_tool(
     monkeypatch: pytest.MonkeyPatch, tmp_path, caplog
 ):
