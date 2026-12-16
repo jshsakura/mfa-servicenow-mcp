@@ -770,10 +770,10 @@ class TestDiffLocalComponent:
         comps = {(c["table"], c["name"]): c for c in result["components"]}
         # The left side never proved it read sp_widget completely, so the
         # record may exist there: unconfirmed, with the reason.
-        entry = comps[("sp_widget", "right-only")]
-        assert entry["status"] == "only_in_right_unconfirmed"
-        assert "complete-download record" in entry["because"]
-        assert "unconfirmed_note" in result
+        assert ("sp_widget", "right-only") not in comps
+        (gap,) = result["coverage_gaps"]
+        assert gap["missing_in"] == "left" and "complete-download record" in gap["because"]
+        assert "coverage_note" in result and result["summary"]["unproven"] == 1
 
     @staticmethod
     def _download_json(table_dir, *, complete=True, query="sys_scope.scope=global", url=""):
@@ -836,11 +836,12 @@ class TestDiffLocalComponent:
             DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
         )
 
-        entry = {(c["table"], c["name"]): c for c in result["components"]}[
-            ("sp_widget", "right-only")
-        ]
-        assert entry["status"] == "only_in_right_unconfirmed"
-        assert "read 1 of 2" in entry["because"]
+        # Not proven absent: a per-table coverage gap, not a per-record verdict.
+        assert not [c for c in result["components"] if c["name"] == "right-only"]
+        (gap,) = result["coverage_gaps"]
+        assert (gap["missing_in"], gap["table"], gap["records"]) == ("left", "sp_widget", 1)
+        assert "read 1 of 2" in gap["because"]
+        assert gap["fill"].startswith("download_portal_sources(scope='global')")
 
     def test_compare_to_roots_different_queries_are_not_proof(
         self, mock_config, mock_auth, download_root, tmp_path
@@ -855,11 +856,12 @@ class TestDiffLocalComponent:
             DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
         )
 
-        entry = {(c["table"], c["name"]): c for c in result["components"]}[
-            ("sp_widget", "right-only")
-        ]
-        assert entry["status"] == "only_in_right_unconfirmed"
-        assert "different queries" in entry["because"]
+        # Not proven absent: a per-table coverage gap, not a per-record verdict.
+        assert not [c for c in result["components"] if c["name"] == "right-only"]
+        (gap,) = result["coverage_gaps"]
+        assert (gap["missing_in"], gap["table"], gap["records"]) == ("left", "sp_widget", 1)
+        assert "different queries" in gap["because"]
+        assert gap["fill"].startswith("download_portal_sources(scope='global')")
 
     def test_compare_to_roots_links_both_sides_of_a_difference(
         self, mock_config, mock_auth, download_root, tmp_path

@@ -1975,24 +1975,57 @@ def _enumerate_with_dirs(
     return out
 
 
-def _metadata_key_changes(left: Path, right: Path) -> List[str]:
+# Values that differ between instances without anyone changing the record.
+_COMPARE_NOISE_KEYS = frozenset({"downloaded_at", "sys_package", "sys_domain_path"})
+# A record re-created per instance (paired by its natural key, not its sys_id)
+# carries its own id in these.
+_PER_INSTANCE_IDENTITY_KEYS = frozenset({"sys_id", "sys_update_name", "sys_user"})
+
+
+@lru_cache(maxsize=1)
+def _table_noise_keys() -> Dict[str, frozenset]:
+    from .source_tools import _CATALOG_CONFIG_TYPES, SOURCE_CONFIG
+
+    noise: Dict[str, frozenset] = {"sys_dictionary": frozenset({"sizeclass"})}
+    for source_type in _CATALOG_CONFIG_TYPES:
+        noise[SOURCE_CONFIG[source_type]["table"]] = frozenset({"version"})
+    return noise
+
+
+def _load_metadata(path: Optional[Path]) -> Optional[Dict[str, Any]]:
+    try:
+        data = json_fast.loads(path.read_text(encoding="utf-8")) if path else None
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _metadata_key_changes(
+    left: Path, right: Path, *, table: str = "", same_record: bool = True
+) -> List[str]:
     """`_metadata.<key>` for each stored value that differs between two records.
 
-    Stamps that move on every save are not a change anyone made; a file that
-    does not parse is reported whole rather than read as equal.
+    Stamps that move on every save are not a change anyone made, nor are the
+    per-instance values in _COMPARE_NOISE_KEYS. A reference whose dot-walked
+    values (``view.name`` beside ``view``) all agree points at the same thing
+    by a different sys_id; and a record paired by its natural key rather than
+    its sys_id (same_record=False) differs in its own identity by design. A
+    file that does not parse is reported whole rather than read as equal.
     """
     from .source_tools import CONFIG_VOLATILE_FIELDS
 
-    try:
-        lm = json_fast.loads(left.read_text(encoding="utf-8"))
-        rm = json_fast.loads(right.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    lm, rm = _load_metadata(left), _load_metadata(right)
+    if lm is None or rm is None:
         return [_METADATA_FIELD]
-    if not isinstance(lm, dict) or not isinstance(rm, dict):
-        return [_METADATA_FIELD]
-    skip = set(CONFIG_VOLATILE_FIELDS) | {"downloaded_at"}
+    skip = set(CONFIG_VOLATILE_FIELDS) | _COMPARE_NOISE_KEYS | _table_noise_keys().get(table, set())
+    if not same_record:
+        skip |= _PER_INSTANCE_IDENTITY_KEYS
     keys = sorted((set(lm) | set(rm)) - skip)
-    return [f"{_METADATA_FIELD}.{k}" for k in keys if lm.get(k) != rm.get(k)]
+    for key in [k for k in keys if "." not in k]:
+        walks = [k for k in keys if k.startswith(key + ".")]
+        if walks and all(lm.get(w) == rm.get(w) for w in walks):
+            skip.add(key)
+    return [f"{_METADATA_FIELD}.{k}" for k in keys if k not in skip and lm.get(k) != rm.get(k)]
 
 
 def _download_record(table_dir: Path, run: str = "full") -> Dict[str, Any]:
@@ -2163,6 +2196,101 @@ def _diff_field_files(
     return diffs
 
 
+_Hit = Tuple[Dict[str, Path], Path, str]
+
+
+def _natural_name(name: str, sys_id: str) -> str:
+    """The key a record is matched across instances by.
+
+    A configuration row is re-created on each instance, so its sys_id differs
+    and the folder name (its natural key) is what pairs it — less the
+    ``.<sys_id[:8]>`` a duplicate key got, and folded the way a disk folds
+    names (case, NFC), the same rule the downloader names folders by.
+    """
+    from ..utils.download_map import folder_key
+
+    tail = "." + sys_id[:8]
+    if sys_id and name.endswith(tail):
+        name = name[: -len(tail)]
+    return folder_key(name)
+
+
+def _personal_layouts(comps: Dict[Tuple[str, str], _Hit]) -> Set[Tuple[str, str]]:
+    """List layouts a user saved for themselves (sys_user set), with their columns.
+
+    A personal list is one person's preference, not the instance's
+    configuration, so it is counted apart rather than compared.
+    """
+    personal: Set[Tuple[str, str]] = set()
+    list_ids: Set[str] = set()
+    for key, (fields, _d, sys_id) in comps.items():
+        if key[0] == "sys_ui_list":
+            meta = _load_metadata(fields.get(_METADATA_FIELD)) or {}
+            if str(meta.get("sys_user") or ""):
+                personal.add(key)
+                list_ids.add(sys_id)
+    if list_ids:
+        for key, (fields, _d, _s) in comps.items():
+            if key[0] == "sys_ui_list_element":
+                meta = _load_metadata(fields.get(_METADATA_FIELD)) or {}
+                if str(meta.get("list_id") or "") in list_ids:
+                    personal.add(key)
+    return personal
+
+
+def _pair_by_natural_key(
+    left_comps: Dict[Tuple[str, str], _Hit], right_comps: Dict[Tuple[str, str], _Hit]
+) -> List[Tuple[str, str, Optional[_Hit], Optional[_Hit], str]]:
+    """(table, name, left, right, right_name): exact names first, then natural keys.
+
+    The natural-key match is taken only when it is unique on both sides —
+    two candidates for one key are left unpaired rather than guessed.
+    """
+    pairs: List[Tuple[str, str, Optional[_Hit], Optional[_Hit], str]] = []
+    both = set(left_comps) & set(right_comps)
+    for key in both:
+        pairs.append((key[0], key[1], left_comps[key], right_comps[key], key[1]))
+    lone_l = {k: v for k, v in left_comps.items() if k not in both}
+    lone_r = {k: v for k, v in right_comps.items() if k not in both}
+
+    def index(lone: Dict[Tuple[str, str], _Hit]) -> Dict[Tuple[str, str], List[Tuple[str, str]]]:
+        out: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+        for key, hit in lone.items():
+            out.setdefault((key[0], _natural_name(key[1], hit[2])), []).append(key)
+        return out
+
+    idx_l, idx_r = index(lone_l), index(lone_r)
+    for nat, lkeys in idx_l.items():
+        rkeys = idx_r.get(nat, [])
+        if len(lkeys) == 1 and len(rkeys) == 1:
+            lk, rk = lkeys[0], rkeys[0]
+            pairs.append((lk[0], lk[1], lone_l.pop(lk), lone_r.pop(rk), rk[1]))
+    pairs += [(k[0], k[1], v, None, "") for k, v in lone_l.items()]
+    pairs += [(k[0], k[1], None, v, k[1]) for k, v in lone_r.items()]
+    return sorted(pairs, key=lambda p: (p[0], p[1]))
+
+
+def _fill_call(table: str, root: Path, scope: str, collections: Set[str]) -> str:
+    """The download that would let *root* prove or disprove a record's absence."""
+    from .source_tools import _SOURCE_FAMILIES, SOURCE_CONFIG
+
+    family = next(
+        (
+            fam
+            for fam, types in _SOURCE_FAMILIES.items()
+            for t in types
+            if SOURCE_CONFIG.get(t, {}).get("table") == table
+        ),
+        "",
+    )
+    if not family:
+        call = f"download_portal_sources(scope='{scope}')"
+    else:
+        tables = f", tables={sorted(collections)[:20]}" if collections else ""
+        call = f"download_server_sources(scope='{scope}', families=['{family}']{tables})"
+    return f"{call} on the instance of {root}"
+
+
 def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, Any]:
     """Diff two download roots component-by-component, no network. Summary only.
 
@@ -2170,49 +2298,83 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     status + which fields differ (names), not the diff text. Drill into one
     component with path=<that file/dir>, compare_to=<right root> for full bodies.
 
-    Identical components are counted, not listed. Every listed one carries a
-    link to the record on each instance it exists on. "only_in_<side>" is
-    printed only when the other side read that table completely under the same
-    query (its _download.json); otherwise it is "only_in_<side>_unconfirmed".
+    Records pair by folder name, then by natural key (configuration rows are
+    re-created per instance, so their sys_ids differ). Identical components are
+    counted, not listed; every listed one links to the record on each instance.
+    "only_in_<side>" is printed only when the other side read that table
+    completely under the same query (its _download.json). What could not be
+    proven is not listed per record: it is a coverage gap per table, with the
+    download that would fill it. Personal list layouts are counted apart.
     """
     left_comps = _enumerate_with_dirs(left, include_config=True)
     right_comps = _enumerate_with_dirs(right, include_config=True)
+    personal = {
+        "left": _personal_layouts(left_comps),
+        "right": _personal_layouts(right_comps),
+    }
+    for key in personal["left"]:
+        left_comps.pop(key, None)
+    for key in personal["right"]:
+        right_comps.pop(key, None)
     components: List[Dict[str, Any]] = []
     status_counts: Dict[str, int] = {}
-    for table, name in sorted(set(left_comps) | set(right_comps)):
-        lhit = left_comps.get((table, name))
-        rhit = right_comps.get((table, name))
-        if lhit is None and rhit is not None:
-            comp = _only_in_entry(table, name, "right", rhit, right, left)
-        elif rhit is None and lhit is not None:
-            comp = _only_in_entry(table, name, "left", lhit, left, right)
-        else:
-            assert lhit is not None and rhit is not None
-            field_diffs = _diff_field_files(lhit[0], rhit[0], context_lines, with_bodies=False)
-            changed = []
-            for d in field_diffs:
-                if d["status"] == "unchanged":
-                    continue
-                if d["field"] == _METADATA_FIELD and d["status"] == "modified":
-                    # Name the values that differ, not the file — and a file
-                    # that differs only in its stamps is not a difference.
-                    changed += _metadata_key_changes(
-                        lhit[0][_METADATA_FIELD], rhit[0][_METADATA_FIELD]
-                    )
-                else:
-                    changed.append(d["field"])
-            status = "different" if changed else "identical"
-            status_counts[status] = status_counts.get(status, 0) + 1
-            if not changed:
+    gaps: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for table, name, lhit, rhit, right_name in _pair_by_natural_key(left_comps, right_comps):
+        if lhit is None or rhit is None:
+            side, hit, present, other = (
+                ("right", rhit, right, left) if lhit is None else ("left", lhit, left, right)
+            )
+            assert hit is not None
+            comp = _only_in_entry(table, right_name or name, side, hit, present, other)
+            if comp["status"].endswith("_unconfirmed"):
+                missing_in = "left" if side == "right" else "right"
+                gap = gaps.setdefault(
+                    (missing_in, table),
+                    {
+                        "missing_in": missing_in,
+                        "table": table,
+                        "records": 0,
+                        "because": comp.get("because", ""),
+                        "_collections": set(),
+                        # The scope folder the record sits in on the side that has it.
+                        "_scope": hit[1].parent.name,
+                    },
+                )
+                gap["records"] += 1
+                meta = _load_metadata(hit[0].get(_METADATA_FIELD)) or {}
+                if meta.get("collection"):
+                    gap["_collections"].add(str(meta["collection"]))
                 continue
-            comp = {"table": table, "name": name, "status": status, "changed_fields": changed}
-            for side, (_f, table_dir, sys_id) in (("left", lhit), ("right", rhit)):
-                link = _record_link(table_dir, table, sys_id)
-                if link:
-                    comp[f"{side}_url"] = link
+            status_counts[comp["status"]] = status_counts.get(comp["status"], 0) + 1
             components.append(comp)
             continue
-        status_counts[comp["status"]] = status_counts.get(comp["status"], 0) + 1
+        field_diffs = _diff_field_files(lhit[0], rhit[0], context_lines, with_bodies=False)
+        changed = []
+        for d in field_diffs:
+            if d["status"] == "unchanged":
+                continue
+            if d["field"] == _METADATA_FIELD and d["status"] == "modified":
+                # Name the values that differ, not the file — and a file
+                # that differs only in its stamps is not a difference.
+                changed += _metadata_key_changes(
+                    lhit[0][_METADATA_FIELD],
+                    rhit[0][_METADATA_FIELD],
+                    table=table,
+                    same_record=lhit[2] == rhit[2],
+                )
+            else:
+                changed.append(d["field"])
+        status = "different" if changed else "identical"
+        status_counts[status] = status_counts.get(status, 0) + 1
+        if not changed:
+            continue
+        comp = {"table": table, "name": name, "status": status, "changed_fields": changed}
+        if right_name != name:
+            comp["right_name"] = right_name
+        for side, (_f, table_dir, sys_id) in (("left", lhit), ("right", rhit)):
+            link = _record_link(table_dir, table, sys_id)
+            if link:
+                comp[f"{side}_url"] = link
         components.append(comp)
     total = sum(status_counts.values())
     result: Dict[str, Any] = {
@@ -2222,12 +2384,24 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
         "components": components,
         "summary": {"total": total, **status_counts},
     }
-    if any(c["status"].endswith("_unconfirmed") for c in components):
-        result["unconfirmed_note"] = (
-            "*_unconfirmed: the other side did not prove it read the whole table "
-            "(see each 'because'); the record may exist there. Re-download that side "
-            "in full before calling it missing."
+    if gaps:
+        coverage = []
+        for (missing_in, table), gap in sorted(gaps.items()):
+            root = left if missing_in == "left" else right
+            gap["fill"] = _fill_call(table, root, gap.pop("_scope"), gap.pop("_collections"))
+            coverage.append(gap)
+        result["coverage_gaps"] = coverage
+        result["summary"]["unproven"] = sum(g["records"] for g in coverage)
+        result["coverage_note"] = (
+            "coverage_gaps: records present on one side whose absence on the other is NOT "
+            "proven (that side did not read the table completely under the same query). "
+            "They may exist there; run each 'fill' call, then compare again."
         )
+    if personal["left"] or personal["right"]:
+        result["summary"]["personal_layouts_excluded"] = {
+            "left": len(personal["left"]),
+            "right": len(personal["right"]),
+        }
     return result
 
 

@@ -349,5 +349,97 @@ def test_same_filtered_download_on_both_sides_proves_only_in(tmp_path):
 def test_filtered_only_in_stays_unconfirmed_without_the_whole_proof(tmp_path, right_kw, left_kw):
     left = _subset_root(tmp_path, "left", ["a.en", "b.en"], **left_kw)
     right = _subset_root(tmp_path, "right", ["a.en"], **right_kw)
-    comp = _diff_local_roots(left, right, 3)["components"]
-    assert [c["status"] for c in comp if c["name"] == "b.en"] == ["only_in_left_unconfirmed"]
+    result = _diff_local_roots(left, right, 3)
+    assert not [c for c in result["components"] if c["name"] == "b.en"]
+    (gap,) = result["coverage_gaps"]
+    assert (gap["missing_in"], gap["table"], gap["records"]) == ("right", "sys_choice", 1)
+    assert "download_server_sources(scope='global', families=['config']" in gap["fill"]
+
+
+# --- comparing two instances' caches: natural keys, noise, personal lists ----
+
+
+def _cache(base: Path, label: str, table: str, records: dict) -> Path:
+    """records: folder -> metadata (must carry sys_id)."""
+    root = base / label / "global"
+    table_dir = root / table
+    for folder, meta in records.items():
+        (table_dir / folder).mkdir(parents=True, exist_ok=True)
+        (table_dir / folder / "_metadata.json").write_text(json.dumps(meta))
+    (table_dir / "_map.json").write_text(
+        json.dumps({folder: meta["sys_id"] for folder, meta in records.items()})
+    )
+    (root / "_manifest.json").write_text(json.dumps({"scope": "global"}))
+    return root
+
+
+ID_L = "aaaa1111bbbb2222cccc3333dddd4444"
+ID_R = "eeee5555ffff6666aaaa7777bbbb8888"
+
+
+def test_a_row_recreated_per_instance_pairs_by_its_natural_key(tmp_path):
+    # Duplicate keys got the sys_id suffix, which differs per instance; the
+    # pair is still one record, and its own identity is not a difference.
+    left = _cache(
+        tmp_path,
+        "l",
+        "sys_ui_section",
+        {f"incident.Default.{ID_L[:8]}": {"sys_id": ID_L, "sys_update_name": "a", "label": "X"}},
+    )
+    right = _cache(
+        tmp_path,
+        "r",
+        "sys_ui_section",
+        {f"incident.Default.{ID_R[:8]}": {"sys_id": ID_R, "sys_update_name": "b", "label": "X"}},
+    )
+
+    result = _diff_local_roots(left, right, 3)
+
+    assert result["summary"] == {"total": 1, "identical": 1}
+
+
+def test_noise_and_a_reference_with_equal_dot_walks_are_not_differences(tmp_path):
+    def meta(sid, view, pkg, size):
+        return {
+            "sys_id": sid,
+            "view": view,
+            "view.name": "Default",
+            "sys_package": pkg,
+            "sys_domain_path": pkg,
+            "sizeclass": size,
+            "max_length": "40",
+        }
+
+    left = _cache(tmp_path, "l", "sys_dictionary", {"incident.x": meta(ID_L, ID_L, "p1", "1")})
+    right = _cache(tmp_path, "r", "sys_dictionary", {"incident.x": meta(ID_L, ID_R, "p2", "9")})
+    assert _diff_local_roots(left, right, 3)["summary"] == {"total": 1, "identical": 1}
+
+    changed = _cache(
+        tmp_path,
+        "c",
+        "sys_dictionary",
+        {"incident.x": {**meta(ID_L, ID_R, "p2", "9"), "max_length": "80"}},
+    )
+    comp = _diff_local_roots(left, changed, 3)["components"][0]
+    assert comp["changed_fields"] == ["_metadata.max_length"]
+
+
+def test_personal_list_layouts_are_counted_apart(tmp_path):
+    left = _cache(
+        tmp_path,
+        "l",
+        "sys_ui_list",
+        {
+            "incident.Default": {"sys_id": ID_L, "sys_user": ""},
+            f"incident.Default.{ID_R[:8]}": {"sys_id": ID_R, "sys_user": "abcd1111"},
+        },
+    )
+    right = _cache(
+        tmp_path, "r", "sys_ui_list", {"incident.Default": {"sys_id": ID_L, "sys_user": ""}}
+    )
+
+    result = _diff_local_roots(left, right, 3)
+
+    assert result["summary"]["identical"] == 1
+    assert result["summary"]["personal_layouts_excluded"] == {"left": 1, "right": 0}
+    assert not result["components"] and "coverage_gaps" not in result
