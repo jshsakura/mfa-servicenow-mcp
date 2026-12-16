@@ -131,3 +131,16 @@ def test_tables_narrows_the_compare_and_counts_per_table(tmp_path):
     }
     narrowed = _diff_local_roots(left, right, 3, tables=["sys_choice"])
     assert [c["table"] for c in narrowed["components"]] == ["sys_choice"]
+
+
+def test_a_subclass_row_in_a_parent_download_uses_its_own_class(tmp_path):
+    import json
+
+    from servicenow_mcp.tools.sync_tools import _update_name
+
+    meta = tmp_path / "_metadata.json"
+    meta.write_text(json.dumps({"sys_class_name": "catalog_ui_policy"}))
+    hit = ({"_metadata": meta}, tmp_path, "aaaa1111bbbb2222cccc3333dddd4444")
+    assert _update_name("sys_ui_policy", hit) == (
+        "catalog_ui_policy_aaaa1111bbbb2222cccc3333dddd4444"
+    )

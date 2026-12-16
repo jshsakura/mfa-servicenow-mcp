@@ -2373,7 +2373,7 @@ def _update_name(table: str, hit: _Hit) -> str:
     ``sys_ui_list_<table>_<view>``, not ``<table>_<sys_id>`` (measured). Rows
     with none (choices, form and list elements) are recorded under a parent's
     update, so no name is claimed for them. Code records follow
-    ``<table>_<sys_id>``.
+    ``<sys_class_name>_<sys_id>``.
     """
     meta = _load_metadata(hit[0].get(_METADATA_FIELD)) or {}
     own = str(meta.get("sys_update_name") or "")
@@ -2381,7 +2381,9 @@ def _update_name(table: str, hit: _Hit) -> str:
         return own
     if table in _config_record_tables() or not hit[2]:
         return ""
-    return f"{table}_{hit[2]}"
+    # A parent-table download holds subclass rows too (a catalog UI policy in
+    # sys_ui_policy); the update is recorded under the record's own class.
+    return f"{meta.get('sys_class_name') or table}_{hit[2]}"
 
 
 def _anchor_entry(hit: _Hit, cache: Dict[Path, Dict[str, Dict[str, Any]]]) -> Dict[str, Any]:
