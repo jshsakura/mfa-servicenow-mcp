@@ -1080,9 +1080,13 @@ def _is_download_root(path: Path) -> bool:
     """Check if path looks like a download root (has _settings.json or scope subdirs with tables)."""
     if (path / "_settings.json").exists():
         return True
+    tables = _all_supported_tables() | _config_record_tables()
+    # A scope root (temp/<instance>/<scope>) holds the table folders itself.
+    if any((path / table / "_map.json").exists() for table in tables):
+        return True
     for child in path.iterdir():
         if child.is_dir():
-            for table in _all_supported_tables():
+            for table in tables:
                 if (child / table / "_map.json").exists():
                     return True
     return False
@@ -1766,7 +1770,7 @@ def _batch_fetch_updated_on_multi(
 def _find_table_dirs(root: Path, table_name: str) -> List[Path]:
     """Find all directories containing _map.json for a given table under root."""
     found: List[Path] = []
-    for child in root.iterdir():
+    for child in sorted(root.iterdir()):
         if not child.is_dir():
             continue
         candidate = child / table_name
@@ -1955,8 +1959,12 @@ def _enumerate_with_dirs(
 ) -> Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]]:
     """(table, name) -> (field files, its table dir, its sys_id).
 
-    include_config adds configuration records, whose content is _metadata.json
-    (field ``_metadata``) — for comparison only; nothing pushes that file.
+    include_config is the comparison view: configuration records join (their
+    content is _metadata.json, field ``_metadata``), and every record carries
+    its _metadata.json — a record with no body file (an ACL whose difference is
+    its roles, a script include with an empty script) is still a record. Nothing
+    pushes that file. A name two scopes share under one root is told apart by
+    its scope folder.
     """
     out: Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]] = {}
     config_tables = _config_record_tables() if include_config else frozenset()
@@ -1964,14 +1972,19 @@ def _enumerate_with_dirs(
         for table_dir in _find_table_dirs(root, table_name):
             for name, sys_id in _read_map_json(table_dir).items():
                 fields = _component_field_files(table_dir, name, table_name)
-                if table_name in config_tables and ".." not in name.split("/"):
+                if include_config and ".." not in name.split("/"):
                     # The _map key IS the folder the downloader wrote, already
                     # sanitized — and kept in any script, which _safe_name is not.
                     meta = table_dir / name / "_metadata.json"
+                    if not meta.is_file() and fields:
+                        meta = next(iter(fields.values())).parent / "_metadata.json"
                     if meta.is_file():
                         fields[_METADATA_FIELD] = meta
                 if fields:
-                    out[(table_name, name)] = (fields, table_dir, str(sys_id or ""))
+                    key = (table_name, name)
+                    if key in out:
+                        key = (table_name, f"{table_dir.parent.name}/{name}")
+                    out[key] = (fields, table_dir, str(sys_id or ""))
     return out
 
 
@@ -2241,17 +2254,32 @@ def _personal_layouts(comps: Dict[Tuple[str, str], _Hit]) -> Set[Tuple[str, str]
 def _pair_by_natural_key(
     left_comps: Dict[Tuple[str, str], _Hit], right_comps: Dict[Tuple[str, str], _Hit]
 ) -> List[Tuple[str, str, Optional[_Hit], Optional[_Hit], str]]:
-    """(table, name, left, right, right_name): exact names first, then natural keys.
+    """(table, name, left, right, right_name): sys_id, then exact name, then natural key.
 
     The natural-key match is taken only when it is unique on both sides —
     two candidates for one key are left unpaired rather than guessed.
     """
     pairs: List[Tuple[str, str, Optional[_Hit], Optional[_Hit], str]] = []
-    both = set(left_comps) & set(right_comps)
-    for key in both:
-        pairs.append((key[0], key[1], left_comps[key], right_comps[key], key[1]))
-    lone_l = {k: v for k, v in left_comps.items() if k not in both}
-    lone_r = {k: v for k, v in right_comps.items() if k not in both}
+    lone_l = dict(left_comps)
+    lone_r = dict(right_comps)
+
+    # The same sys_id is the same record whatever its folder is called now: a
+    # rename, a changed caption, a collision suffix on one side only.
+    def by_id(comps: Dict[Tuple[str, str], _Hit]) -> Dict[Tuple[str, str], List[Tuple[str, str]]]:
+        out: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+        for key, hit in comps.items():
+            if hit[2]:
+                out.setdefault((key[0], hit[2]), []).append(key)
+        return out
+
+    ids_r = by_id(lone_r)
+    for ident, lkeys in by_id(lone_l).items():
+        rkeys = ids_r.get(ident, [])
+        if len(lkeys) == 1 and len(rkeys) == 1:
+            lk, rk = lkeys[0], rkeys[0]
+            pairs.append((lk[0], lk[1], lone_l.pop(lk), lone_r.pop(rk), rk[1]))
+    for key in sorted(set(lone_l) & set(lone_r)):
+        pairs.append((key[0], key[1], lone_l.pop(key), lone_r.pop(key), key[1]))
 
     def index(lone: Dict[Tuple[str, str], _Hit]) -> Dict[Tuple[str, str], List[Tuple[str, str]]]:
         out: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
@@ -2268,6 +2296,29 @@ def _pair_by_natural_key(
     pairs += [(k[0], k[1], v, None, "") for k, v in lone_l.items()]
     pairs += [(k[0], k[1], None, v, k[1]) for k, v in lone_r.items()]
     return sorted(pairs, key=lambda p: (p[0], p[1]))
+
+
+def _anchor_entry(hit: _Hit, cache: Dict[Path, Dict[str, Dict[str, Any]]]) -> Dict[str, Any]:
+    """The record's _sync_meta entry, by sys_id, or {}."""
+    table_dir = hit[1]
+    if table_dir not in cache:
+        meta = _load_metadata(table_dir / "_sync_meta.json") or {}
+        cache[table_dir] = {
+            str(e.get("sys_id") or ""): e for e in meta.values() if isinstance(e, dict)
+        }
+    return cache[table_dir].get(hit[2], {})
+
+
+def _anchor_shas(hit: _Hit, cache: Dict[Path, Dict[str, Dict[str, Any]]]) -> Dict[str, str]:
+    shas = _anchor_entry(hit, cache).get("field_shas") or {}
+    return {str(k): str(v) for k, v in shas.items() if v} if isinstance(shas, dict) else {}
+
+
+def _file_sha(path: Path) -> str:
+    try:
+        return field_sha(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return ""
 
 
 def _fill_call(table: str, root: Path, scope: str, collections: Set[str]) -> str:
@@ -2319,12 +2370,28 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     components: List[Dict[str, Any]] = []
     status_counts: Dict[str, int] = {}
     gaps: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    anchors: Dict[Path, Dict[str, Dict[str, Any]]] = {}
+    local_edits: List[Dict[str, Any]] = []
+    stale: List[Dict[str, Any]] = []
     for table, name, lhit, rhit, right_name in _pair_by_natural_key(left_comps, right_comps):
         if lhit is None or rhit is None:
             side, hit, present, other = (
                 ("right", rhit, right, left) if lhit is None else ("left", lhit, left, right)
             )
             assert hit is not None
+            entry = _anchor_entry(hit, anchors)
+            if entry.get("outside_query_at"):
+                # Its own side's last complete read did not return it: a copy
+                # left from an older download, not proof of anything now.
+                stale.append(
+                    {
+                        "side": side,
+                        "table": table,
+                        "name": right_name or name,
+                        "outside_query_at": entry["outside_query_at"],
+                    }
+                )
+                continue
             comp = _only_in_entry(table, right_name or name, side, hit, present, other)
             if comp["status"].endswith("_unconfirmed"):
                 missing_in = "left" if side == "right" else "right"
@@ -2349,6 +2416,23 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
             components.append(comp)
             continue
         field_diffs = _diff_field_files(lhit[0], rhit[0], context_lines, with_bodies=False)
+        # An instance comparison is between what each SERVER holds. A body
+        # either side edited locally is not the server's: where both anchors
+        # recorded the field, their shas decide, and the edit is listed apart.
+        lanchor = _anchor_shas(lhit, anchors)
+        ranchor = _anchor_shas(rhit, anchors)
+        edited: Dict[str, List[str]] = {}
+        for d in field_diffs:
+            f = d["field"]
+            if f == _METADATA_FIELD or f not in lanchor or f not in ranchor:
+                continue
+            for side, hit, anchor in (("left", lhit, lanchor), ("right", rhit, ranchor)):
+                path_ = hit[0].get(f)
+                if path_ is not None and _file_sha(path_) != anchor[f]:
+                    edited.setdefault(side, []).append(f)
+            d["status"] = "unchanged" if lanchor[f] == ranchor[f] else "modified"
+        if edited:
+            local_edits.append({"table": table, "name": name, **edited})
         changed = []
         for d in field_diffs:
             if d["status"] == "unchanged":
@@ -2396,6 +2480,19 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
             "coverage_gaps: records present on one side whose absence on the other is NOT "
             "proven (that side did not read the table completely under the same query). "
             "They may exist there; run each 'fill' call, then compare again."
+        )
+    if local_edits:
+        result["local_edits"] = local_edits
+        result["local_edits_note"] = (
+            "local_edits: fields edited on disk and not pushed. The comparison used each "
+            "side's server body (its download anchor), not these files."
+        )
+    if stale:
+        result["stale_local"] = stale
+        result["summary"]["stale_local"] = len(stale)
+        result["stale_note"] = (
+            "stale_local: copies their own side's last complete download did not return "
+            "(deleted elsewhere, moved to another scope, or out of its filter) — not compared."
         )
     if personal["left"] or personal["right"]:
         result["summary"]["personal_layouts_excluded"] = {

@@ -94,6 +94,8 @@ def test_a_record_still_on_the_server_is_never_removed(tmp_path, monkeypatch, su
 
     assert (type_dir / "Gone_One").exists()
     assert any("out of this download's filter" in w for w in warnings) is warned
+    entry = json.loads((type_dir / "_sync_meta.json").read_text())["Gone_One"]
+    assert bool(entry.get("outside_query_at")) is warned
 
 
 @pytest.mark.parametrize("kw", [{"complete": False}, {"fail": True}])
@@ -105,3 +107,16 @@ def test_an_unproven_read_or_a_failed_lookup_removes_nothing(tmp_path, monkeypat
     assert (type_dir / "Gone_One").exists()
     assert "Gone_One" in json.loads((type_dir / "_map.json").read_text())
     assert not any("server-deleted" in w for w in warnings)
+
+
+def test_a_record_returned_again_loses_its_out_of_filter_mark(tmp_path, monkeypatch):
+    type_dir = _tree(tmp_path)
+    meta = json.loads((type_dir / "_sync_meta.json").read_text())
+    meta["Kept_One"]["outside_query_at"] = "2026-12-01T00:00:00+00:00"
+    (type_dir / "_sync_meta.json").write_text(json.dumps(meta))
+
+    _run(type_dir, monkeypatch, found=["bbbb2222"], complete=False)
+
+    assert (
+        "outside_query_at" not in json.loads((type_dir / "_sync_meta.json").read_text())["Kept_One"]
+    )

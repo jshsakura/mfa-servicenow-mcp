@@ -3386,10 +3386,21 @@ def _sweep_server_absent(
     the folder goes when it holds only downloaded bodies, and an edit keeps it.
     A failed lookup removes nothing.
     """
-    if not complete:
-        return
     map_path, meta_path = type_dir / "_map.json", type_dir / "_sync_meta.json"
     meta = read_download_map(meta_path)
+    # A record this read returned is back inside the query: drop the mark an
+    # earlier run left (an incremental run does not rewrite unchanged entries).
+    back = {
+        key: {k: v for k, v in entry.items() if k != "outside_query_at"}
+        for key, entry in meta.items()
+        if isinstance(entry, dict)
+        and entry.get("outside_query_at")
+        and str(entry.get("sys_id") or "") in server_ids
+    }
+    if back:
+        meta = merge_map_file(meta_path, back, writer=_dl_write_json, label=f"source_{source_type}")
+    if not complete:
+        return
     keys_by_id: Dict[str, List[str]] = {}
     for path in (map_path, meta_path):
         for key, value in read_download_map(path).items():
@@ -3473,6 +3484,18 @@ def _sweep_server_absent(
             + ", ".join(kept[:10])
         )
     if outside and not subset:
+        # Marked on the anchor, so an offline comparison does not read this
+        # copy as the record's current state. The next download that returns
+        # the record writes a fresh entry without the mark.
+        stamp = datetime.now(timezone.utc).isoformat()
+        marked = {
+            key: {**meta[key], "outside_query_at": stamp}
+            for sid in outside
+            for key in keys_by_id[sid]
+            if isinstance(meta.get(key), dict)
+        }
+        if marked:
+            merge_map_file(meta_path, marked, writer=_dl_write_json, label=f"source_{source_type}")
         names = [keys_by_id[sid][0] for sid in outside]
         warnings.append(
             f"{source_type}: {len(outside)} local record(s) still exist on the server but are "

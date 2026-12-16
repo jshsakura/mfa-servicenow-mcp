@@ -443,3 +443,82 @@ def test_personal_list_layouts_are_counted_apart(tmp_path):
     assert result["summary"]["identical"] == 1
     assert result["summary"]["personal_layouts_excluded"] == {"left": 1, "right": 0}
     assert not result["components"] and "coverage_gaps" not in result
+
+
+# --- askme cross-check of the cache compare (dev vs qa) -----------------------
+
+
+def _si(base: Path, label: str, folder: str, sid: str, body=None, meta=None, anchor=None, **entry):
+    root = base / label / "global"
+    td = root / "sys_script_include"
+    (td / folder).mkdir(parents=True, exist_ok=True)
+    if body is not None:
+        (td / folder / "script.js").write_text(body)
+    (td / folder / "_metadata.json").write_text(json.dumps({"sys_id": sid, **(meta or {})}))
+    maps = json.loads((td / "_map.json").read_text()) if (td / "_map.json").exists() else {}
+    maps[folder] = sid
+    (td / "_map.json").write_text(json.dumps(maps))
+    sm = (
+        json.loads((td / "_sync_meta.json").read_text())
+        if (td / "_sync_meta.json").exists()
+        else {}
+    )
+    sm[folder] = {"sys_id": sid, **({"field_shas": {"script": anchor}} if anchor else {}), **entry}
+    (td / "_sync_meta.json").write_text(json.dumps(sm))
+    (root / "_manifest.json").write_text(json.dumps({"scope": "global"}))
+    return root
+
+
+def test_one_sys_id_under_two_folder_names_is_one_record(tmp_path):
+    left = _si(tmp_path, "l", "Copy_To_New_Name", ID_L, body="// a\n")
+    right = _si(tmp_path, "r", "Copy_To_Old_Name", ID_L, body="// b\n")
+
+    comps = _diff_local_roots(left, right, 3)["components"]
+
+    assert [(c["status"], c.get("right_name")) for c in comps] == [
+        ("different", "Copy_To_Old_Name")
+    ]
+
+
+def test_a_record_with_no_body_file_is_still_compared(tmp_path):
+    left = _si(tmp_path, "l", "NoBody", ID_L, meta={"roles": "admin"})
+    right = _si(tmp_path, "r", "NoBody", ID_L, meta={"roles": ""})
+
+    comps = _diff_local_roots(left, right, 3)["components"]
+
+    assert comps[0]["changed_fields"] == ["_metadata.roles"]
+
+
+def test_a_copy_its_own_side_no_longer_returns_is_stale_not_only_in(tmp_path):
+    left = _si(tmp_path, "l", "Old", ID_L, body="// a\n", outside_query_at="2026-12-15T00:00:00")
+    right = _si(tmp_path, "r", "Other", ID_R, body="// b\n")
+    right_only = right / "sys_script_include"
+    (right_only / "_download.json").write_text(
+        json.dumps({"full": {"query": "q", "complete": True, "server_total": 1, "records_read": 1}})
+    )
+
+    result = _diff_local_roots(left, right, 3)
+
+    assert [s["name"] for s in result["stale_local"]] == ["Old"]
+    assert not [c for c in result["components"] if c["name"] == "Old"]
+
+
+def test_an_unpushed_local_edit_is_not_an_instance_difference(tmp_path):
+    from servicenow_mcp.utils.sync_anchor import field_sha
+
+    server = field_sha("// server\n")
+    left = _si(tmp_path, "l", "Edited", ID_L, body="// my edit\n", anchor=server)
+    right = _si(tmp_path, "r", "Edited", ID_L, body="// server\n", anchor=server)
+
+    result = _diff_local_roots(left, right, 3)
+
+    assert result["summary"]["identical"] == 1 and not result["components"]
+    assert result["local_edits"] == [
+        {"table": "sys_script_include", "name": "Edited", "left": ["script"]}
+    ]
+
+
+def test_a_scope_root_is_a_download_root(tmp_path):
+    from servicenow_mcp.tools.sync_tools import _is_download_root
+
+    assert _is_download_root(_si(tmp_path, "l", "X", ID_L, body="// x\n"))
