@@ -3360,6 +3360,12 @@ def _class_exclusion_filters(source_cfg: Dict[str, Any]) -> List[str]:
 _NAME_CLASH_CHUNK = 25
 
 
+def _unsuffixed(key: str, entry: Dict[str, Any]) -> str:
+    """*key* without the ``.<sys_id[:8]>`` a name collision appended to it."""
+    tail = "." + str(entry.get("sys_id") or "")[:8]
+    return key[: -len(tail)] if len(tail) > 1 and key.endswith(tail) else key
+
+
 def _old_folder_keep_reason(
     type_dir: Path,
     old_key: str,
@@ -3378,8 +3384,15 @@ def _old_folder_keep_reason(
     old_dir = type_dir / old_key
     entries = [e for e in old_entries if isinstance(e, dict)]
     ids = {sys_id} | {str(e.get("sys_id") or "") for e in entries}
+    # The record itself, and its case twins: a record whose key, less the
+    # sys_id suffix the collision gave it, is this folder's name. The twin's
+    # body was written here by the case-insensitive overwrite.
+    twin_of = folder_key(old_key)
     tracked = [
-        e for e in tracked_meta.values() if isinstance(e, dict) and str(e.get("sys_id")) in ids
+        e
+        for k, e in tracked_meta.items()
+        if isinstance(e, dict)
+        and (str(e.get("sys_id")) in ids or folder_key(_unsuffixed(k, e)) == twin_of)
     ]
     known: Dict[str, Set[str]] = {}
     known_meta: Set[str] = set()

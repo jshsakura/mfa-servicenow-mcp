@@ -1192,6 +1192,31 @@ def test_a_folder_an_earlier_run_left_untracked_is_swept_by_its_metadata(
         assert any("in no download here" in w for w in result["warnings"]), result["warnings"]
 
 
+def test_a_file_its_case_twin_wrote_counts_as_a_downloaded_copy(tmp_path):
+    from servicenow_mcp.tools.source_tools import SOURCE_CONFIG, _old_folder_keep_reason
+    from servicenow_mcp.utils.sync_anchor import field_sha
+
+    cfg = next(c for c in SOURCE_CONFIG.values() if c["table"] == "sys_script_fix")
+    old = tmp_path / "Request_Completed"
+    old.mkdir()
+    (old / "_metadata.json").write_text(json.dumps({"sys_id": "aaaa1111"}))
+    (old / "script.js").write_text("// twin body\n")
+    meta = {
+        "Request_Completed.aaaa1111": {"sys_id": "aaaa1111", "field_shas": {"script": "x"}},
+        "Request_completed.bbbb2222": {
+            "sys_id": "bbbb2222",
+            "field_shas": {"script": field_sha("// twin body\n")},
+        },
+        "Unrelated.cccc3333": {"sys_id": "cccc3333", "field_shas": {"script": "y"}},
+    }
+
+    assert _old_folder_keep_reason(tmp_path, "Request_Completed", "aaaa1111", [], meta, cfg) == ""
+    (old / "script.js").write_text("// an edit\n")
+    assert "differs" in _old_folder_keep_reason(
+        tmp_path, "Request_Completed", "aaaa1111", [], meta, cfg
+    )
+
+
 def test_anchors_sharing_a_folder_by_case_never_veto_a_fetch(tmp_path):
     from servicenow_mcp.utils.download_map import stale_sys_ids
 
