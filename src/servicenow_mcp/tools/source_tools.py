@@ -3360,6 +3360,128 @@ def _class_exclusion_filters(source_cfg: Dict[str, Any]) -> List[str]:
 _NAME_CLASH_CHUNK = 25
 
 
+_ABSENT_LOOKUP_CHUNK = 100
+
+
+def _sweep_server_absent(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    type_dir: Path,
+    *,
+    source_type: str,
+    source_cfg: Dict[str, Any],
+    server_ids: Set[str],
+    complete: bool,
+    subset: bool,
+    warnings: List[str],
+    deletion_candidates: Dict[str, List[str]],
+) -> None:
+    """Local records a complete read did not return: deleted, or outside the query.
+
+    Only after a read PROVEN complete (_download.json: the server's own count
+    agrees, no cap) — an ACL-hidden or capped read proves nothing missing. Each
+    missing sys_id is then looked up with no filter: still there means it left
+    this download's filter (another scope, acl_script_only, active), and its
+    copy is reported, never removed. Not there means the server deleted it;
+    the folder goes when it holds only downloaded bodies, and an edit keeps it.
+    A failed lookup removes nothing.
+    """
+    if not complete:
+        return
+    map_path, meta_path = type_dir / "_map.json", type_dir / "_sync_meta.json"
+    meta = read_download_map(meta_path)
+    keys_by_id: Dict[str, List[str]] = {}
+    for path in (map_path, meta_path):
+        for key, value in read_download_map(path).items():
+            sid = str(value.get("sys_id") or "") if isinstance(value, dict) else str(value or "")
+            if sid and key not in keys_by_id.setdefault(sid, []):
+                keys_by_id[sid].append(key)
+    missing = sorted(sid for sid in keys_by_id if sid not in server_ids)
+    if not missing:
+        return
+    still_there: Set[str] = set()
+    try:
+        for chunk in _chunked(missing, _ABSENT_LOOKUP_CHUNK):
+            rows = sn_query_all(
+                config,
+                auth_manager,
+                table=source_cfg["table"],
+                query="sys_idIN" + ",".join(chunk),
+                fields="sys_id",
+                page_size=_ABSENT_LOOKUP_CHUNK,
+                max_records=len(chunk),
+                display_value=False,
+                fail_silently=False,
+                parallel=False,
+            )
+            still_there.update(str(r.get("sys_id") or "") for r in rows)
+    except Exception as exc:
+        warnings.append(
+            f"{source_type}: {len(missing)} local record(s) were not returned, and the "
+            f"lookup that tells deleted from filtered out failed ({exc}) — nothing removed."
+        )
+        return
+    gone = [sid for sid in missing if sid not in still_there]
+    outside = [sid for sid in missing if sid in still_there]
+    removed: List[str] = []
+    kept: List[str] = []
+    drop: Set[str] = set()
+    for sid in gone:
+        keys = keys_by_id[sid]
+        reasons = []
+        for key in keys:
+            if (type_dir / key).is_dir():
+                reason = _old_folder_keep_reason(
+                    type_dir, key, sid, [meta.get(key)], {}, source_cfg
+                )
+                if reason:
+                    reasons.append(f"{key} ({reason})")
+        if reasons:
+            kept.extend(reasons)
+            continue
+        try:
+            for key in keys:
+                if (type_dir / key).is_dir():
+                    shutil.rmtree(type_dir / key)
+        except OSError as exc:
+            kept.append(f"{keys[0]} (could not remove: {exc})")
+            continue
+        drop.update(keys)
+        removed.append(keys[0])
+    if drop:
+        for path in (map_path, meta_path):
+            merge_map_file(
+                path, {}, writer=_dl_write_json, label=f"source_{source_type}", drop_keys=drop
+            )
+        removed_ids = {sid for sid in gone if set(keys_by_id[sid]) <= drop}
+        remaining = [
+            sid for sid in deletion_candidates.get(source_type, []) if sid not in removed_ids
+        ]
+        if remaining:
+            deletion_candidates[source_type] = remaining
+        else:
+            deletion_candidates.pop(source_type, None)
+    if removed:
+        warnings.append(
+            f"{source_type}: removed {len(removed)} server-deleted record(s) — a complete read "
+            "did not return them and a lookup by sys_id found nothing: " + ", ".join(removed[:10])
+        )
+    if kept:
+        warnings.append(
+            f"{source_type}: {len(kept)} server-deleted record(s) KEPT — the folder holds "
+            "something no download wrote (your edit?). Copy what you need, then remove: "
+            + ", ".join(kept[:10])
+        )
+    if outside and not subset:
+        names = [keys_by_id[sid][0] for sid in outside]
+        warnings.append(
+            f"{source_type}: {len(outside)} local record(s) still exist on the server but are "
+            "out of this download's filter (another scope, or a filter such as "
+            "acl_script_only / only_active) — their copies were NOT refreshed and may be "
+            "stale: " + ", ".join(names[:10])
+        )
+
+
 def _unsuffixed(key: str, entry: Dict[str, Any]) -> str:
     """*key* without the ``.<sys_id[:8]>`` a name collision appended to it."""
     tail = "." + str(entry.get("sys_id") or "")[:8]
@@ -3520,6 +3642,7 @@ def _download_source_types(
     on_local_edits: str = LOCAL_EDITS_KEEP,
     subset: bool = False,
     clash_narrow: Optional[Dict[str, str]] = None,
+    sweep_absent: bool = True,
 ) -> Dict[str, Any]:
     """Core download loop shared by all individual download tools.
 
@@ -3539,6 +3662,10 @@ def _download_source_types(
         subset: The query was narrowed below the scope (sys_ids / tables / package).
             Folder names are then checked against the whole scope, so a record
             lands where a full download would put it (see _scope_name_clashes).
+        sweep_absent: After a read proven complete, local records the query did
+            not return are looked up by sys_id: gone from the server, their
+            folder is removed when it holds only downloaded bodies (see
+            _sweep_server_absent). Off for a sys_ids= refresh.
 
     Returns dict with keys: type_results, manifest_entries, warnings, total_files,
     deletion_candidates, held_local_edits, fetched_sys_ids.
@@ -3751,6 +3878,19 @@ def _download_source_types(
                 "server_total": dl_record["server_total"],
                 "complete": dl_record["complete"],
             }
+            if sweep_absent:
+                _sweep_server_absent(
+                    config,
+                    auth_manager,
+                    type_dir,
+                    source_type=source_type,
+                    source_cfg=source_cfg,
+                    server_ids={str(r.get("sys_id") or "") for r in ledger},
+                    complete=bool(dl_record["complete"]),
+                    subset=subset,
+                    warnings=warnings,
+                    deletion_candidates=deletion_candidates,
+                )
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
 
         _last_exc: Optional[Exception] = None
@@ -3854,12 +3994,30 @@ def _download_source_types(
             warnings=warnings,
         )
 
+        if id_chunks is not None:
+            served_ids = {str(r.get("sys_id") or "") for r in ledger}
+        else:
+            served_ids = {str(r.get("sys_id") or "") for r in records}
+
         if not records:
             type_results[source_type] = {
                 "count": 0,
                 "server_total": dl_record["server_total"],
                 "complete": dl_record["complete"],
             }
+            if sweep_absent:
+                _sweep_server_absent(
+                    config,
+                    auth_manager,
+                    type_dir,
+                    source_type=source_type,
+                    source_cfg=source_cfg,
+                    server_ids=served_ids,
+                    complete=bool(dl_record["complete"]),
+                    subset=subset,
+                    warnings=warnings,
+                    deletion_candidates=deletion_candidates,
+                )
             return type_results, manifest_entries, warnings, deletion_candidates, total_files
 
         # Completeness guard: sn_query_all returns exactly `max_per_type` rows
@@ -4380,6 +4538,19 @@ def _download_source_types(
                 "holds something no download here accounts for. Copy what you need, then "
                 "remove: " + ", ".join(kept_behind[:10])
             )
+        if sweep_absent:
+            _sweep_server_absent(
+                config,
+                auth_manager,
+                type_dir,
+                source_type=source_type,
+                source_cfg=source_cfg,
+                server_ids=served_ids,
+                complete=bool(dl_record["complete"]),
+                subset=subset,
+                warnings=warnings,
+                deletion_candidates=deletion_candidates,
+            )
         if conflict_records:
             details = "; ".join(
                 f"{c['name']} [{c['fields']}] (server edited by {c['remote_sys_updated_by'] or '?'}"
@@ -4883,6 +5054,7 @@ def download_server_sources(
         on_local_edits=params.on_local_edits,
         subset=subset,
         clash_narrow=clash_narrow or None,
+        sweep_absent=not sys_ids,
     )
     result = _build_download_result(
         params.scope,
