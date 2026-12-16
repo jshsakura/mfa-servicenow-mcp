@@ -59,7 +59,14 @@ from .portal_tools import (
     update_portal_component,
 )
 from .push_safety import assess_push_risk, describe_attribution
-from .sn_api import GenericQueryParams, resolve_live_username, rows_of, sn_query, sn_query_page
+from .sn_api import (
+    GenericQueryParams,
+    resolve_live_username,
+    rows_of,
+    sn_query,
+    sn_query_all,
+    sn_query_page,
+)
 from .sn_batch import batch_get
 
 logger = logging.getLogger(__name__)
@@ -313,6 +320,10 @@ class DiffLocalComponentParams(BaseModel):
     cross_instance: bool = Field(
         default=False,
         description="Diff a copy from another instance against the same-named record here.",
+    )
+    provenance: bool = Field(
+        default=False,
+        description="With compare_to roots: tag each difference with its update set and origin.",
     )
 
 
@@ -2208,6 +2219,7 @@ def _only_in_entry(
     entry: Dict[str, Any] = {
         "table": table,
         "name": name,
+        "sys_id": sys_id,
         "status": f"only_in_{side}" if proven else f"only_in_{side}_unconfirmed",
     }
     link = _record_link(table_dir, table, sys_id)
@@ -2349,6 +2361,25 @@ def _pair_by_natural_key(
     return sorted(pairs, key=lambda p: (p[0], p[1]))
 
 
+def _update_name(table: str, hit: _Hit) -> str:
+    """The sys_update_xml name a change to this record is recorded under, or "".
+
+    The record's own sys_update_name is the authority: configuration rows use
+    names like ``sys_dictionary_<table>_<element>`` or
+    ``sys_ui_list_<table>_<view>``, not ``<table>_<sys_id>`` (measured). Rows
+    with none (choices, form and list elements) are recorded under a parent's
+    update, so no name is claimed for them. Code records follow
+    ``<table>_<sys_id>``.
+    """
+    meta = _load_metadata(hit[0].get(_METADATA_FIELD)) or {}
+    own = str(meta.get("sys_update_name") or "")
+    if own:
+        return own
+    if table in _config_record_tables() or not hit[2]:
+        return ""
+    return f"{table}_{hit[2]}"
+
+
 def _anchor_entry(hit: _Hit, cache: Dict[Path, Dict[str, Dict[str, Any]]]) -> Dict[str, Any]:
     """The record's _sync_meta entry, by sys_id, or {}."""
     table_dir = hit[1]
@@ -2445,6 +2476,7 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
                 )
                 continue
             comp = _only_in_entry(table, right_name or name, side, hit, present, other)
+            comp["update_name"] = _update_name(table, hit)
             if comp["status"].endswith("_unconfirmed"):
                 missing_in = "left" if side == "right" else "right"
                 gap = gaps.setdefault(
@@ -2507,9 +2539,18 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
         status_counts[status] = status_counts.get(status, 0) + 1
         if not changed:
             continue
-        comp = {"table": table, "name": name, "status": status, "changed_fields": changed}
+        comp = {
+            "table": table,
+            "name": name,
+            "sys_id": lhit[2],
+            "status": status,
+            "changed_fields": changed,
+        }
         if right_name != name:
             comp["right_name"] = right_name
+        if rhit[2] != lhit[2]:
+            comp["right_sys_id"] = rhit[2]
+        comp["update_name"] = _update_name(table, lhit)
         for side, (_f, table_dir, sys_id) in (("left", lhit), ("right", rhit)):
             link = _record_link(table_dir, table, sys_id)
             if link:
@@ -3250,7 +3291,13 @@ def diff_local_component(
                 )
             }
         compare_to = Path(params.compare_to).expanduser().resolve()
-        return _diff_against_compare_to(path, compare_to, params.context_lines)
+        compared = _diff_against_compare_to(path, compare_to, params.context_lines)
+        if params.provenance and compared.get("mode") != "compare_local_roots":
+            # The server attaches origins to a root-vs-root summary only.
+            compared["provenance_error"] = "provenance needs two download roots."
+        return compared
+    if params.provenance:
+        return {"error": "provenance applies to compare_to (two download roots)."}
 
     if params.on_local_edits != LOCAL_EDITS_KEEP:
         if not params.refresh:
@@ -5059,3 +5106,170 @@ def _servicenow_owned_decision(
         "origin": origin,
         "decision_required": {"options": options},
     }
+
+
+# --- where a difference came from (diff_local_component compare_to, provenance) --
+
+_PROVENANCE_CHUNK = 100
+
+
+def _sn_time(value: Any) -> Optional[datetime]:
+    """A Table API stamp ('2026-12-15 07:03:00', UTC) or an ISO one, as aware UTC."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace(" ", "T", 1))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _latest_rows(
+    config: ServerConfig, auth: AuthManager, names: List[str], extra: str, fields: str
+) -> Dict[str, Dict[str, Any]]:
+    """Newest sys_update_xml row per update name. Raises when a read fails."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for start in range(0, len(names), _PROVENANCE_CHUNK):
+        chunk = names[start : start + _PROVENANCE_CHUNK]
+        rows = sn_query_all(
+            config,
+            auth,
+            table="sys_update_xml",
+            query=f"nameIN{','.join(chunk)}{extra}^ORDERBYDESCsys_updated_on",
+            fields=fields,
+            page_size=100,
+            max_records=len(chunk) * 20,
+            display_value=False,
+            fail_silently=False,
+            parallel=False,
+        )
+        for row in rows:
+            out.setdefault(str(row.get("name") or ""), row)
+    return out
+
+
+def _classify_origin(left: Optional[Dict[str, Any]], committed: Set[str]) -> str:
+    if left is None:
+        return "no_update_record"
+    set_name = str(left.get("update_set.name") or "")
+    state = str(left.get("update_set.state") or "").lower()
+    if set_name.lower() == "default":
+        return "default_set"
+    if state == "ignore":
+        return "ignored_set"
+    if state != "complete":
+        return "in_progress_set"
+    return "committed_but_differs" if set_name in committed else "complete_not_on_right"
+
+
+def attach_provenance(
+    result: Dict[str, Any],
+    left_ctx: Optional[Tuple[ServerConfig, AuthManager]],
+    right_ctx: Optional[Tuple[ServerConfig, AuthManager]],
+) -> Dict[str, Any]:
+    """Tag each difference with the update set it came from, dev -> test.
+
+    Left (``path``) is where the change was made: its newest sys_update_xml row
+    names the set and that set's state. Right (``compare_to``) is where it
+    should have landed: a committed remote set of the same name there. Only
+    differing and left-only records are looked up. A read that fails leaves
+    ``origin: undetermined`` — never "no update record", which would read as
+    "nobody made this change".
+    """
+    if not left_ctx or not right_ctx:
+        result["provenance_error"] = (
+            "provenance needs both roots' instances configured (their _download.json "
+            "instance_url must match an alias in SERVICENOW_INSTANCE_CONFIG)."
+        )
+        return result
+    considered = [
+        c for c in result.get("components", []) if c["status"] in ("different", "only_in_left")
+    ]
+    for comp in considered:
+        if not comp.get("update_name"):
+            # Recorded under a parent's update (a choice, a form/list element):
+            # no name to look up, so nothing is claimed about its history.
+            comp["origin"] = "undetermined"
+    targets = [c for c in considered if c.get("update_name")]
+    if not targets:
+        return result
+    names = sorted({c["update_name"] for c in targets})
+    try:
+        left_rows = _latest_rows(
+            *left_ctx, names, "", "name,sys_updated_on,update_set.name,update_set.state"
+        )
+        right_rows = _latest_rows(
+            *right_ctx,
+            names,
+            "^remote_update_set.state=committed",
+            "name,sys_updated_on,remote_update_set.name",
+        )
+    except Exception as exc:  # noqa: BLE001 - any failed read leaves it undetermined
+        for comp in targets:
+            comp["origin"] = "undetermined"
+        result["provenance_error"] = f"update history could not be read: {str(exc)[:200]}"
+        return result
+    counts: Dict[str, int] = {}
+    for comp in targets:
+        update_name = comp["update_name"]
+        left = left_rows.get(update_name)
+        right = right_rows.get(update_name)
+        committed = {str(right.get("remote_update_set.name") or "")} if right else set()
+        comp["origin"] = _classify_origin(left, committed)
+        if left:
+            comp["update_set"] = {
+                "name": left.get("update_set.name"),
+                "state": left.get("update_set.state"),
+                "updated": left.get("sys_updated_on"),
+            }
+        if right:
+            comp["committed_on_right"] = {
+                "set": right.get("remote_update_set.name"),
+                "updated": right.get("sys_updated_on"),
+            }
+    for comp in considered:
+        counts[comp["origin"]] = counts.get(comp["origin"], 0) + 1
+    result["summary"]["origins"] = counts
+    _note_stale_right_cache(result, right_ctx, {c["table"] for c in targets})
+    return result
+
+
+def _note_stale_right_cache(
+    result: Dict[str, Any], right_ctx: Tuple[ServerConfig, AuthManager], tables: Set[str]
+) -> None:
+    """Warn when the right cache predates the right instance's last commit."""
+    try:
+        rows = sn_query_page(
+            right_ctx[0],
+            right_ctx[1],
+            table="sys_remote_update_set",
+            query="state=committed^ORDERBYDESCsys_updated_on",
+            fields="name,sys_updated_on",
+            limit=1,
+            offset=0,
+            display_value=False,
+        )[0]
+    except Exception as exc:  # noqa: BLE001
+        result["cache_freshness"] = f"undetermined: last commit could not be read ({exc})"
+        return
+    last = _sn_time(rows[0].get("sys_updated_on")) if rows else None
+    if last is None:
+        return
+    right_root = Path(result["right"])
+    older = []
+    for table in sorted(tables):
+        stamps = []
+        for table_dir in _find_table_dirs(right_root, table):
+            for run in ("full", "last_subset"):
+                stamp = _sn_time(_download_record(table_dir, run).get("downloaded_at"))
+                if stamp:
+                    stamps.append(stamp)
+        if not stamps or max(stamps) < last:
+            older.append(table)
+    if older:
+        result["cache_freshness"] = (
+            f"right cache is older than the last commit on right ({rows[0].get('name')} at "
+            f"{rows[0].get('sys_updated_on')} UTC) for {', '.join(older)} — re-download "
+            "those on the right before trusting their differences."
+        )

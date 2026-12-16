@@ -741,7 +741,14 @@ class TestDiffLocalComponent:
         assert widget["status"] == "different"
         assert "script" in widget["changed_fields"]
         # summary only — field names, no diff bodies
-        assert set(widget.keys()) == {"table", "name", "status", "changed_fields"}
+        assert set(widget.keys()) == {
+            "table",
+            "name",
+            "sys_id",
+            "status",
+            "changed_fields",
+            "update_name",
+        }
         # Identical components are counted, not listed.
         assert ("sys_script_include", "MyUtil") not in comps
         assert result["summary"]["identical"] >= 1

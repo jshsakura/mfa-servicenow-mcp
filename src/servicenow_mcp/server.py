@@ -2124,6 +2124,14 @@ class ServiceNowMCP:
             serialized_string = json_fast.dumps(error_result)
             return [types.TextContent(type="text", text=serialized_string)]
 
+        if (
+            name == "diff_local_component"
+            and arguments.get("provenance")
+            and isinstance(result, dict)
+            and result.get("mode") == "compare_local_roots"
+        ):
+            result = self._attach_provenance(result, call_config, call_auth_manager)
+
         # Multi-instance visibility: stamp the instance this call actually hit
         # so a wrong-target action can't pass silently. New dict — never mutate
         # the tool result. Echo wins on the (practically impossible) key clash so
@@ -2517,6 +2525,38 @@ class ServiceNowMCP:
         if not isinstance(value, str) or len(value) <= max_len:
             return value
         return value[:max_len] + f"... (truncated, original length: {len(value)})"
+
+    def _attach_provenance(
+        self, result: Dict[str, Any], call_config: ServerConfig, call_auth: Any
+    ) -> Dict[str, Any]:
+        """Each root's origin instance, from its _download.json, for the lookup."""
+        from pathlib import Path
+
+        from servicenow_mcp.tools.sync_tools import (
+            _alias_for_instance_url,
+            _resolve_origin_url,
+            attach_provenance,
+        )
+
+        def context_for(root: str) -> Optional[Tuple[ServerConfig, Any]]:
+            url = _resolve_origin_url(Path(root)).rstrip("/")
+            if not url:
+                return None
+            alias = _alias_for_instance_url(url)
+            ctx = self.instance_contexts.get(alias) if alias else None
+            if ctx and "config" in ctx:
+                return ctx["config"], ctx["auth_manager"]
+            if url == str(call_config.instance_url or "").rstrip("/"):
+                return call_config, call_auth
+            return None
+
+        try:
+            return attach_provenance(
+                result, context_for(result["left"]), context_for(result["right"])
+            )
+        except Exception as exc:  # noqa: BLE001 - the comparison stands without it
+            logger.warning("provenance lookup failed: %s", exc)
+            return {**result, "provenance_error": str(exc)[:200]}
 
     def _compare_instances_impl(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         from servicenow_mcp.tools.sn_api import (
