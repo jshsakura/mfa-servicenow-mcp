@@ -1090,13 +1090,62 @@ class TestDownloadSourcesAPI:
         assert (root / "Dup_Script.fix-a" / "script.js").read_text() == "// upper\n"
         assert (root / "dup_Script.fix-b" / "script.js").read_text() == "// lower\n"
         # The stale anchors are gone, one per sys_id remains, and the old folder
-        # is reported — not deleted, it may hold edits.
+        # held only a downloaded body, so it is removed and said so.
         meta = json.loads((root / "_sync_meta.json").read_text())
         assert sorted(meta) == ["Dup_Script.fix-a", "dup_Script.fix-b"]
         assert sorted(json.loads((root / "_map.json").read_text())) == sorted(meta)
+        assert sorted(p.name for p in root.iterdir() if p.is_dir()) == sorted(meta)
+        removed = [w for w in result["warnings"] if "removed 1 old folder" in w]
+        assert len(removed) == 1, result["warnings"]
+
+    @pytest.mark.parametrize(
+        "extra, why",
+        [
+            ({"script.js": "// my edit\n"}, "differs from every downloaded copy"),
+            ({"script.remote.js": "// theirs\n"}, "unresolved server copy"),
+            ({"notes.txt": "todo\n"}, "not a file a download writes"),
+        ],
+    )
+    @patch("servicenow_mcp.tools.source_tools.sn_query_all")
+    @patch("servicenow_mcp.tools.source_tools.sn_query_page")
+    def test_an_old_folder_holding_anything_of_yours_is_kept(
+        self, mock_query_page, mock_query_all, extra, why, config, auth, tmp_path
+    ):
+        recs = [
+            {
+                "sys_id": sid,
+                "name": name,
+                "active": "false",
+                "sys_scope": "x_app",
+                "sys_updated_on": "2026-04-01 18:00:00",
+                "sys_updated_by": "admin",
+                "script": "// body\n",
+            }
+            for sid, name in (("fix-a", "Dup Script"), ("fix-b", "dup Script"))
+        ]
+        root = tmp_path / "sys_script_fix"
+        (root / "Dup_Script").mkdir(parents=True)
+        (root / "Dup_Script" / "script.js").write_text("// body\n")
+        for name, body in extra.items():
+            (root / "Dup_Script" / name).write_text(body)
+        (root / "_map.json").write_text(json.dumps({"Dup_Script": "fix-a", "dup_Script": "fix-b"}))
+        (root / "_sync_meta.json").write_text(
+            json.dumps({"Dup_Script": {"sys_id": "fix-a"}, "dup_Script": {"sys_id": "fix-b"}})
+        )
+        mock_query_all.side_effect = _query_all_side_effect_for(
+            {"sys_script_fix": _strip_source(recs)}
+        )
+        mock_query_page.side_effect = _page_side_effect_for(recs)
+
+        result = download_server_sources(
+            config,
+            auth,
+            DownloadSourcesParams(scope="x_app", output_dir=str(tmp_path), families=["admin"]),
+        )
+
         assert (root / "Dup_Script").is_dir()
-        moved = [w for w in result["warnings"] if "no longer tracked" in w]
-        assert len(moved) == 1 and moved[0].count("up_Script") == 1, moved
+        kept = [w for w in result["warnings"] if "were KEPT" in w]
+        assert len(kept) == 1 and why in kept[0], result["warnings"]
 
 
 def test_anchors_sharing_a_folder_by_case_never_veto_a_fetch(tmp_path):

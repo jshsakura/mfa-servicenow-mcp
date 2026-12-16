@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 from collections import Counter, defaultdict
@@ -3359,6 +3360,53 @@ def _class_exclusion_filters(source_cfg: Dict[str, Any]) -> List[str]:
 _NAME_CLASH_CHUNK = 25
 
 
+def _old_folder_keep_reason(
+    type_dir: Path,
+    old_key: str,
+    old_entries: List[Any],
+    new_meta: Dict[str, Dict[str, Any]],
+    source_cfg: Dict[str, Any],
+) -> str:
+    """Why an abandoned record folder must stay, or "" when it is provably a copy.
+
+    It goes only when EVERY file in it is a body some download wrote: the sha
+    its old anchor recorded, or the copy just written to the record's new
+    folder. Anything else — an edit, a .remote sidecar, a file no download
+    writes — is the user's, and the folder is kept.
+    """
+    old_dir = type_dir / old_key
+    entries = [e for e in old_entries if isinstance(e, dict)]
+    ids = {str(e.get("sys_id") or "") for e in entries}
+    known: Dict[str, Set[str]] = {}
+    known_meta: Set[str] = set()
+    for entry in entries + [e for e in new_meta.values() if str(e.get("sys_id") or "") in ids]:
+        for field, sha in (entry.get("field_shas") or {}).items():
+            known.setdefault(field, set()).add(str(sha))
+        if entry.get("metadata_sha"):
+            known_meta.add(str(entry["metadata_sha"]))
+    by_file = {f"{sf}{_FIELD_EXTENSIONS.get(sf, '.txt')}": sf for sf in source_cfg["source_fields"]}
+    for path in old_dir.rglob("*"):
+        if path.is_dir():
+            continue
+        rel = path.relative_to(old_dir).as_posix()
+        if is_mirror_artifact(path):
+            return f"unresolved server copy {rel}"
+        if rel == "_metadata.json":
+            if source_cfg.get("config_record") and metadata_file_sha(old_dir) not in known_meta:
+                return "_metadata.json differs from every download"
+            continue
+        field = by_file.get(rel)
+        if not field:
+            return f"{rel} is not a file a download writes"
+        try:
+            sha = _field_sha(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return f"{rel} could not be read"
+        if sha not in known.get(field, set()):
+            return f"{rel} differs from every downloaded copy"
+    return ""
+
+
 def _moved_record_keys(type_dir: Path, name_map: Dict[str, str]) -> Set[str]:
     """Existing map keys of records this run wrote under a different key."""
     written = {sid: key for key, sid in name_map.items() if sid}
@@ -4251,13 +4299,36 @@ def _download_source_types(
                 if folder_key(k) not in live_folders and (type_dir / k).is_dir()
             }.values()
         )
-        if left_behind:
+        kept_behind: List[str] = []
+        removed_behind: List[str] = []
+        for old_key in left_behind:
+            reason = _old_folder_keep_reason(
+                type_dir,
+                old_key,
+                [prior_meta.get(k) for k in moved_keys if folder_key(k) == folder_key(old_key)],
+                sync_meta,
+                source_cfg,
+            )
+            if reason:
+                kept_behind.append(f"{old_key} ({reason})")
+                continue
+            try:
+                shutil.rmtree(type_dir / old_key)
+                removed_behind.append(old_key)
+            except OSError as exc:
+                kept_behind.append(f"{old_key} (could not remove: {exc})")
+        if removed_behind:
             warnings.append(
-                f"{source_type}: {len(left_behind)} record(s) moved to a new folder "
-                "(a namesake, or a name differing only by case, now shares their key). "
-                "The old folder(s) are no longer tracked and were NOT deleted — they may "
-                "hold another record's files or your edits; check, then remove: "
-                + ", ".join(left_behind[:10])
+                f"{source_type}: removed {len(removed_behind)} old folder(s) whose records moved "
+                "to a new folder (a namesake, or a name differing only by case); every file in "
+                "them matched a downloaded copy: " + ", ".join(removed_behind[:10])
+            )
+        if kept_behind:
+            warnings.append(
+                f"{source_type}: {len(kept_behind)} old folder(s) whose records moved to a new "
+                "folder were KEPT and are no longer tracked — they hold content no download "
+                "wrote. Copy what you need into the new folder, then remove: "
+                + ", ".join(kept_behind[:10])
             )
         if conflict_records:
             details = "; ".join(
