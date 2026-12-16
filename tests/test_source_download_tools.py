@@ -1095,7 +1095,7 @@ class TestDownloadSourcesAPI:
         assert sorted(meta) == ["Dup_Script.fix-a", "dup_Script.fix-b"]
         assert sorted(json.loads((root / "_map.json").read_text())) == sorted(meta)
         assert sorted(p.name for p in root.iterdir() if p.is_dir()) == sorted(meta)
-        removed = [w for w in result["warnings"] if "removed 1 old folder" in w]
+        removed = [w for w in result["warnings"] if "removed 1 untracked old folder" in w]
         assert len(removed) == 1, result["warnings"]
 
     @pytest.mark.parametrize(
@@ -1146,6 +1146,50 @@ class TestDownloadSourcesAPI:
         assert (root / "Dup_Script").is_dir()
         kept = [w for w in result["warnings"] if "were KEPT" in w]
         assert len(kept) == 1 and why in kept[0], result["warnings"]
+
+
+@pytest.mark.parametrize("orphan_sys_id, removed", [("fix-a", True), ("gone-1111", False)])
+@patch("servicenow_mcp.tools.source_tools.sn_query_all")
+@patch("servicenow_mcp.tools.source_tools.sn_query_page")
+def test_a_folder_an_earlier_run_left_untracked_is_swept_by_its_metadata(
+    mock_query_page, mock_query_all, orphan_sys_id, removed, tmp_path
+):
+    # An earlier version moved the record and dropped the key, so no map names
+    # the old folder any more: it is found by its _metadata.json.
+    from servicenow_mcp.utils.config import AuthConfig, AuthType, BasicAuthConfig, ServerConfig
+
+    config = ServerConfig(
+        instance_url="https://test.service-now.com",
+        auth=AuthConfig(type=AuthType.BASIC, basic=BasicAuthConfig(username="u", password="p")),
+    )
+    rec = {
+        "sys_id": "fix-a",
+        "name": "Some Script",
+        "active": "false",
+        "sys_scope": "x_app",
+        "sys_updated_on": "2026-04-01 18:00:00",
+        "sys_updated_by": "admin",
+        "script": "// body\n",
+    }
+    root = tmp_path / "sys_script_fix"
+    old = root / "Some_Script_old"
+    old.mkdir(parents=True)
+    (old / "_metadata.json").write_text(json.dumps({"sys_id": orphan_sys_id}))
+    (old / "script.js").write_text("// body\n")
+    mock_query_all.side_effect = _query_all_side_effect_for(
+        {"sys_script_fix": _strip_source([rec])}
+    )
+    mock_query_page.side_effect = _page_side_effect_for([rec])
+
+    result = download_server_sources(
+        config,
+        MagicMock(),
+        DownloadSourcesParams(scope="x_app", output_dir=str(tmp_path), families=["admin"]),
+    )
+
+    assert old.exists() is not removed
+    if not removed:
+        assert any("in no download here" in w for w in result["warnings"]), result["warnings"]
 
 
 def test_anchors_sharing_a_folder_by_case_never_veto_a_fetch(tmp_path):

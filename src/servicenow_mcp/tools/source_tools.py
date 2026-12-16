@@ -3363,25 +3363,33 @@ _NAME_CLASH_CHUNK = 25
 def _old_folder_keep_reason(
     type_dir: Path,
     old_key: str,
+    sys_id: str,
     old_entries: List[Any],
-    new_meta: Dict[str, Dict[str, Any]],
+    tracked_meta: Dict[str, Any],
     source_cfg: Dict[str, Any],
 ) -> str:
     """Why an abandoned record folder must stay, or "" when it is provably a copy.
 
     It goes only when EVERY file in it is a body some download wrote: the sha
-    its old anchor recorded, or the copy just written to the record's new
-    folder. Anything else — an edit, a .remote sidecar, a file no download
+    its old anchor recorded, the record's current anchor, or a body in that
+    anchor's history. Anything else — an edit, a .remote sidecar, a file no download
     writes — is the user's, and the folder is kept.
     """
     old_dir = type_dir / old_key
     entries = [e for e in old_entries if isinstance(e, dict)]
-    ids = {str(e.get("sys_id") or "") for e in entries}
+    ids = {sys_id} | {str(e.get("sys_id") or "") for e in entries}
+    tracked = [
+        e for e in tracked_meta.values() if isinstance(e, dict) and str(e.get("sys_id")) in ids
+    ]
     known: Dict[str, Set[str]] = {}
     known_meta: Set[str] = set()
-    for entry in entries + [e for e in new_meta.values() if str(e.get("sys_id") or "") in ids]:
+    for entry in entries + tracked:
         for field, sha in (entry.get("field_shas") or {}).items():
             known.setdefault(field, set()).add(str(sha))
+        # Older bodies the server provably held (sync_anchor.advance_sha_history).
+        for field, shas in (entry.get("field_sha_history") or {}).items():
+            if isinstance(shas, list):
+                known.setdefault(field, set()).update(str(h) for h in shas)
         if entry.get("metadata_sha"):
             known_meta.add(str(entry["metadata_sha"]))
     by_file = {f"{sf}{_FIELD_EXTENSIONS.get(sf, '.txt')}": sf for sf in source_cfg["source_fields"]}
@@ -4290,23 +4298,53 @@ def _download_source_types(
             label=f"source_{source_type}_sync_meta",
             drop_keys=moved_keys,
         )
+        # Untracked record folders: a record that moved (namesake, case-only
+        # pair) leaves one, and so does every earlier run that moved one — the
+        # map no longer names those, so they are found on disk by their
+        # _metadata.json, not by this run's moves.
         live_folders = {folder_key(k) for k in merged_meta}
-        # One per folder: a case-only pair names the same folder twice.
-        left_behind = sorted(
-            {
-                folder_key(k): k
-                for k in sorted(moved_keys)
-                if folder_key(k) not in live_folders and (type_dir / k).is_dir()
-            }.values()
-        )
+        tracked_ids = {
+            str(e.get("sys_id") or "") for e in merged_meta.values() if isinstance(e, dict)
+        }
+        left_behind: Dict[str, str] = {}
+        for meta_file in sorted(type_dir.rglob("_metadata.json")):
+            rel = meta_file.parent.relative_to(type_dir)
+            if not rel.parts or any(p.startswith(("_", ".")) for p in rel.parts):
+                continue
+            key = rel.as_posix()
+            if folder_key(key) in live_folders:
+                continue
+            try:
+                left_behind[key] = str(
+                    json.loads(meta_file.read_text(encoding="utf-8")).get("sys_id") or ""
+                )
+            except (OSError, ValueError, AttributeError):
+                left_behind[key] = ""
+        # This run's moves, whose folder may carry no _metadata.json.
+        for key in sorted(moved_keys):
+            prior = prior_meta.get(key)
+            if (
+                folder_key(key) not in live_folders
+                and (type_dir / key).is_dir()
+                and not any(folder_key(k) == folder_key(key) for k in left_behind)
+                and isinstance(prior, dict)
+            ):
+                left_behind[key] = str(prior.get("sys_id") or "")
         kept_behind: List[str] = []
         removed_behind: List[str] = []
-        for old_key in left_behind:
+        for old_key, old_sys_id in left_behind.items():
+            if old_sys_id not in tracked_ids:
+                kept_behind.append(
+                    f"{old_key} (its record is in no download here — deleted on the server, "
+                    "or outside this download's scope)"
+                )
+                continue
             reason = _old_folder_keep_reason(
                 type_dir,
                 old_key,
+                old_sys_id,
                 [prior_meta.get(k) for k in moved_keys if folder_key(k) == folder_key(old_key)],
-                sync_meta,
+                merged_meta,
                 source_cfg,
             )
             if reason:
@@ -4319,16 +4357,15 @@ def _download_source_types(
                 kept_behind.append(f"{old_key} (could not remove: {exc})")
         if removed_behind:
             warnings.append(
-                f"{source_type}: removed {len(removed_behind)} old folder(s) whose records moved "
-                "to a new folder (a namesake, or a name differing only by case); every file in "
-                "them matched a downloaded copy: " + ", ".join(removed_behind[:10])
+                f"{source_type}: removed {len(removed_behind)} untracked old folder(s) of records "
+                "that now live in another folder; every file in them matched a downloaded "
+                "copy: " + ", ".join(removed_behind[:10])
             )
         if kept_behind:
             warnings.append(
-                f"{source_type}: {len(kept_behind)} old folder(s) whose records moved to a new "
-                "folder were KEPT and are no longer tracked — they hold content no download "
-                "wrote. Copy what you need into the new folder, then remove: "
-                + ", ".join(kept_behind[:10])
+                f"{source_type}: {len(kept_behind)} untracked old folder(s) were KEPT — each "
+                "holds something no download here accounts for. Copy what you need, then "
+                "remove: " + ", ".join(kept_behind[:10])
             )
         if conflict_records:
             details = "; ".join(
