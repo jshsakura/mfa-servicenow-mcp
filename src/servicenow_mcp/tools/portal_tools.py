@@ -285,9 +285,21 @@ def _normalize_portal_component_table(table: str) -> str:
     normalized = table.strip()
     editable = portal_component_editable_fields()
     if normalized not in editable:
+        redirect = _WRITTEN_ELSEWHERE.get(normalized)
+        if redirect:
+            raise ValueError(f"'{normalized}' is not a code component: {redirect}")
         supported = ", ".join(sorted(editable))
         raise ValueError(f"Unsupported table '{table}'. Supported tables: {supported}")
     return normalized
+
+
+# Tables callers send here whose fields another tool writes (askme logs).
+_WRITTEN_ELSEWHERE = {
+    "sp_instance": (
+        "a widget instance's options, column, order, css and title are written with "
+        "manage_portal_layout(action='move_widget', instance_id=<sys_id>, widget_parameters=...)."
+    ),
+}
 
 
 def _validate_portal_component_update_data(

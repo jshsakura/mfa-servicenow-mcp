@@ -56,6 +56,15 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(mock_qp.call_count, 2)
 
     @patch("servicenow_mcp.services.user.sn_query_page")
+    def test_lookup_user_id_bare_sys_id_is_looked_up_as_one(self, mock_qp):
+        # The sys_id a caller just read, sent without the "sys_id:" prefix, was
+        # searched only as a user_name and email and reported as no user.
+        sid = "aaaa1111bbbb2222cccc3333dddd4444"
+        mock_qp.return_value = ([{"sys_id": sid}], 1)
+        self.assertEqual(svc._lookup_user_id(_config(), _auth(), sid), sid)
+        self.assertEqual(mock_qp.call_args.kwargs["query"], f"sys_id={sid}")
+
+    @patch("servicenow_mcp.services.user.sn_query_page")
     def test_lookup_user_id_not_found(self, mock_qp):
         mock_qp.return_value = ([], 0)
         result = svc._lookup_user_id(_config(), _auth(), "ghost")
@@ -372,7 +381,17 @@ class TestAddMembers(unittest.TestCase):
     def test_lookup_failure(self, mock_lookup):
         result = svc.add_members(_config(), _auth(), group_id="g1", members=["ghost"])
         self.assertFalse(result["success"])
-        self.assertIn("ghost", result["message"])
+        self.assertIn("ghost (no sys_user with that user_name, email or sys_id)", result["message"])
+
+    @patch("servicenow_mcp.services.user._lookup_user_id", side_effect=["u1", None])
+    @patch("servicenow_mcp.services.user.invalidate_query_cache")
+    def test_a_partial_add_names_what_landed_and_clears_the_cache(self, mock_inv, mock_lookup):
+        auth = _auth()
+        auth.make_request.return_value = _resp({"result": {}})
+        result = svc.add_members(_config(), auth, group_id="g1", members=["alice", "ghost"])
+        self.assertFalse(result["success"])
+        self.assertEqual(result["added"], ["alice"])
+        mock_inv.assert_called_once_with(table="sys_user_grmember")
 
     @patch("servicenow_mcp.services.user._lookup_user_id", return_value="u1")
     def test_post_failure(self, mock_lookup):
@@ -380,6 +399,7 @@ class TestAddMembers(unittest.TestCase):
         auth.make_request.side_effect = Exception("403")
         result = svc.add_members(_config(), auth, group_id="g1", members=["alice"])
         self.assertFalse(result["success"])
+        self.assertIn("alice (403)", result["message"])
 
 
 class TestRemoveMembers(unittest.TestCase):

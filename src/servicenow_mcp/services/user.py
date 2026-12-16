@@ -8,7 +8,8 @@ the sole public entry points.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from servicenow_mcp.auth.auth_manager import AuthManager
 from servicenow_mcp.tools._preview import build_update_preview
@@ -23,13 +24,28 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+_SYS_ID_RE = re.compile(r"[0-9a-f]{32}")
+_NOT_A_USER = "no sys_user with that user_name, email or sys_id"
+
+
+def _failed_text(failed: List[str], reasons: Dict[str, str]) -> str:
+    return ", ".join(f"{m} ({reasons[m]})" if m in reasons else m for m in failed)
+
+
 def _lookup_user_id(
     config: ServerConfig, auth_manager: AuthManager, identifier: str
 ) -> Optional[str]:
-    """Return sys_id for an identifier (username, email, or raw sys_id prefix)."""
+    """Return sys_id for an identifier: user_name, email, sys_id, or "sys_id:<id>".
+
+    A bare 32-hex sys_id is looked up as one (callers pass the sys_id they just
+    read far more often than the prefixed form); it must exist to count.
+    """
     if identifier.startswith("sys_id:"):
         return identifier[7:]
-    for field in ("user_name", "email"):
+    fields: Tuple[str, ...] = ("user_name", "email")
+    if _SYS_ID_RE.fullmatch(identifier):
+        fields = ("sys_id",) + fields
+    for field in fields:
         rows, _ = sn_query_page(
             config,
             auth_manager,
@@ -388,12 +404,15 @@ def add_members(
     """Add users to a group. Members can be usernames, emails, or sys_id: prefixed IDs."""
     success = True
     failed: List[str] = []
+    reasons: Dict[str, str] = {}
+    added: List[str] = []
 
     for member in members:
         user_id = _lookup_user_id(config, auth_manager, member)
         if not user_id:
             success = False
             failed.append(member)
+            reasons[member] = _NOT_A_USER
             continue
         try:
             r = auth_manager.make_request(
@@ -404,23 +423,29 @@ def add_members(
                 timeout=config.timeout,
             )
             r.raise_for_status()
+            added.append(member)
         except Exception as e:
             logger.error(f"Failed to add member '{member}': {e}")
             success = False
             failed.append(member)
+            reasons[member] = str(e)[:200]
 
-    if success:
+    if added:
+        # A partial add still changed the group; a cached read must not hide it.
         invalidate_query_cache(table="sys_user_grmember")
 
-    return {
+    result: Dict[str, Any] = {
         "success": success,
         "message": (
             "All members added to the group successfully"
             if not failed
-            else f"Some members could not be added: {', '.join(failed)}"
+            else f"Some members could not be added: {_failed_text(failed, reasons)}"
         ),
         "group_id": group_id,
     }
+    if failed and added:
+        result["added"] = added
+    return result
 
 
 def remove_members(
@@ -434,6 +459,8 @@ def remove_members(
     """Remove users from a group. Supports dry_run to preview removals."""
     success = True
     failed: List[str] = []
+    reasons: Dict[str, str] = {}
+    removed: List[str] = []
     dry_run_removals: List[Dict[str, Any]] = []
 
     for member in members:
@@ -441,6 +468,7 @@ def remove_members(
         if not user_id:
             success = False
             failed.append(member)
+            reasons[member] = _NOT_A_USER
             continue
 
         try:
@@ -456,6 +484,7 @@ def remove_members(
             if not result:
                 success = False
                 failed.append(member)
+                reasons[member] = "not a member of this group"
                 continue
 
             membership_id = result[0].get("sys_id")
@@ -473,10 +502,12 @@ def remove_members(
                 timeout=config.timeout,
             )
             r.raise_for_status()
+            removed.append(member)
         except Exception as e:
             logger.error(f"Failed to remove member '{member}': {e}")
             success = False
             failed.append(member)
+            reasons[member] = str(e)[:200]
 
     if dry_run:
         return {
@@ -485,7 +516,11 @@ def remove_members(
             "target": {"table": "sys_user_grmember", "group_id": group_id},
             "would_remove": dry_run_removals,
             "unresolved_members": failed,
-            "warnings": ([f"{len(failed)} member(s) could not be resolved"] if failed else []),
+            "warnings": (
+                [f"{len(failed)} member(s) could not be resolved: {_failed_text(failed, reasons)}"]
+                if failed
+                else []
+            ),
             "precision_notes": {
                 "count_source": "table_api",
                 "dependency_check": False,
@@ -493,15 +528,18 @@ def remove_members(
             },
         }
 
-    if success:
+    if removed:
         invalidate_query_cache(table="sys_user_grmember")
 
-    return {
+    outcome: Dict[str, Any] = {
         "success": success,
         "message": (
             "All members removed from the group successfully"
             if not failed
-            else f"Some members could not be removed: {', '.join(failed)}"
+            else f"Some members could not be removed: {_failed_text(failed, reasons)}"
         ),
         "group_id": group_id,
     }
+    if failed and removed:
+        outcome["removed"] = removed
+    return outcome

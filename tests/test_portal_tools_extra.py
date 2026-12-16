@@ -97,6 +97,10 @@ class TestNormalizePortalComponentTable:
         with pytest.raises(ValueError, match="Unsupported table 'bad_table'"):
             _normalize_portal_component_table("bad_table")
 
+    def test_a_widget_instance_points_at_the_tool_that_writes_it(self):
+        with pytest.raises(ValueError, match=r"manage_portal_layout\(action='move_widget'"):
+            _normalize_portal_component_table("sp_instance")
+
 
 # ---------------------------------------------------------------------------
 # _validate_portal_component_update_data — lines 227, 242
