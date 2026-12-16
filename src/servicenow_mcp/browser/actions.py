@@ -68,9 +68,11 @@ import json
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin, urlparse
 
+from ..utils.deploy_ledger import ALTERED, INTACT, check_file_integrity, read_origin
 from ._offload import cdp_browser, require_playwright, run_off_loop
 from .capture import (
     NoPageFound,
@@ -131,11 +133,19 @@ ACTIONS_NEEDING_SELECTOR = frozenset(
         "scroll_to",
         "wait_for",
         "drag",
+        "upload",
     }
 )
 ACTIONS_NEEDING_VALUE = frozenset(
-    {"fill", "select", "type", "goto", "eval", "expect", IMPERSONATE_ACTION}
+    {"fill", "select", "type", "goto", "eval", "expect", "upload", IMPERSONATE_ACTION}
 )
+
+# Puts a file from this machine into a page's <input type=file>, the way the
+# OS file picker would. Before it, imports were done by serving the file on a
+# local port and fetching it from the page with eval — which Chrome's local
+# network access permission blocks (denied, live 2026-12-16), and which ran
+# arbitrary JS to do what a person does with a dialog.
+UPLOAD_ACTION = "upload"
 
 # Input steps, after which the page is given time to react before the next step.
 # Measured in one live Workflow Studio session: 110 act calls held 203 fixed
@@ -162,6 +172,7 @@ SETTLING_ACTIONS = frozenset(
         "press",
         "type",
         "drag",
+        UPLOAD_ACTION,
     }
 )
 SETTLE_CAP_MS = 3_000
@@ -215,6 +226,7 @@ SUPPORTED_ACTIONS: Tuple[str, ...] = (
     "expect",
     "goto",
     "reload",
+    UPLOAD_ACTION,
     EVAL_ACTION,
     IMPERSONATE_ACTION,
     END_IMPERSONATION_ACTION,
@@ -754,6 +766,9 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
             }
         if name in ACTIONS_NEEDING_VALUE and raw.get("value") is None:
             raise ValueError(f"Action {index} ('{name}') needs a value.")
+        file_check: Optional[Dict[str, Any]] = None
+        if name == UPLOAD_ACTION:
+            file_check = check_upload_file(str(raw.get("value")), index)
         if name == "press" and not raw.get("key") and raw.get("value"):
             # Callers send press(value='Enter') as often as key='Enter' (four
             # refusals in one day's logs); press has no other use for value.
@@ -789,9 +804,52 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
                 "timeout_ms": max(100, min(timeout_ms, MAX_STEP_TIMEOUT_MS)),
                 "state": state,
                 "to": (step_selector(str(raw["to"])) if raw.get("to") else None),
+                **({"file_check": file_check} if file_check else {}),
             }
         )
     return normalized
+
+
+def check_upload_file(value: str, index: int) -> Dict[str, Any]:
+    """Refuse an upload the import would regret, before the page is touched.
+
+    The path must be an absolute, existing file on this machine. An ``.xml`` is
+    a deploy file, and a deploy file must be a live export (CLAUDE.md,
+    Deployment XML): no certificate or an altered one is refused here, because
+    the upload page is the import itself — verify_deployment_xml is not on this
+    path. A certificate too old to carry hashes is allowed and SAID to be
+    unchecked, never reported as intact.
+    """
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise ValueError(
+            f"Action {index} ('upload'): value must be an absolute file path, got '{value}'."
+        )
+    if not path.is_file():
+        raise ValueError(f"Action {index} ('upload'): no file at '{path}'. Nothing was uploaded.")
+    check: Dict[str, Any] = {"file": str(path), "bytes": path.stat().st_size}
+    if path.suffix.lower() != ".xml":
+        return check
+    origin = read_origin(path)
+    if origin is None:
+        raise ValueError(
+            f"Action {index} ('upload'): '{path.name}' has no origin certificate "
+            f"({path.name}.meta.json), so it is not provably a live export. Build it with "
+            "export_record_xml; a hand-written or hand-edited deploy XML is never uploaded."
+        )
+    integrity = check_file_integrity(path, origin)
+    if integrity["state"] == ALTERED:
+        raise ValueError(
+            f"Action {index} ('upload'): '{path.name}' changed after export "
+            f"({integrity['reason']}). Re-export it with export_record_xml."
+        )
+    check["certificate"] = {
+        "source_instance": origin.get("source_instance"),
+        "exported_at": origin.get("exported_at"),
+        "integrity": integrity["state"],
+        **({"note": integrity["reason"]} if integrity["state"] != INTACT else {}),
+    }
+    return check
 
 
 def budget_seconds(actions: Sequence[Dict[str, Any]]) -> float:
@@ -1346,9 +1404,14 @@ def _run_step(
             time.sleep(_RESOLVE_POLL_S)
 
     try:
-        # A key can go to a focused element nobody can see; the rest need one in view.
+        # A key can go to a focused element nobody can see, and a file input is
+        # usually hidden behind its styled button; the rest need one in view.
         locator = _resolve_locator(
-            page, selector, timeout_ms, need_visible=name != "press", notes=notes
+            page,
+            selector,
+            timeout_ms,
+            need_visible=name not in ("press", UPLOAD_ACTION),
+            notes=notes,
         )
     except _StaleRef as exc:
         raise ActionError(_stale_ref_message(selector), index=index) from exc
@@ -1417,6 +1480,10 @@ def _run_step(
             else:
                 _check_option(locator, step["value"] or "")
                 locator.select_option(step["value"], timeout=timeout_ms)
+        elif name == UPLOAD_ACTION:
+            check = step.get("file_check") or check_upload_file(step["value"] or "", index)
+            locator.set_input_files(check["file"], timeout=timeout_ms)
+            notes["uploaded"] = check
         elif name == "check":
             locator.check(timeout=timeout_ms)
         elif name == "uncheck":

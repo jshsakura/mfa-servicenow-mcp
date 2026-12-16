@@ -235,6 +235,7 @@ class DebugAction(BaseModel):
         "expect",
         "goto",
         "reload",
+        "upload",
         "eval",
         "impersonate",
         "end_impersonation",
@@ -245,7 +246,7 @@ class DebugAction(BaseModel):
     )
     value: Optional[str] = Field(
         default=None,
-        description="fill/type text, select option, goto path, eval JS, wait_for JS condition, expect text, who to impersonate, drag top|center|bottom.",
+        description="fill/type text, select option, goto path, eval JS, wait_for JS condition, expect text, who to impersonate, drag top|center|bottom, upload: absolute local file path.",
     )
     to: Optional[str] = Field(
         default=None, description="drag: selector to drop on (selector is what is dragged)."
@@ -1137,7 +1138,7 @@ def _write_journal(
 @register_tool(
     name="act_in_debug_window",
     params=ActInDebugWindowParams,
-    description="Drive the debug window: click, fill, press, eval, impersonate; expect checks mid-batch. Returns screen (fields, buttons, list, messages): no eval needed to read the page.",
+    description="Drive the debug window: click, fill, press, upload a local file, eval, impersonate; expect checks mid-batch. Returns screen (fields, buttons, list, messages): no eval needed to read the page.",
     serialization="raw_dict",
     return_type=dict,
 )
