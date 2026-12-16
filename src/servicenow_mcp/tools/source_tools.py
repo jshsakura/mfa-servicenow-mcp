@@ -40,6 +40,7 @@ from servicenow_mcp.tools.source_resume import (
 from servicenow_mcp.utils.atomic_io import atomic_write_text
 from servicenow_mcp.utils.config import ServerConfig
 from servicenow_mcp.utils.download_map import (
+    folder_key,
     map_sys_ids,
     merge_map_file,
     read_download_map,
@@ -3358,6 +3359,18 @@ def _class_exclusion_filters(source_cfg: Dict[str, Any]) -> List[str]:
 _NAME_CLASH_CHUNK = 25
 
 
+def _moved_record_keys(type_dir: Path, name_map: Dict[str, str]) -> Set[str]:
+    """Existing map keys of records this run wrote under a different key."""
+    written = {sid: key for key, sid in name_map.items() if sid}
+    moved: Set[str] = set()
+    for path in (type_dir / "_map.json", type_dir / "_sync_meta.json"):
+        for key, value in read_download_map(path).items():
+            sid = str(value.get("sys_id") or "") if isinstance(value, dict) else str(value or "")
+            if sid in written and written[sid] != key:
+                moved.add(key)
+    return moved
+
+
 def _scope_name_clashes(
     config: ServerConfig,
     auth_manager: AuthManager,
@@ -3821,10 +3834,15 @@ def _download_source_types(
         # took the suffix, a reordered result set would flip which folder gets it
         # and churn the tree on every download. So a duplicate name suffixes ALL
         # of its members, making the folder a pure function of the record.
+        #
+        # Keyed by folder_key, not the raw name: on a case-insensitive disk
+        # (macOS, Windows) 'Request_Completed' and 'Request_completed' are one
+        # folder, so a raw-string check let one record's files overwrite the
+        # other's while each kept its own anchor.
         dup_sys_ids: Dict[str, Set[str]] = {}
         for record in records:
             _, cand = _record_identifier_and_folder(record, source_cfg, scope)
-            dup_sys_ids.setdefault(cand, set()).add(str(record.get("sys_id") or ""))
+            dup_sys_ids.setdefault(folder_key(cand), set()).add(str(record.get("sys_id") or ""))
             fetched_sys_ids.append(str(record.get("sys_id") or ""))
         if subset:
             # A narrowed set cannot see the namesakes it left out, so on its own it
@@ -3841,7 +3859,7 @@ def _download_source_types(
                     page_size,
                     narrow=(clash_narrow or {}).get(source_type),
                 ).items():
-                    dup_sys_ids.setdefault(cand, set()).update(ids)
+                    dup_sys_ids.setdefault(folder_key(cand), set()).update(ids)
             except Exception as exc:
                 warnings.append(
                     f"{source_type}: could not check folder names against the whole scope "
@@ -3873,7 +3891,7 @@ def _download_source_types(
             sys_id = str(record.get("sys_id") or "")
             name, safe_name = _record_identifier_and_folder(record, source_cfg, scope)
 
-            if safe_name in ambiguous:
+            if folder_key(safe_name) in ambiguous:
                 safe_name = f"{safe_name}.{sys_id[:8]}"
                 if is_config:
                     # Expected on configuration rows (duplicate choices, a field
@@ -3885,7 +3903,7 @@ def _download_source_types(
                         f"folder '{safe_name}' (sys_id-suffixed). Consider a "
                         f"folder_qualifier_field for {table} to give it a readable folder."
                     )
-            prior_sys_id = seen_safe_names.get(safe_name)
+            prior_sys_id = seen_safe_names.get(folder_key(safe_name))
             if prior_sys_id and prior_sys_id != sys_id:
                 # Unreachable short of an 8-hex-prefix clash. Suffix the full sys_id
                 # rather than drop the record: uniqueness is guaranteed by sys_id.
@@ -3894,7 +3912,7 @@ def _download_source_types(
                     f"{source_type}: COLLISION — '{name}' (sys_id={sys_id}) still collided with "
                     f"sys_id={prior_sys_id}; wrote it to folder '{safe_name}'."
                 )
-            seen_safe_names[safe_name] = sys_id
+            seen_safe_names[folder_key(safe_name)] = sys_id
 
             # 'source_table' is the table this record LIVES IN. It duplicates
             # 'table' because 'table' is not safe to read back: several types
@@ -4206,18 +4224,41 @@ def _download_source_types(
             for safe_name, entry in sync_meta.items():
                 entry["metadata_sha"] = metadata_file_sha(type_dir / safe_name)
 
+        # A record written under a new key (its name now clashes, or clashed
+        # only by case before) leaves its old entries behind as a second claim
+        # on the same sys_id, describing a folder it no longer lives in.
+        moved_keys = _moved_record_keys(type_dir, name_map)
         merge_map_file(
             type_dir / "_map.json",
             name_map,
             writer=_dl_write_json,
             label=f"source_{source_type}",
+            drop_keys=moved_keys,
         )
-        merge_map_file(
+        merged_meta = merge_map_file(
             type_dir / "_sync_meta.json",
             sync_meta,
             writer=_dl_write_json,
             label=f"source_{source_type}_sync_meta",
+            drop_keys=moved_keys,
         )
+        live_folders = {folder_key(k) for k in merged_meta}
+        # One per folder: a case-only pair names the same folder twice.
+        left_behind = sorted(
+            {
+                folder_key(k): k
+                for k in sorted(moved_keys)
+                if folder_key(k) not in live_folders and (type_dir / k).is_dir()
+            }.values()
+        )
+        if left_behind:
+            warnings.append(
+                f"{source_type}: {len(left_behind)} record(s) moved to a new folder "
+                "(a namesake, or a name differing only by case, now shares their key). "
+                "The old folder(s) are no longer tracked and were NOT deleted — they may "
+                "hold another record's files or your edits; check, then remove: "
+                + ", ".join(left_behind[:10])
+            )
         if conflict_records:
             details = "; ".join(
                 f"{c['name']} [{c['fields']}] (server edited by {c['remote_sys_updated_by'] or '?'}"

@@ -17,12 +17,38 @@ from __future__ import annotations
 
 import json
 import logging
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Set
 
 from servicenow_mcp.utils.sync_anchor import advance_sha_history, anchor_matches_disk
 
 logger = logging.getLogger(__name__)
+
+
+def folder_key(name: str) -> str:
+    """The name a folder answers to on a case- and normalization-insensitive disk.
+
+    macOS (APFS default) and Windows treat ``Request_Completed`` and
+    ``Request_completed`` as ONE folder, and an NFD and an NFC spelling as one
+    name. Two records whose keys differ only that way were written into the
+    same folder, one's files over the other's, while _sync_meta kept a separate
+    anchor for each — so one anchor described the other record's bytes.
+    Collisions are judged on this key, never on the raw string.
+    """
+    return unicodedata.normalize("NFC", str(name)).casefold()
+
+
+def shared_folder_keys(names: Iterable[str]) -> Set[str]:
+    """The keys among *names* that share one folder with another key on such a disk."""
+    seen: Dict[str, str] = {}
+    shared: Set[str] = set()
+    for name in names:
+        folded = folder_key(name)
+        other = seen.setdefault(folded, name)
+        if other != name:
+            shared.update({other, name})
+    return shared
 
 
 def stale_sys_ids(
@@ -63,9 +89,13 @@ def stale_sys_ids(
     sanitizes it (portal widgets); omit when the key IS the folder name.
     """
     anchors = _read_existing_map(sync_meta_path)
+    # Two anchors on one folder (keys differing only by case): at most one of
+    # them describes the bytes there, and which one cannot be told — neither may
+    # veto a fetch.
+    shared = shared_folder_keys(str(k) for k in anchors)
     by_sys_id: Dict[str, Mapping[str, Any]] = {}
     for name, entry in anchors.items():
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or str(name) in shared:
             continue
         sid = str(entry.get("sys_id") or "")
         if not sid:
@@ -165,6 +195,7 @@ def merge_map_file(
     *,
     writer: Callable[[Path, Any], None],
     label: str,
+    drop_keys: Iterable[str] = (),
 ) -> Dict[str, Any]:
     """Merge `new_entries` into the JSON object at `path` and persist via `writer`.
 
@@ -174,8 +205,13 @@ def merge_map_file(
     `writer` is the caller's existing JSON writer (e.g. `_write_json_file` for
     portal_tools or `_dl_write_json` for source_tools) so the file format the
     project already uses (compact vs. indented) is preserved.
+
+    ``drop_keys`` are existing entries to remove: a record this download wrote
+    under a NEW key, whose old entry would otherwise stay as a second claim on
+    the same sys_id, describing a folder it no longer lives in.
     """
-    existing = _read_existing_map(path)
+    drop_keys = set(drop_keys)
+    existing = {k: v for k, v in _read_existing_map(path).items() if k not in drop_keys}
     new_keys = set(new_entries.keys())
     existing_keys = set(existing.keys())
 

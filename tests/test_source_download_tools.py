@@ -1040,6 +1040,86 @@ class TestDownloadSourcesAPI:
 
         assert seen[0] == seen[1] == ["Dup_Script.fix-a", "Dup_Script.fix-b"]
 
+    @patch("servicenow_mcp.tools.source_tools.sn_query_all")
+    @patch("servicenow_mcp.tools.source_tools.sn_query_page")
+    def test_names_differing_only_by_case_get_separate_folders(
+        self, mock_query_page, mock_query_all, config, auth, tmp_path
+    ):
+        # macOS/Windows: 'Dup_Script' and 'dup_Script' are ONE folder. A raw
+        # string check wrote both there, one's files over the other's, while
+        # _sync_meta kept an anchor for each.
+        recs = [
+            {
+                "sys_id": sid,
+                "name": name,
+                "active": "false",
+                "sys_scope": "x_app",
+                "sys_updated_on": "2026-04-01 18:00:00",
+                "sys_updated_by": "admin",
+                "script": body,
+            }
+            for sid, name, body in (
+                ("fix-a", "Dup Script", "// upper\n"),
+                ("fix-b", "dup Script", "// lower\n"),
+            )
+        ]
+        root = tmp_path / "sys_script_fix"
+        # A tree written by the old check: two anchors, one folder.
+        (root / "Dup_Script").mkdir(parents=True)
+        (root / "Dup_Script" / "script.js").write_text("// lower\n")
+        (root / "_map.json").write_text(json.dumps({"Dup_Script": "fix-a", "dup_Script": "fix-b"}))
+        (root / "_sync_meta.json").write_text(
+            json.dumps(
+                {
+                    "Dup_Script": {"sys_id": "fix-a", "sys_mod_count": "1"},
+                    "dup_Script": {"sys_id": "fix-b", "sys_mod_count": "1"},
+                }
+            )
+        )
+        mock_query_all.side_effect = _query_all_side_effect_for(
+            {"sys_script_fix": _strip_source(recs)}
+        )
+        mock_query_page.side_effect = _page_side_effect_for(recs)
+
+        result = download_server_sources(
+            config,
+            auth,
+            DownloadSourcesParams(scope="x_app", output_dir=str(tmp_path), families=["admin"]),
+        )
+
+        assert (root / "Dup_Script.fix-a" / "script.js").read_text() == "// upper\n"
+        assert (root / "dup_Script.fix-b" / "script.js").read_text() == "// lower\n"
+        # The stale anchors are gone, one per sys_id remains, and the old folder
+        # is reported — not deleted, it may hold edits.
+        meta = json.loads((root / "_sync_meta.json").read_text())
+        assert sorted(meta) == ["Dup_Script.fix-a", "dup_Script.fix-b"]
+        assert sorted(json.loads((root / "_map.json").read_text())) == sorted(meta)
+        assert (root / "Dup_Script").is_dir()
+        moved = [w for w in result["warnings"] if "no longer tracked" in w]
+        assert len(moved) == 1 and moved[0].count("up_Script") == 1, moved
+
+
+def test_anchors_sharing_a_folder_by_case_never_veto_a_fetch(tmp_path):
+    from servicenow_mcp.utils.download_map import stale_sys_ids
+
+    meta = tmp_path / "_sync_meta.json"
+    meta.write_text(
+        json.dumps(
+            {
+                "Request_Completed": {"sys_id": "a", "sys_mod_count": "3"},
+                "Request_completed": {"sys_id": "b", "sys_mod_count": "4"},
+                "Other": {"sys_id": "c", "sys_mod_count": "1"},
+            }
+        )
+    )
+    ledger = [
+        {"sys_id": "a", "sys_mod_count": "3"},
+        {"sys_id": "b", "sys_mod_count": "4"},
+        {"sys_id": "c", "sys_mod_count": "1"},
+    ]
+
+    assert stale_sys_ids(meta, ledger) == {"a", "b"}
+
 
 class TestDownloadSourcesSecurity:
     @patch("servicenow_mcp.tools.source_tools.sn_query_all")
