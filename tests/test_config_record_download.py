@@ -522,3 +522,56 @@ def test_a_scope_root_is_a_download_root(tmp_path):
     from servicenow_mcp.tools.sync_tools import _is_download_root
 
     assert _is_download_root(_si(tmp_path, "l", "X", ID_L, body="// x\n"))
+
+
+def test_whitespace_sys_name_and_plugin_attributes_are_not_differences(tmp_path):
+    left = _cache(
+        tmp_path,
+        "l",
+        "sys_dictionary",
+        {
+            "incident.x": {
+                "sys_id": ID_L,
+                "sys_name": "Caption",
+                "description": "Line one\r\nline   two ",
+                "attributes": "max=10,no_sort=true",
+            }
+        },
+    )
+    right = _cache(
+        tmp_path,
+        "r",
+        "sys_dictionary",
+        {
+            "incident.x": {
+                "sys_id": ID_L,
+                "sys_name": "incident",
+                "description": "Line one\nline two",
+                "attributes": "no_sort=true,max=10,edge_encryption_enabled=true",
+            }
+        },
+    )
+
+    result = _diff_local_roots(left, right, 3)
+
+    assert result["summary"]["identical"] == 1 and not result["components"]
+    assert result["platform_differences"] == [
+        {
+            "table": "sys_dictionary",
+            "name": "incident.x",
+            "fields": ["_metadata.attributes.edge_encryption_enabled"],
+        }
+    ]
+
+
+def test_a_real_attribute_change_is_named_by_its_key(tmp_path):
+    left = _cache(
+        tmp_path, "l", "sys_dictionary", {"t.x": {"sys_id": ID_L, "attributes": "max=10"}}
+    )
+    right = _cache(
+        tmp_path, "r", "sys_dictionary", {"t.x": {"sys_id": ID_L, "attributes": "max=20"}}
+    )
+
+    comp = _diff_local_roots(left, right, 3)["components"][0]
+
+    assert comp["changed_fields"] == ["_metadata.attributes.max"]

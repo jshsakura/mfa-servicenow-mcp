@@ -2013,32 +2013,83 @@ def _load_metadata(path: Optional[Path]) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+# Dictionary attributes a plugin adds by itself (Edge Encryption sets this on
+# every column it can encrypt): a fact about the instance's plugins, not a
+# change to the field. Measured on a dev/qa pair: 29 of 30 attribute
+# differences were this key alone.
+_PLATFORM_ATTRIBUTE_KEYS = frozenset({"edge_encryption_enabled"})
+
+
+def _text_equal(left: Any, right: Any) -> bool:
+    """Equal once line endings and runs of whitespace are normalized.
+
+    Text and HTML values pick up CRLF and re-spaced markup on the way through
+    another instance's editor; measured, 8 of 9 "different" descriptions and
+    instructions were only that.
+    """
+    if isinstance(left, str) and isinstance(right, str):
+        return " ".join(left.replace("\r\n", "\n").split()) == " ".join(
+            right.replace("\r\n", "\n").split()
+        )
+    return left == right
+
+
+def _attribute_map(value: Any) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for part in str(value or "").split(","):
+        if part.strip():
+            key, _, val = part.partition("=")
+            out[key.strip()] = val.strip()
+    return out
+
+
 def _metadata_key_changes(
     left: Path, right: Path, *, table: str = "", same_record: bool = True
-) -> List[str]:
-    """`_metadata.<key>` for each stored value that differs between two records.
+) -> Tuple[List[str], List[str]]:
+    """(`_metadata.<key>` that differ, platform-only differences).
 
     Stamps that move on every save are not a change anyone made, nor are the
-    per-instance values in _COMPARE_NOISE_KEYS. A reference whose dot-walked
-    values (``view.name`` beside ``view``) all agree points at the same thing
-    by a different sys_id; and a record paired by its natural key rather than
-    its sys_id (same_record=False) differs in its own identity by design. A
-    file that does not parse is reported whole rather than read as equal.
+    per-instance values in _COMPARE_NOISE_KEYS, nor ``sys_name`` (a display
+    value derived from the caption, the table or the session language). Text is
+    compared with whitespace normalized. A reference whose dot-walked values
+    (``view.name`` beside ``view``) all agree points at the same thing by a
+    different sys_id; and a record paired by its natural key rather than its
+    sys_id (same_record=False) differs in its own identity by design.
+    ``attributes`` is compared key by key, and a key a plugin adds on its own
+    is returned apart. A file that does not parse is reported whole.
     """
     from .source_tools import CONFIG_VOLATILE_FIELDS
 
     lm, rm = _load_metadata(left), _load_metadata(right)
     if lm is None or rm is None:
-        return [_METADATA_FIELD]
-    skip = set(CONFIG_VOLATILE_FIELDS) | _COMPARE_NOISE_KEYS | _table_noise_keys().get(table, set())
+        return [_METADATA_FIELD], []
+    skip = (
+        set(CONFIG_VOLATILE_FIELDS)
+        | _COMPARE_NOISE_KEYS
+        | {"sys_name"}
+        | _table_noise_keys().get(table, set())
+    )
     if not same_record:
         skip |= _PER_INSTANCE_IDENTITY_KEYS
     keys = sorted((set(lm) | set(rm)) - skip)
     for key in [k for k in keys if "." not in k]:
         walks = [k for k in keys if k.startswith(key + ".")]
-        if walks and all(lm.get(w) == rm.get(w) for w in walks):
+        if walks and all(_text_equal(lm.get(w), rm.get(w)) for w in walks):
             skip.add(key)
-    return [f"{_METADATA_FIELD}.{k}" for k in keys if k not in skip and lm.get(k) != rm.get(k)]
+    changes: List[str] = []
+    platform: List[str] = []
+    for key in keys:
+        if key in skip or _text_equal(lm.get(key), rm.get(key)):
+            continue
+        if key == "attributes":
+            la, ra = _attribute_map(lm.get(key)), _attribute_map(rm.get(key))
+            for attr in sorted(set(la) | set(ra)):
+                if la.get(attr) != ra.get(attr):
+                    name = f"{_METADATA_FIELD}.attributes.{attr}"
+                    (platform if attr in _PLATFORM_ATTRIBUTE_KEYS else changes).append(name)
+            continue
+        changes.append(f"{_METADATA_FIELD}.{key}")
+    return changes, platform
 
 
 def _download_record(table_dir: Path, run: str = "full") -> Dict[str, Any]:
@@ -2373,6 +2424,7 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     anchors: Dict[Path, Dict[str, Dict[str, Any]]] = {}
     local_edits: List[Dict[str, Any]] = []
     stale: List[Dict[str, Any]] = []
+    platform_diffs: List[Dict[str, Any]] = []
     for table, name, lhit, rhit, right_name in _pair_by_natural_key(left_comps, right_comps):
         if lhit is None or rhit is None:
             side, hit, present, other = (
@@ -2440,12 +2492,15 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
             if d["field"] == _METADATA_FIELD and d["status"] == "modified":
                 # Name the values that differ, not the file — and a file
                 # that differs only in its stamps is not a difference.
-                changed += _metadata_key_changes(
+                meta_changes, platform = _metadata_key_changes(
                     lhit[0][_METADATA_FIELD],
                     rhit[0][_METADATA_FIELD],
                     table=table,
                     same_record=lhit[2] == rhit[2],
                 )
+                changed += meta_changes
+                if platform:
+                    platform_diffs.append({"table": table, "name": name, "fields": platform})
             else:
                 changed.append(d["field"])
         status = "different" if changed else "identical"
@@ -2481,6 +2536,9 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
             "proven (that side did not read the table completely under the same query). "
             "They may exist there; run each 'fill' call, then compare again."
         )
+    if platform_diffs:
+        result["platform_differences"] = platform_diffs
+        result["summary"]["platform_differences"] = len(platform_diffs)
     if local_edits:
         result["local_edits"] = local_edits
         result["local_edits_note"] = (
