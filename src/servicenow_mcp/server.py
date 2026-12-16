@@ -2534,12 +2534,12 @@ class ServiceNowMCP:
 
         from servicenow_mcp.tools.sync_tools import (
             _alias_for_instance_url,
-            _resolve_origin_url,
+            _root_instance_url,
             attach_provenance,
         )
 
         def context_for(root: str) -> Optional[Tuple[ServerConfig, Any]]:
-            url = _resolve_origin_url(Path(root)).rstrip("/")
+            url = _root_instance_url(Path(root)).rstrip("/")
             if not url:
                 return None
             alias = _alias_for_instance_url(url)

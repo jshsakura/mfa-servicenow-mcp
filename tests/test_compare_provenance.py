@@ -52,11 +52,15 @@ def test_a_record_without_an_update_name_is_undetermined_not_unrecorded(tmp_path
 
     def rows(config, auth, names, extra, fields):
         calls.append((names, extra))
-        if extra:  # right: committed
-            return {"sys_script_a": {"remote_update_set.name": "S1", "sys_updated_on": "t"}}
         return {"sys_script_a": {"update_set.name": "S1", "update_set.state": "complete"}}
 
+    def committed(config, auth, set_names):
+        # The right side is asked by the LEFT set's name, as the set travels.
+        assert set_names == ["S1"]
+        return {"S1": {"name": "S1", "state": "committed", "sys_updated_on": "t"}}
+
     monkeypatch.setattr(sync_tools, "_latest_rows", rows)
+    monkeypatch.setattr(sync_tools, "_committed_sets", committed)
     monkeypatch.setattr(sync_tools, "_note_stale_right_cache", lambda *a: None)
 
     out = attach_provenance(_result(tmp_path), CTX, CTX)
@@ -82,3 +86,48 @@ def test_a_failed_read_leaves_every_origin_undetermined(tmp_path, monkeypatch):
 def test_an_unconfigured_instance_says_so(tmp_path):
     out = attach_provenance(_result(tmp_path), None, CTX)
     assert "SERVICENOW_INSTANCE_CONFIG" in out["provenance_error"]
+
+
+def test_each_root_names_its_own_instance(tmp_path):
+    import json
+
+    from servicenow_mcp.tools.sync_tools import _root_instance_url
+
+    root = tmp_path / "qa" / "global"
+    (root / "sys_script").mkdir(parents=True)
+    (root / "sys_script" / "_download.json").write_text(
+        json.dumps({"full": {"instance_url": "https://test.service-now.com"}})
+    )
+    # A settings file further up names another instance; the root's own
+    # download records win.
+    (tmp_path / "_settings.json").write_text(json.dumps({"url": "https://other.service-now.com"}))
+
+    assert _root_instance_url(root) == "https://test.service-now.com"
+
+
+def test_tables_narrows_the_compare_and_counts_per_table(tmp_path):
+    import json
+
+    from servicenow_mcp.tools.sync_tools import _diff_local_roots
+
+    def root(label, label_value):
+        r = tmp_path / label / "global"
+        for table in ("sys_choice", "sys_dictionary"):
+            d = r / table / "k"
+            d.mkdir(parents=True)
+            (d / "_metadata.json").write_text(
+                json.dumps({"sys_id": "aaaa1111bbbb2222cccc3333dddd4444", "label": label_value})
+            )
+            (r / table / "_map.json").write_text(
+                json.dumps({"k": "aaaa1111bbbb2222cccc3333dddd4444"})
+            )
+        return r
+
+    left, right = root("l", "A"), root("r", "B")
+    full = _diff_local_roots(left, right, 3)
+    assert full["summary"]["by_table"] == {
+        "sys_choice": {"different": 1},
+        "sys_dictionary": {"different": 1},
+    }
+    narrowed = _diff_local_roots(left, right, 3, tables=["sys_choice"])
+    assert [c["table"] for c in narrowed["components"]] == ["sys_choice"]

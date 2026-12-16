@@ -325,6 +325,10 @@ class DiffLocalComponentParams(BaseModel):
         default=False,
         description="With compare_to roots: tag each difference with its update set and origin.",
     )
+    tables: Optional[List[str]] = Field(
+        default=None,
+        description="With compare_to roots: only these tables (see summary.by_table).",
+    )
 
 
 class PushLocalComponentParams(BaseModel):
@@ -2424,7 +2428,9 @@ def _fill_call(table: str, root: Path, scope: str, collections: Set[str]) -> str
     return f"{call} on the instance of {root}"
 
 
-def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, Any]:
+def _diff_local_roots(
+    left: Path, right: Path, context_lines: int, tables: Optional[List[str]] = None
+) -> Dict[str, Any]:
     """Diff two download roots component-by-component, no network. Summary only.
 
     'left' is `path`, 'right' is `compare_to`. Bodies stay on disk — per-component
@@ -2441,6 +2447,10 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
     """
     left_comps = _enumerate_with_dirs(left, include_config=True)
     right_comps = _enumerate_with_dirs(right, include_config=True)
+    if tables:
+        wanted = set(tables)
+        left_comps = {k: v for k, v in left_comps.items() if k[0] in wanted}
+        right_comps = {k: v for k, v in right_comps.items() if k[0] in wanted}
     personal = {
         "left": _personal_layouts(left_comps),
         "right": _personal_layouts(right_comps),
@@ -2557,13 +2567,21 @@ def _diff_local_roots(left: Path, right: Path, context_lines: int) -> Dict[str, 
                 comp[f"{side}_url"] = link
         components.append(comp)
     total = sum(status_counts.values())
+    by_table: Dict[str, Dict[str, int]] = {}
+    for comp in components:
+        row = by_table.setdefault(comp["table"], {})
+        row[comp["status"]] = row.get(comp["status"], 0) + 1
     result: Dict[str, Any] = {
         "mode": "compare_local_roots",
         "left": str(left),
         "right": str(right),
         "components": components,
+        # Listed records per table: a list cut by the response budget is
+        # re-asked one table at a time with tables=[...].
         "summary": {"total": total, **status_counts},
     }
+    if by_table:
+        result["summary"]["by_table"] = by_table
     if gaps:
         coverage = []
         for (missing_in, table), gap in sorted(gaps.items()):
@@ -2635,7 +2653,9 @@ def _diff_local_component_vs_root(
     }
 
 
-def _diff_against_compare_to(path: Path, compare_to: Path, context_lines: int) -> Dict[str, Any]:
+def _diff_against_compare_to(
+    path: Path, compare_to: Path, context_lines: int, tables: Optional[List[str]] = None
+) -> Dict[str, Any]:
     """Route a compare_to diff: root-vs-root (summary) or component-vs-root (bodies)."""
     if not compare_to.exists():
         return {"error": f"compare_to path does not exist: {compare_to}"}
@@ -2644,7 +2664,7 @@ def _diff_against_compare_to(path: Path, compare_to: Path, context_lines: int) -
     if path.is_dir() and _is_download_root(path):
         if not _is_download_root(compare_to):
             return {"error": f"compare_to must be a download root when path is one: {compare_to}"}
-        return _diff_local_roots(path, compare_to, context_lines)
+        return _diff_local_roots(path, compare_to, context_lines, tables=tables)
     return _diff_local_component_vs_root(path, compare_to, context_lines)
 
 
@@ -3291,7 +3311,9 @@ def diff_local_component(
                 )
             }
         compare_to = Path(params.compare_to).expanduser().resolve()
-        compared = _diff_against_compare_to(path, compare_to, params.context_lines)
+        compared = _diff_against_compare_to(
+            path, compare_to, params.context_lines, tables=params.tables
+        )
         if params.provenance and compared.get("mode") != "compare_local_roots":
             # The server attaches origins to a root-vs-root summary only.
             compared["provenance_error"] = "provenance needs two download roots."
@@ -5149,6 +5171,57 @@ def _latest_rows(
     return out
 
 
+def _root_instance_url(root: Path) -> str:
+    """The instance a download root was read from, by its own _download.json files.
+
+    Each table's record names the instance it was read from. The tree-level
+    origin lookup walks UP past the root and can land on a settings file of a
+    different tree — measured: a qa cache resolved to another instance, and
+    every lookup on the right asked the wrong server.
+    """
+    counts: Dict[str, int] = {}
+    for record in root.glob("**/_download.json"):
+        try:
+            data = json_fast.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for run in data.values() if isinstance(data, dict) else []:
+            url = str((run or {}).get("instance_url") or "").rstrip("/")
+            if url:
+                counts[url] = counts.get(url, 0) + 1
+    if counts:
+        return max(counts, key=lambda u: counts[u])
+    return _resolve_origin_url(root)
+
+
+def _committed_sets(
+    config: ServerConfig, auth: AuthManager, set_names: List[str]
+) -> Dict[str, Dict[str, Any]]:
+    """Set name -> its committed sys_remote_update_set row on this instance.
+
+    By name, the way a set travels: the retrieved copy keeps the source set's
+    name. Raises when a read fails.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    for start in range(0, len(set_names), _PROVENANCE_CHUNK):
+        chunk = set_names[start : start + _PROVENANCE_CHUNK]
+        rows = sn_query_all(
+            config,
+            auth,
+            table="sys_remote_update_set",
+            query=f"nameIN{','.join(chunk)}^state=committed^ORDERBYDESCsys_updated_on",
+            fields="name,state,sys_updated_on",
+            page_size=100,
+            max_records=len(chunk) * 5,
+            display_value=False,
+            fail_silently=False,
+            parallel=False,
+        )
+        for row in rows:
+            out.setdefault(str(row.get("name") or ""), row)
+    return out
+
+
 def _classify_origin(left: Optional[Dict[str, Any]], committed: Set[str]) -> str:
     if left is None:
         return "no_update_record"
@@ -5199,12 +5272,8 @@ def attach_provenance(
         left_rows = _latest_rows(
             *left_ctx, names, "", "name,sys_updated_on,update_set.name,update_set.state"
         )
-        right_rows = _latest_rows(
-            *right_ctx,
-            names,
-            "^remote_update_set.state=committed",
-            "name,sys_updated_on,remote_update_set.name",
-        )
+        set_names = sorted({str(r.get("update_set.name") or "") for r in left_rows.values()} - {""})
+        committed_sets = _committed_sets(*right_ctx, set_names)
     except Exception as exc:  # noqa: BLE001 - any failed read leaves it undetermined
         for comp in targets:
             comp["origin"] = "undetermined"
@@ -5214,9 +5283,9 @@ def attach_provenance(
     for comp in targets:
         update_name = comp["update_name"]
         left = left_rows.get(update_name)
-        right = right_rows.get(update_name)
-        committed = {str(right.get("remote_update_set.name") or "")} if right else set()
-        comp["origin"] = _classify_origin(left, committed)
+        set_name = str((left or {}).get("update_set.name") or "")
+        right = committed_sets.get(set_name)
+        comp["origin"] = _classify_origin(left, set(committed_sets))
         if left:
             comp["update_set"] = {
                 "name": left.get("update_set.name"),
@@ -5224,10 +5293,7 @@ def attach_provenance(
                 "updated": left.get("sys_updated_on"),
             }
         if right:
-            comp["committed_on_right"] = {
-                "set": right.get("remote_update_set.name"),
-                "updated": right.get("sys_updated_on"),
-            }
+            comp["committed_on_right"] = {"set": set_name, "updated": right.get("sys_updated_on")}
     for comp in considered:
         counts[comp["origin"]] = counts.get(comp["origin"], 0) + 1
     result["summary"]["origins"] = counts
@@ -5255,6 +5321,9 @@ def _note_stale_right_cache(
         return
     last = _sn_time(rows[0].get("sys_updated_on")) if rows else None
     if last is None:
+        result["cache_freshness"] = (
+            "undetermined: no committed update set was found on the right instance"
+        )
         return
     right_root = Path(result["right"])
     older = []
