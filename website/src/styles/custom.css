@@ -534,13 +534,13 @@ body:has(.landing-page) {
   content: "";
   position: absolute;
   inset-inline: 18%;
-  bottom: -9px;
-  height: 5px;
+  bottom: -10px;
+  height: 8px;
   border-radius: 50%;
-  background: color-mix(in srgb, #000 32%, var(--chrome));
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.38), transparent);
 }
 :root[data-theme="light"] .hero-mark::after {
-  background: color-mix(in srgb, #000 12%, var(--chrome));
+  background: radial-gradient(closest-side, rgb(40 50 90 / 0.16), transparent);
 }
 .hero-title {
   margin: 0;
@@ -990,6 +990,45 @@ pre.install-code .c {
     content: "MFA MCP" / "";
     font-size: 1rem;
     white-space: nowrap;
+  }
+  /* Search and language sit together on the right as two matching tiles. */
+  .header > .header {
+    gap: 6px;
+  }
+  .header > .header > .title-wrapper {
+    margin-inline-end: auto;
+  }
+  site-search > button {
+    width: 38px !important;
+    height: 38px !important;
+    justify-content: center;
+    padding: 0 !important;
+  }
+  starlight-lang-select label {
+    height: 38px;
+    padding-inline: 10px 8px;
+    gap: 4px;
+    border-radius: var(--r-tile);
+    background: var(--wash);
+    color: var(--ink-2);
+  }
+  starlight-lang-select select {
+    position: static;
+    width: auto !important;
+    max-width: 6.5em;
+    padding: 0 !important;
+    font-size: 14px;
+    font-weight: 600;
+    background: transparent !important;
+  }
+  starlight-lang-select .label-icon,
+  starlight-lang-select .caret {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+  }
+  starlight-lang-select .label-icon {
+    margin-inline-end: 6px;
   }
 }
 site-search > button {
