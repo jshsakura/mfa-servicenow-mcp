@@ -13,8 +13,12 @@ profile, so its remembered MFA device survives); window N>1 is ``<key>__wN``
 with a profile of its own, signed in once and remembered from then on.
 
 The lease is a file naming the holder's pid and start time. Held means that
-process is still running; a dead holder, or a pid that now belongs to a
-different process (start time moved), frees it. Claiming runs under the same
+process is still running AND has used the window within :data:`IDLE_RELEASE_S`;
+a dead holder, a pid that now belongs to a different process (start time
+moved), or a terminal left open for hours without touching the window frees it.
+Days-old terminals nobody was using held windows 1-3 and left a fourth
+terminal one window for all its work. An idle holder that comes back finds its
+lease gone and claims another number, as after being mistaken for dead. Claiming runs under the same
 O_EXCL claim the launch uses, so two terminals starting together cannot both
 take window 2.
 
@@ -32,6 +36,7 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ..auth._process import _is_pid_alive
@@ -40,6 +45,8 @@ from ._launch_lock import LaunchBusy, launch_claim
 logger = logging.getLogger(__name__)
 
 MAX_WINDOWS = 4
+# A holder that has not used its window for this long no longer holds it.
+IDLE_RELEASE_S = 30 * 60
 _LEASE_PREFIX = "debug_slot_"
 _SUFFIX = re.compile(r"__w(\d+)$")
 # ps reports start time to the second; a lease written with the same reading
@@ -138,6 +145,43 @@ def _holder_is_live(holder: Dict[str, object]) -> bool:
         return True
 
 
+def _last_active(path: str, holder: Dict[str, object]) -> Optional[float]:
+    """When the lease holder last used its window: the lease's own write, or a
+    later tool call it recorded in that window's owners file (tab_owner.touch,
+    written on every call). None when the owners file could not be read —
+    unread is not idle."""
+    try:
+        last = os.path.getmtime(path)
+    except OSError:
+        return None
+    name = os.path.basename(path)
+    key = name[len(_LEASE_PREFIX) : -len(".lease")]
+    owners = os.path.join(os.path.dirname(path), f"debug_window_{key}.owners.json")
+    try:
+        with open(owners, "r", encoding="utf-8") as handle:
+            pins = json.load(handle).get("pins") or {}
+    except FileNotFoundError:
+        pins = {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    for entry in pins.values() if isinstance(pins, dict) else ():
+        if isinstance(entry, dict) and entry.get("pid") == holder.get("pid"):
+            for field in ("used_at", "at"):
+                try:
+                    last = max(last, float(entry.get(field) or 0))
+                except (TypeError, ValueError):
+                    pass
+    return last
+
+
+def _holder_holds(path: str, holder: Dict[str, object]) -> bool:
+    """Running and recently active: the only holder that keeps a window."""
+    if not _holder_is_live(holder):
+        return False
+    last = _last_active(path, holder)
+    return last is None or time.time() - last <= IDLE_RELEASE_S
+
+
 def _is_mine(holder: Optional[Dict[str, object]]) -> bool:
     return bool(holder) and holder.get("pid") == os.getpid()  # type: ignore[union-attr]
 
@@ -179,7 +223,7 @@ def _take(path: str) -> bool:
     if _is_mine(holder):
         return True
     if holder is not None:
-        if _holder_is_live(holder):
+        if _holder_holds(path, holder):
             return False
         try:
             os.remove(path)
@@ -211,8 +255,9 @@ def _scan(root: str, base_key: str, prefer: int = 0) -> int:
 
 
 def _held_by_other(root: str, window_key: str) -> bool:
-    holder = _read(lease_path(root, window_key))
-    return holder is not None and not _is_mine(holder) and _holder_is_live(holder)
+    path = lease_path(root, window_key)
+    holder = _read(path)
+    return holder is not None and not _is_mine(holder) and _holder_holds(path, holder)
 
 
 def _share_target(root: str, base_key: str, shareable: Callable[[str], bool]) -> int:
@@ -295,11 +340,12 @@ def has_claimed(base_key: str) -> bool:
 
 
 def free_numbers(root: str, base_key: str) -> List[int]:
-    """Window numbers no running process holds — the ones this process may take."""
+    """Window numbers no running, recently active process holds — the ones this process may take."""
     out = []
     for number in range(1, MAX_WINDOWS + 1):
-        holder = _read(lease_path(root, base_key + window_suffix(number)))
-        if holder is None or _is_mine(holder) or not _holder_is_live(holder):
+        path = lease_path(root, base_key + window_suffix(number))
+        holder = _read(path)
+        if holder is None or _is_mine(holder) or not _holder_holds(path, holder):
             out.append(number)
     return out
 
@@ -324,9 +370,12 @@ def claim_number(root: str, base_key: str, number: int) -> str:
                 if not ok:
                     return "unavailable"
                 if not _take(lease_path(root, target)):
-                    holder = _read(lease_path(root, target))
+                    path = lease_path(root, target)
+                    holder = _read(path)
                     return (
-                        "held" if holder is not None and _holder_is_live(holder) else "unavailable"
+                        "held"
+                        if holder is not None and _holder_holds(path, holder)
+                        else "unavailable"
                     )
         except (LaunchBusy, OSError) as exc:
             logger.debug("Could not lease debug window %s: %s", number, exc)

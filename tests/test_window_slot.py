@@ -95,6 +95,41 @@ def test_a_reused_pid_does_not_hold_a_window(auth, tmp_path, procs):
     assert window.claim_window_slot(auth) == 1
 
 
+def _age(path, seconds):
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+def _owners(tmp_path, number, raw):
+    path = tmp_path / f"debug_window_{BASE}{window_slot.window_suffix(number)}.owners.json"
+    path.write_text(raw)
+
+
+def test_a_terminal_left_open_without_using_its_window_frees_it(auth, tmp_path, procs):
+    procs[OTHER_PID] = 2000.0  # still running, days later, never touched the window
+    _age(_lease(tmp_path, 1, OTHER_PID), window_slot.IDLE_RELEASE_S + 60)
+
+    assert window.claim_window_slot(auth) == 1
+    assert _holder(tmp_path, 1) == os.getpid()
+
+
+def test_a_holder_still_working_in_its_window_keeps_it(auth, tmp_path, procs):
+    procs[OTHER_PID] = 2000.0
+    _age(_lease(tmp_path, 1, OTHER_PID), window_slot.IDLE_RELEASE_S + 60)
+    pin = {"tab_id": "", "pid": OTHER_PID, "used_at": time.time() - 30}
+    _owners(tmp_path, 1, json.dumps({"pins": {f"{OTHER_PID}-x|dev.example.com": pin}}))
+
+    assert window.claim_window_slot(auth) == 2
+
+
+def test_an_unreadable_owners_file_is_not_an_idle_holder(auth, tmp_path, procs):
+    procs[OTHER_PID] = 2000.0
+    _age(_lease(tmp_path, 1, OTHER_PID), window_slot.IDLE_RELEASE_S + 60)
+    _owners(tmp_path, 1, "{not json")
+
+    assert window.claim_window_slot(auth) == 2
+
+
 def test_an_unreadable_lease_is_not_a_free_window(auth, tmp_path, procs):
     _lease(tmp_path, 1, 0, raw="{not json")
 
