@@ -97,7 +97,7 @@ from .probe import busy_script
 from .server_scripts import ACTIVATING_ACTIONS, ServerScriptBlocked
 from .server_scripts import rejection as script_rejection
 from .server_scripts import surface_for_url
-from .sn_screen import read_screen_delta
+from .sn_screen import read_screen, read_screen_delta
 from .snapshot import REF_PREFIX, as_selector
 from .snapshot import take as take_snapshot
 from .window import WindowState
@@ -1539,6 +1539,7 @@ def act(
     snapshot: Optional[str] = None,
     journal: bool = False,
     shot_on_fail: bool = False,
+    screen_baseline: bool = True,
 ) -> Dict[str, Any]:
     """Run the batch, then drain what it caused. Same raw shape as capture().
 
@@ -1546,6 +1547,9 @@ def act(
     page before the steps, what each step touched, and the form's record.
     ``shot_on_fail`` takes a viewport capture when a step failed and none was
     asked for.
+
+    ``screen_baseline`` False reads the screen whole without making it the
+    baseline the next diff is cut against — the caller is not shown all of it.
 
     ``allow_server_script`` carries the caller's second approval for running
     server-side code; without it a batch that would do so is refused with
@@ -1673,7 +1677,7 @@ def act(
                 # What the steps left on screen in the platform's terms, so the
                 # next move needs no eval and no screenshot. A record already
                 # reported at this URL comes back as the fields that changed.
-                screen = read_screen_delta(page)
+                screen = read_screen_delta(page) if screen_baseline else read_screen(page)
                 # The page as the steps left it, so the next batch can point at
                 # what is there now without another round trip.
                 outline = take_snapshot(page, snapshot) if snapshot else None

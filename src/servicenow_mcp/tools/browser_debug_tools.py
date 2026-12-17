@@ -118,6 +118,12 @@ from ..utils.registry import register_tool
 logger = logging.getLogger(__name__)
 
 SCREENSHOT_MODES = ("none", "viewport", "full", "element")
+# How much of the screen read an act reply carries. A run makes dozens of act
+# calls and the whole form/list/buttons read was most of each reply.
+SCREEN_MODES = ("full", "brief", "none")
+# brief: what tells the caller the outcome and the next move, nothing per field.
+_BRIEF_SCREEN_KEYS = ("messages", "buttons", "buttons_truncated", "unread")
+_BRIEF_FORM_KEYS = ("ui", "table", "sys_id", "number", "new_record")
 
 
 def _screenshot_mode(value: str) -> str:
@@ -315,6 +321,10 @@ class ActInDebugWindowParams(BaseModel):
     snapshot: Optional[str] = Field(
         default=None,
         description="'page' or a ref/selector: the element outline after the steps, refs fresh.",
+    )
+    screen: str = Field(
+        default="full",
+        description="full | brief (messages, buttons, form id) | none. A failed step gets brief.",
     )
     since_last: bool = Field(default=True, description="Only events newer than the last read.")
     confirm_eval: Optional[str] = Field(
@@ -1200,6 +1210,19 @@ def act_in_debug_window(
             _forget_cached_reads()
 
 
+def _shape_screen(screen: Dict[str, Any], mode: str) -> Optional[Dict[str, Any]]:
+    """The screen read cut to ``mode``; None means leave it out of the reply."""
+    if mode == "none":
+        return None
+    if mode != "brief":
+        return screen
+    out = {key: screen[key] for key in _BRIEF_SCREEN_KEYS if key in screen}
+    form = screen.get("form")
+    if isinstance(form, dict):
+        out["form"] = {key: form[key] for key in _BRIEF_FORM_KEYS if key in form}
+    return out
+
+
 def _runs_source(step: Dict[str, Any]) -> bool:
     """Steps whose value is JavaScript run in the page: eval, and a wait_for condition.
 
@@ -1229,6 +1252,11 @@ def _act_in_debug_window(
         }
     if params.screenshot == "element" and not params.selector:
         return {"success": False, "error": "screenshot='element' requires a selector."}
+    if params.screen not in SCREEN_MODES:
+        return {
+            "success": False,
+            "error": f"screen must be one of: {', '.join(SCREEN_MODES)}.",
+        }
     journal_path = ""
     if params.journal:
         if params.journal_screenshot not in run_journal.JOURNAL_SCREENSHOT_MODES:
@@ -1355,6 +1383,10 @@ def _act_in_debug_window(
             selector=params.selector,
             screenshot_path=shot_path,
             snapshot=(params.snapshot or "").strip() or None,
+            # Only a reply that shows the whole screen may become the baseline the
+            # next diff is cut against: otherwise a later full read would report
+            # "fields_unchanged" for fields the caller never saw.
+            screen_baseline=params.screen == "full",
             session={
                 # Everything the impersonation steps need, resolved here where
                 # the config and the auth manager are — actions.py stays a page
@@ -1439,9 +1471,15 @@ def _act_in_debug_window(
         # a screenshot was being taken for after nearly every step.
         "page_state": raw.get("page_state") or {},
         # Form fields / list / buttons / messages as the platform holds them.
-        "screen": raw.get("screen") or {},
+        "screen": _shape_screen(
+            raw.get("screen") or {},
+            # A miss is explained by what is on screen: never less than brief.
+            "brief" if failed_step is not None and params.screen == "none" else params.screen,
+        ),
         **report,
     }
+    if result["screen"] is None:
+        result.pop("screen")
     if failed_step is not None:
         result["failed_step"] = failed_step
         result["skipped_steps"] = raw.get("skipped", 0)

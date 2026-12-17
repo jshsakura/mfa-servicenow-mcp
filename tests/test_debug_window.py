@@ -6465,3 +6465,100 @@ def test_a_tokenless_refusal_is_not_called_a_missing_role():
     assert "no session token" in text
     # With a token, a 401 is still the role answer.
     assert "impersonator" in impersonate._explain({"status": 401, "had_token": True}, "bob")
+
+
+# ---------------------------------------------------------------------------
+# act — screen=full|brief|none
+# ---------------------------------------------------------------------------
+
+_FULL_SCREEN = {
+    "form": {
+        "ui": "classic",
+        "table": "incident",
+        "sys_id": "aaaa1111bbbb2222cccc3333dddd4444",
+        "number": "INC0000001",
+        "new_record": False,
+        "fields": ["Caller (caller_id) = alice", "State (state) = New"],
+    },
+    "lists": [{"table": "task", "rows": ["x"]}],
+    "buttons": ["Save #sysverb_update"],
+    "messages": ["info: Record updated"],
+}
+
+
+def _act_with_screen(monkeypatch, tmp_path, *, screen, failed_step=None):
+    seen = {}
+    state = _state()
+    monkeypatch.setattr(tools, "find_window", lambda auth_manager: state)
+    monkeypatch.setattr(tools, "window_cursor_path", lambda a: str(tmp_path / "c.json"))
+    monkeypatch.setattr(tools, "window_artifacts_dir", lambda a: str(tmp_path / "artifacts"))
+
+    def _act(state, **kw):
+        seen.update(kw)
+        return {
+            "url": "https://dev.example.com/incident.do",
+            "seq": 1,
+            "events": [],
+            "steps": [{"step": 1, "action": "click", "selector": "#x", "ok": failed_step is None}],
+            "dialogs": [],
+            "page_state": {"focused": "x"},
+            "screen": dict(_FULL_SCREEN),
+            "failed_step": failed_step,
+            "skipped": 0,
+        }
+
+    monkeypatch.setattr(tools, "act", _act)
+    params = {"actions": [{"action": "click", "selector": "#x"}]}
+    if screen is not None:
+        params["screen"] = screen
+    result = tools.act_in_debug_window(
+        SimpleNamespace(instance_url="https://dev.example.com"),
+        MagicMock(),
+        tools.ActInDebugWindowParams(**params),
+    )
+    return result, seen
+
+
+def test_screen_defaults_to_full_and_sets_the_diff_baseline(monkeypatch, tmp_path):
+    result, seen = _act_with_screen(monkeypatch, tmp_path, screen=None)
+    assert result["screen"] == _FULL_SCREEN
+    assert seen["screen_baseline"] is True
+
+
+def test_screen_brief_keeps_messages_buttons_and_form_identity(monkeypatch, tmp_path):
+    result, seen = _act_with_screen(monkeypatch, tmp_path, screen="brief")
+    assert result["screen"] == {
+        "messages": ["info: Record updated"],
+        "buttons": ["Save #sysverb_update"],
+        "form": {
+            "ui": "classic",
+            "table": "incident",
+            "sys_id": "aaaa1111bbbb2222cccc3333dddd4444",
+            "number": "INC0000001",
+            "new_record": False,
+        },
+    }
+    assert result["page_state"] == {"focused": "x"} and result["steps"]
+    # The caller did not see the fields, so a later full read must not diff
+    # against them.
+    assert seen["screen_baseline"] is False
+
+
+def test_screen_none_omits_it_but_keeps_steps_and_page_state(monkeypatch, tmp_path):
+    result, seen = _act_with_screen(monkeypatch, tmp_path, screen="none")
+    assert "screen" not in result
+    assert result["page_state"] == {"focused": "x"} and result["steps"]
+    assert seen["screen_baseline"] is False
+
+
+def test_screen_none_still_returns_brief_on_a_failed_step(monkeypatch, tmp_path):
+    result, _ = _act_with_screen(monkeypatch, tmp_path, screen="none", failed_step=1)
+    assert result["failed_step"] == 1
+    assert result["screen"]["messages"] == ["info: Record updated"]
+    assert "fields" not in result["screen"]["form"] and "lists" not in result["screen"]
+
+
+def test_an_unknown_screen_mode_is_refused_before_the_window(monkeypatch, tmp_path):
+    result, seen = _act_with_screen(monkeypatch, tmp_path, screen="short")
+    assert result["success"] is False and "full, brief, none" in result["error"]
+    assert seen == {}
