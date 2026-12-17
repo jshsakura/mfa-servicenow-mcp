@@ -292,6 +292,7 @@ class TestUpdate:
         )
         assert not r["success"] and "Service Catalog for mobile" in r["message"]
         assert "confirm_shipped='Service Catalog for mobile'" in r["message"]
+        assert "SKIP" in r["message"] and "ask the user first" in r["message"]
         assert s.writes == []
 
     def test_ootb_record_previews_and_changes_once_its_package_is_named(self, cfg):
@@ -305,7 +306,7 @@ class TestUpdate:
         wrong = _call(s, cfg, confirm_shipped="Some other app", **common)
         assert not wrong["success"] and s.writes == []
         done = _call(s, cfg, confirm_shipped="service catalog for mobile", **common)
-        assert done["success"] and "skip" in done["shipped_record"]
+        assert done["success"] and "SKIP" in done["shipped_record"]
         assert len(s.writes) == 1
 
     def test_unknown_owner_is_refused(self, cfg):

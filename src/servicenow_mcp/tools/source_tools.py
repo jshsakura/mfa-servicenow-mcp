@@ -1426,6 +1426,41 @@ def _name_variants(source_id: str) -> List[str]:
     return out
 
 
+def _what_this_sys_id_is(config: ServerConfig, auth_manager: AuthManager, sys_id: str) -> Dict:
+    """A sys_id the asked table does not hold: which metadata record it IS here.
+
+    Measured: three ids passed as catalog client scripts came back as a bare
+    "not found", leaving the caller to guess the table. Best-effort; an
+    unreadable lookup says nothing rather than "it does not exist".
+    """
+    try:
+        rows = _make_request(
+            config,
+            auth_manager,
+            table="sys_metadata",
+            query=f"sys_id={sys_id}",
+            fields=["sys_class_name", "sys_name"],
+            limit=1,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("sys_metadata lookup failed for %s: %s", sys_id, exc)
+        return {}
+    if not rows:
+        return {
+            "sys_id_found": False,
+            "hint": "No metadata record has this sys_id on this instance (another instance's id?).",
+        }
+    table = str(rows[0].get("sys_class_name") or "")
+    hint: Dict[str, Any] = {"sys_id_is": {"table": table, "name": rows[0].get("sys_name")}}
+    match = next((t for t, c in SOURCE_CONFIG.items() if c.get("table") == table), None)
+    hint["hint"] = (
+        f"This sys_id is a {table} record; retry with source_type='{match}'."
+        if match
+        else f"This sys_id is a {table} record, not a source type this tool reads; use sn_query."
+    )
+    return hint
+
+
 def _lookup_candidates(
     config: ServerConfig,
     auth_manager: AuthManager,
@@ -2007,6 +2042,8 @@ def get_metadata_source(
                 f". {len(candidates)} similar name(s) found (case/underscore-insensitive) — "
                 "retry with one of the candidate names or its sys_id."
             )
+        elif re.fullmatch(r"[0-9a-f]{32}", params.source_id or ""):
+            not_found.update(_what_this_sys_id_is(config, auth_manager, params.source_id))
         return not_found
 
     record = records[0]

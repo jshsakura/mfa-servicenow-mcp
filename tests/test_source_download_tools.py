@@ -2527,3 +2527,28 @@ def test_qualified_type_keeps_uniform_depth_when_qualifier_is_blank():
     assert blank == "_unqualified/Orphan"
     assert nameless == "_unqualified/n-3"
     assert len({p.count("/") for p in (qualified, blank, nameless)}) == 1
+
+
+def test_a_sys_id_of_another_table_is_named_not_just_not_found():
+    from unittest.mock import MagicMock, patch
+
+    from servicenow_mcp.tools import source_tools as st
+
+    def fake(config, auth, *, table, query, fields, limit):
+        if table == "sys_metadata":
+            return [{"sys_class_name": "catalog_ui_policy", "sys_name": "Show it"}]
+        return []
+
+    with patch.object(st, "_make_request", side_effect=fake):
+        out = st.get_metadata_source(
+            MagicMock(),
+            MagicMock(),
+            st.GetMetadataSourceParams(
+                source_type="catalog_client_script",
+                source_id="aaaa1111bbbb2222cccc3333dddd4444",
+            ),
+        )
+
+    assert out["success"] is False
+    assert out["sys_id_is"]["table"] == "catalog_ui_policy"
+    assert "catalog_ui_policy" in out["hint"]

@@ -76,7 +76,7 @@ class ManageMobileConfigParams(BaseModel):
     dry_run: bool = Field(default=False, description="create / update: show, write nothing")
     confirm_shipped: Optional[str] = Field(
         default=None,
-        description="update an OOTB record anyway: the shipping app/plugin's name (it skips upgrades)",
+        description="OOTB record, owner-approved only: its package name. It then skips upgrades",
     )
 
     _FIELDS_BY_ACTION: ClassVar[Dict[str, frozenset]] = {
@@ -176,16 +176,28 @@ def _shipped_gate(
         return None, None
     if not package_class:
         return "Could not tell who owns this record (no sys_package read); not changing it.", None
-    name = _raw(row.get("sys_package.name")) or "unknown package"
+    name = _raw(row.get("sys_package.name"))
+    if not name:
+        # The approval is the package's name; with none read there is nothing
+        # the person could knowingly approve.
+        return (
+            f"This record ships with a {package_class} package whose name could not be "
+            "read; not changing it."
+        ), None
     note = (
-        f"This record ships with '{name}' ({package_class}). After this change, upgrades of "
-        f"'{name}' skip it (one skip-log entry) until it is reverted."
+        f"WARNING — this record ships with '{name}' ({package_class}). Changing it "
+        f"customizes a delivered record: every later upgrade or patch of '{name}' will "
+        "SKIP this record (logged in the upgrade skip list), so fixes ServiceNow ships for "
+        "it no longer arrive until someone reviews the skip or reverts it to the base "
+        "version. That review is the owner's job on every upgrade."
     )
     if confirm_shipped and confirm_shipped.strip().lower() == name.lower():
         return None, note
     return (
-        f"{note} To change it anyway, retry with confirm_shipped='{name}'; to extend "
-        "instead, create a new record that points at it."
+        f"{note} Usually the better route is a new record that points at this one. "
+        f"Only if the instance owner has decided to customize this record: retry with "
+        f"confirm_shipped='{name}'. Do not supply that on your own — ask the user first, "
+        "and show them this warning."
     ), note
 
 
