@@ -42,6 +42,7 @@ export default defineConfig({
         EditLink: "./src/components/EditLink.astro",
         FallbackContentNotice: "./src/components/FallbackContentNotice.astro",
         Header: "./src/components/Header.astro",
+        ThemeSelect: "./src/components/ThemeSelect.astro",
       },
       customCss: ["./src/styles/custom.css"],
       head: [
@@ -56,14 +57,14 @@ export default defineConfig({
           tag: "link",
           attrs: {
             rel: "stylesheet",
-            href: "https://fonts.googleapis.com/css2?family=Gugi&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap",
+            href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap",
           },
         },
         {
           tag: "link",
           attrs: {
             rel: "stylesheet",
-            href: "https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css",
+            href: "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css",
           },
         },
       ],

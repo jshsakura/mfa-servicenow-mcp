@@ -10,7 +10,8 @@ head:
 
 import InstallTabs from "../../../components/InstallTabs.astro";
 import HeroTerminal from "../../../components/HeroTerminal.astro";
-import CardHoverEffect from "../../../components/CardHoverEffect.astro";
+import HeroMarks from "../../../components/HeroMarks.astro";
+import CardIcon from "../../../components/CardIcon.astro";
 
 export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.service-now.com",
         "SERVICENOW_AUTH_TYPE": "browser",
@@ -20,16 +21,15 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
 
 <div class="landing-page not-content">
 <div class="hero-section">
-  <div class="hero-bg-img" style={{ backgroundImage: `url(${import.meta.env.BASE_URL}/banner.jpg)` }}></div>
-  <div class="hero-overlay"></div>
   <div class="hero-content">
+    <HeroMarks />
     <h1 class="hero-title">
-      No programes tu IA. <span class="gradient-text">Ármala.</span>
+      No programes tu IA. <span class="hero-accent">Ármala.</span>
     </h1>
-    <p class="hero-subtitle">
+    <div class="hero-subtitle">
       Dile a tu IA lo que necesitas en lenguaje natural.<br />
       Las Skills de MCP se encargan del resto.
-    </p>
+    </div>
     <div class="hero-buttons">
       <a href="CLIENT_SETUP/" class="btn btn-primary">
         Comenzar
@@ -50,15 +50,15 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
   <div class="section-inner">
     <span class="section-label">Contexto</span>
     <h2 class="section-title">Ningún MCP hacía autenticación por navegador para administradores de ServiceNow.<br />Así que hice uno.</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       Esto surgió al desarrollar ServiceNow Portal — widgets, páginas, script includes, todo el grafo
       de dependencias.<br />
       El trabajo real nunca fue el cambio de código; era diagnosticar con precisión qué estaba
       realmente roto y por qué, antes de tocar nada.<br />
       Una vez que un agente de IA pudo hacer ese diagnóstico de forma confiable, la siguiente pregunta
       fue si podía ir más allá — hasta pruebas y despliegue — de forma segura.
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       Solo con la Table API no bastaba para ese diagnóstico.<br />
       La estructura real de Flow Designer — triggers, acciones, por qué un flujo realmente se disparó
       o no — vive detrás de endpoints exclusivos de sesión a los que la autenticación REST normal no
@@ -70,52 +70,50 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
       Nada en el ecosistema de MCP hacía eso para ServiceNow, así que eso se convirtió en la base
       misma del proyecto: el agente hereda una sesión de navegador en vivo en lugar de guardar una
       clave.
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       A partir de ahí dejó de ser un simple envoltorio de API.<br />
       Cada escritura pasa por la misma disciplina que usaría a mano un ingeniero cuidadoso —
       local-first, comparada (diff) contra el servidor en vivo antes de enviar nada, anclada para que
       una edición en conflicto se detecte en lugar de sobrescribirse en silencio, y demostrable, de
       modo que un XML de despliegue lleva un certificado que prueba que realmente vino de la instancia
       en vivo.
-    </p>
-    <p class="section-desc" style="margin-bottom:24px;">
+    </div>
+    <div class="section-desc" style="margin-bottom:24px;">
       El costo en tokens recibió el mismo trato — cada esquema comprimido, cada paquete acotado a lo
       que el agente realmente puede usar.<br />
       Cada una de estas decisiones de diseño está probada en la práctica real con ServiceNow Portal,
       no en una especificación — de ahí es de donde realmente vienen.
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔎 Diagnóstico preciso</h3>
+        <h3><CardIcon name="search" /> Diagnóstico preciso</h3>
         <p>Rastrea la cadena de dependencias real — qué widget, qué script include, qué flujo — en lugar de adivinar a partir de un stack trace.</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🔑 Una sesión, no un secreto</h3>
+        <h3><CardIcon name="key" /> Una sesión, no un secreto</h3>
         <p>La estructura real de Flow Designer vive detrás de endpoints exclusivos de sesión a los que la Table API no puede llegar. El agente hereda una sesión de administrador en vivo — MFA, SSO, SAML — en lugar de guardar una clave de API.</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧭 Sincronización anclada</h3>
+        <h3><CardIcon name="compass" /> Sincronización anclada</h3>
         <p>Cada envío se compara y se ancla contra el registro en vivo primero — una edición en conflicto se detecta, nunca se sobrescribe en silencio.</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🪶 Consciente de los tokens desde el diseño</h3>
+        <h3><CardIcon name="feather" /> Consciente de los tokens desde el diseño</h3>
         <p>Esquemas comprimidos, herramientas acotadas por paquete, lecturas proyectadas — el costo es una restricción de diseño, no una idea de último momento.</p>
       </div>
     </div>
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal" id="install" style="padding-top:48px;">
   <div class="section-inner">
     <span class="section-label">Inicio rápido</span>
     <h2 class="section-title">Solo pega esto. Eso es todo.</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       Copia la línea de abajo en cualquier asistente de programación con IA.<br />
       Instala todo — uv, Playwright, configuración de MCP y skills — automáticamente.
-    </p>
+    </div>
 
     <InstallTabs
       groupId="quick"
@@ -129,23 +127,23 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.7;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       Funciona con Claude Code, Cursor, Codex, OpenCode, Windsurf, VS Code Copilot, Antigravity, Zed y más.<br />
       Tu IA detecta el cliente y el sistema operativo, y luego te guía por la configuración de forma interactiva.<br />
       Tras la configuración, <strong>reinicia tu cliente de IA</strong> para cargar el servidor MCP.
-    </p>
+    </div>
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       Si <code>uvx</code> está bloqueado por las herramientas de seguridad corporativas, salta a la sección{" "}
       <a href="#local-install">Si uvx está bloqueado (pip)</a> más abajo.
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">Manual — instalar + configurar</span>
       <h2 class="section-title">Instala y luego añádelo a la configuración de tu cliente</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         ¿Prefieres la terminal? Instala uv + Chromium y luego añade el servidor al archivo de configuración de tu cliente MCP (fragmentos abajo). Sin comando de instalación, sin opciones específicas por cliente.
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -183,9 +181,9 @@ uvx --with playwright playwright install chromium
     <div id="local-install" style="margin-top:56px;" class="reveal">
       <span class="section-label">Si uvx está bloqueado</span>
       <h2 class="section-title">Instala con pip en su lugar</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         El Smart App Control de Windows bloquea <code>uvx</code>, porque uvx descomprime un ejecutable temporal sin firmar en cada ejecución. Si uvx te funcionaba hasta hace poco y dejó de hacerlo justo después de una actualización de Windows, esta es la razón. Instala con pip y arranca el servidor como módulo — el script de consola <code>servicenow-mcp</code> es un envoltorio <code>.exe</code> sin firmar generado por pip, y queda bloqueado por el mismo motivo.
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -223,20 +221,20 @@ python -m playwright install chromium`,
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.8;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       El bloque <code>env</code> es idéntico en ambos casos — solo cambian <code>command</code> y <code>args</code>. Pega el fragmento de la sección <a href="#mcp-tabs">Manual de respaldo</a> de abajo y luego establece <code>command</code> en <code>python</code> y <code>args</code> en <code>["-m", "servicenow_mcp"]</code>.
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">Manual de respaldo</span>
       <h2 class="section-title">Repara o inspecciona la configuración del cliente manualmente</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         El instalador es la vía recomendada. Usa los ejemplos de configuración en bruto de abajo solo si necesitas inspeccionar o reparar la configuración de un cliente a mano.
-      </p>
+      </div>
     </div>
-    <p class="section-desc" style="margin-top:8px;font-size:0.9rem;opacity:0.8;">
+    <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
       Cuatro formas distintas cubren todos los clientes compatibles. El bloque <code>env</code> es idéntico en todas partes — solo difiere el contenedor externo.
-    </p>
+    </div>
 
     <InstallTabs
       groupId="mcp"
@@ -307,21 +305,21 @@ SERVICENOW_PASSWORD = "your-password"`,
       ]}
     />
 
-    <p class="section-desc reveal" style="max-width:760px;margin-top:20px;">
+    <div class="section-desc reveal" style="max-width:760px;margin-top:20px;">
       El paquete de solo lectura <code>standard</code> se carga por defecto — no se necesita <code>MCP_TOOL_PACKAGE</code>.
       Para acceso de escritura, configúralo con un paquete avanzado (<code>service_desk</code>, <code>portal_developer</code>,
       <code>platform_developer</code> o <code>full</code>) — consulta la{" "}
       <a href="TOOL_PACKAGES/">guía de Paquetes de herramientas (Avanzado)</a>.
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">Manual — Paso 3</span>
       <h2 class="section-title">Añade skills optimizadas para LLM</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         Las herramientas por sí solas son llamadas API en bruto. Las skills son lo que hace que tu LLM sea realmente útil —<br />
         pipelines verificados con controles de seguridad, reversión y delegación contextual.<br />
         5 skills hoy, y más con cada release.
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -336,15 +334,15 @@ SERVICENOW_PASSWORD = "your-password"`,
 
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔍 analyze/</h3>
+        <h3><CardIcon name="search" /> analyze/</h3>
         <p>1 skill — auditoría de fuentes locales: referencias cruzadas, código muerto, orden de ejecución, informe HTML</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🧭 explore/</h3>
+        <h3><CardIcon name="compass" /> explore/</h3>
         <p>1 skill — trazado de triggers de flujo: qué workflows/flujos se activan cuando cambia una tabla</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>📦 manage/</h3>
+        <h3><CardIcon name="box" /> manage/</h3>
         <p>2 skills — descarga de fuentes de la app, sincronización local (diff → push con detección de conflictos)</p>
       </div>
     </div>
@@ -354,17 +352,17 @@ SERVICENOW_PASSWORD = "your-password"`,
 <div class="install-block reveal" style="margin-top:40px;">
   <span class="section-label">Mantente actualizado</span>
   <h2 class="section-title">Ejecuta siempre la última versión</h2>
-  <p class="section-desc" style="margin-bottom:16px;">
+  <div class="section-desc" style="margin-bottom:16px;">
     <code>uvx</code> almacena en caché la última versión descargada — <strong>no</strong> se actualiza automáticamente.<br />
     Actualiza mediante <code>uv</code> para obtener el último release:
-  </p>
+  </div>
   <InstallTabs
     groupId="update"
     panels={[{ id: "term", label: "Terminal", code: "uvx --refresh --from mfa-servicenow-mcp servicenow-mcp --version" }]}
   />
-  <p class="section-desc" style="margin-top:12px;font-size:0.9em;">
+  <div class="section-desc" style="margin-top:12px;font-size:0.9em;">
     Luego reinicia tu cliente MCP (Claude Code, Cursor, etc.) para cargar la nueva versión.
-  </p>
+  </div>
 </div>
 
 <div class="hero-stats reveal">
@@ -386,16 +384,14 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">Cómo funciona</span>
     <h2 class="section-title">Tres pasos a producción</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       Sin claves API que configurar, sin contraseñas en archivos de configuración.<br />
       Autentícate una vez a través de tu navegador, y tu agente de IA hereda una sesión activa.
-    </p>
+    </div>
     <div class="steps-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <div class="step-number">1</div>
@@ -416,37 +412,33 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">Características</span>
     <h2 class="section-title">Diseñado para la empresa</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       Todo lo que necesitas para conectar agentes de IA y ServiceNow de forma segura a escala.
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔒 Seguridad Zero-Trust</h3>
+        <h3><CardIcon name="lock" /> Seguridad Zero-Trust</h3>
         <p>La autenticación basada en navegador significa que las credenciales nunca salen de tu máquina. Compatible con MFA, SSO, SAML y cualquier flujo de inicio de sesión que use tu organización.</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>⚡ Rendimiento eficiente en tokens</h3>
+        <h3><CardIcon name="bolt" /> Rendimiento eficiente en tokens</h3>
         <p>El descubrimiento perezoso de herramientas, los esquemas acotados por paquete, el JSON compacto, el almacenamiento en caché de respuestas y las lecturas por lotes mantienen bajo control el arranque y el coste de contexto del LLM.</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧩 Comparación segura de datos</h3>
+        <h3><CardIcon name="compare" /> Comparación segura de datos</h3>
         <p>Las instancias nombradas opcionales se limitan a comprobaciones de deriva de solo lectura entre dev/test. Las herramientas ordinarias permanecen ancladas a una única instancia activa.</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🤖 Amplio soporte de clientes</h3>
+        <h3><CardIcon name="plug" /> Amplio soporte de clientes</h3>
         <p>Funciona con Claude, Codex, Cursor, Zed, Antigravity, OpenCode, Windsurf, VS Code Copilot y clientes MCP sobre stdio o Streamable HTTP.</p>
       </div>
     </div>
   </div>
 </div>
-
-<hr class="section-divider" />
 
 <div class="cta-banner reveal">
   <h2>¿Listo para conectar tu IA a ServiceNow?</h2>
@@ -456,5 +448,3 @@ SERVICENOW_PASSWORD = "your-password"`,
 
 </div>
 </div>
-
-<CardHoverEffect />
