@@ -1725,7 +1725,7 @@ class ServiceNowMCP:
                 tool_list.append(
                     types.Tool(
                         name="compare_instances",
-                        description="Read-only compare records across two configured instances.",
+                        description="Read-only compare records across two instances. Batch: scope_file/tables + save_dir writes files.",
                         input_schema={
                             "type": "object",
                             "properties": {
@@ -1747,8 +1747,26 @@ class ServiceNowMCP:
                                     "default": "compact",
                                 },
                                 "normalize_strings": {"type": "boolean", "default": True},
+                                "scope_file": {
+                                    "type": "string",
+                                    "description": "Batch: JSON {noise_fields, live:[{table,query,content_fields}]}.",
+                                },
+                                "tables": {
+                                    "type": "array",
+                                    "items": {"type": "object"},
+                                    "description": "Batch: [{table, query?, content_fields?}], whole tables.",
+                                },
+                                "noise_fields": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "Batch: a row differing only in these counts as same.",
+                                },
+                                "save_dir": {
+                                    "type": "string",
+                                    "description": "Batch: writes <table>.json + apps.json here; returns totals.",
+                                },
                             },
-                            "required": ["source", "target", "table", "key_field", "fields"],
+                            "required": ["source", "target"],
                         },
                     )
                 )
@@ -1847,6 +1865,10 @@ class ServiceNowMCP:
             if not self.instance_contexts:
                 raise ValueError(
                     "Tool 'compare_instances' is available only in multi-instance mode."
+                )
+            if arguments.get("scope_file") or arguments.get("tables"):
+                return self._logged_builtin_result(
+                    name, arguments, lambda: self._compare_instances_batch(arguments)
                 )
             return self._logged_builtin_result(
                 name, arguments, lambda: self._compare_instances_impl(arguments)
@@ -2658,6 +2680,45 @@ class ServiceNowMCP:
         except Exception as exc:  # noqa: BLE001 - the comparison stands without it
             logger.warning("provenance lookup failed: %s", exc)
             return {**result, "provenance_error": str(exc)[:200]}
+
+    def _compare_instances_batch(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Whole tables, both instances, one JSON file per table; totals back."""
+        from servicenow_mcp.tools.instance_batch_compare import batch_compare, load_scope
+
+        source = str(arguments.get("source") or "").strip()
+        target = str(arguments.get("target") or "").strip()
+        for alias in (source, target):
+            ctx = self.instance_contexts.get(alias)
+            if not ctx:
+                raise ValueError(
+                    f"Unknown instance alias {alias!r}. Available: {sorted(self.instance_contexts)}"
+                )
+            if ctx.get("config_error"):
+                raise ValueError(f"instance '{alias}' is configured but unusable")
+        scope: Dict[str, Any] = {}
+        if arguments.get("scope_file"):
+            scope = load_scope(str(arguments["scope_file"]))
+        tables = list(arguments.get("tables") or scope.get("live") or [])
+        tables = [t if isinstance(t, dict) else {"table": str(t)} for t in tables]
+        if not tables:
+            raise ValueError(
+                "no tables: pass tables=[{table, query?, content_fields?}] or a scope_file"
+            )
+        noise = list(arguments.get("noise_fields") or scope.get("noise_fields") or [])
+        save_dir = str(arguments.get("save_dir") or "").strip()
+        if not save_dir:
+            raise ValueError("save_dir is required in batch mode (where the per-table files go)")
+        return batch_compare(
+            source=source,
+            target=target,
+            tables=tables,
+            noise_fields=noise,
+            save_dir=save_dir,
+            contexts={
+                a: (self.instance_contexts[a]["config"], self.instance_contexts[a]["auth_manager"])
+                for a in (source, target)
+            },
+        )
 
     def _compare_instances_impl(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         from servicenow_mcp.tools.sn_api import (
