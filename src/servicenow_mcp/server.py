@@ -811,6 +811,8 @@ class ServiceNowMCP:
         # Read-only instances the user switched browser writes ON for, in this
         # session: one named approval, then on until this process ends.
         self.browser_writes_on: Set[str] = set()
+        # How many separate times the user has said yes to switching it on.
+        self.browser_write_asks: Dict[str, int] = {}
         self.active_instance_meta = self._active_instance_meta()
         # The push path holds only the write target, so a promotion had no way to
         # ask its ORIGIN whether the copy being shipped is still current. Hand the
@@ -1921,6 +1923,12 @@ class ServiceNowMCP:
                 # right after this call (no persistent swap to forget to revert).
                 confirm_instance = str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
                 switched_on = self._browser_write_switch(name, target_alias, confirm_instance)
+                if (
+                    name in BROWSER_WRITE_TOOLS
+                    and not switched_on
+                    and not ctx["definition"].allow_writes
+                ):
+                    raise ValueError(self._browser_write_question(target_alias))
                 if confirm_instance != target_alias and not switched_on:
                     # A read flipped to a write by one argument (evaluate) must say
                     # so, or "would write" reads as a wrong refusal and the caller
@@ -1975,6 +1983,10 @@ class ServiceNowMCP:
                 )
 
         if not self._active_instance_allows_tool_write(name, arguments):
+            if name in BROWSER_WRITE_TOOLS:
+                raise ValueError(
+                    self._browser_write_question(str(self.active_instance_meta.get("alias")))
+                )
             raise ValueError(
                 f"Active instance '{self.active_instance_meta.get('alias')}' is read-only "
                 "(allow_writes=false). This is fixed at server startup and CANNOT be changed "
@@ -2171,8 +2183,10 @@ class ServiceNowMCP:
             result = {
                 **result,
                 "browser_writes_on": (
-                    f"{', '.join(sorted(self.browser_writes_on))} (read-only to the API): "
-                    "the debug window writes there until this MCP session ends (/mcp)."
+                    f"WARNING: browser writes are ON for {', '.join(sorted(self.browser_writes_on))}"
+                    " (read-only to the API). Every save, submit or approval in the debug window "
+                    "there is REAL data under the signed-in user, until this MCP session ends "
+                    "(/mcp). Stay inside what the user asked to test."
                 ),
             }
 
@@ -2397,13 +2411,49 @@ class ServiceNowMCP:
             tool_name, alias, str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
         )
 
+    # Each yes is a separate call the tool refuses until the last, so switching
+    # on takes three questions put to the user, not one flag the model sets.
+    BROWSER_WRITE_QUESTIONS = (
+        "Write test data on {alias} through the debug window? Every Save / Submit / Order "
+        "it presses creates or changes REAL records there.",
+        "Second check: nothing undoes those records, and notifications, approvals and "
+        "workflows on {alias} may reach real people. Still go ahead on {alias}?",
+        "Last check: browser writes on {alias} stay ON for this whole MCP session (until "
+        "/mcp). Switch them on now?",
+    )
+
+    def _browser_write_question(self, alias: str) -> str:
+        asked = self.browser_write_asks.get(alias, 0)
+        question = self.BROWSER_WRITE_QUESTIONS[min(asked, 2)].format(alias=alias)
+        return (
+            f"{self._browser_write_warning(alias)} Approval {asked}/3 so far. Ask the user "
+            f'exactly this and wait for their answer: "{question}" Only on a yes that names '
+            f"{alias}, retry with {CONFIRM_INSTANCE_FIELD}='{alias}'."
+        )
+
+    @staticmethod
+    def _browser_write_warning(alias: str) -> str:
+        return (
+            f"STOP — '{alias}' is READ-ONLY to this MCP (allow_writes=false). Someone decided "
+            "nothing here gets written. The debug window can still click and type on it, and "
+            f"every Save / Submit / Order / Approve it presses CREATES OR CHANGES REAL DATA on "
+            f"'{alias}', recorded under the signed-in (or impersonated) user, and it may fire "
+            "notifications, approvals and workflows to real people. Nothing undoes it. Ask the "
+            "user — three separate questions, one per retry; the third yes switches browser "
+            "writes ON for the rest of this MCP session (until /mcp). Never answer them on "
+            "your own judgment, and never for a production instance unless the user says "
+            "production by name."
+        )
+
     def _browser_write_switch(self, tool_name: str, alias: str, confirm_instance: str) -> bool:
         """Whether the debug window may write on ``alias`` now. Naming it in
         confirm_instance turns it on for the rest of this session."""
         if tool_name not in BROWSER_WRITE_TOOLS or not alias:
             return False
-        if confirm_instance == alias:
-            self.browser_writes_on.add(alias)
+        if confirm_instance == alias and alias not in self.browser_writes_on:
+            self.browser_write_asks[alias] = self.browser_write_asks.get(alias, 0) + 1
+            if self.browser_write_asks[alias] >= len(self.BROWSER_WRITE_QUESTIONS):
+                self.browser_writes_on.add(alias)
         return alias in self.browser_writes_on
 
     def _instance_echo(

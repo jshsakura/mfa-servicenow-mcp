@@ -421,13 +421,21 @@ def test_cross_instance_write_authorized_routes_to_target(monkeypatch, tmp_path)
     assert server.active_instance_meta.get("alias") == "dev"
 
 
+def _switch_on(server, call):
+    """Three separate named approvals: the first two are refused with the next question."""
+    for asked in (1, 2):
+        with pytest.raises(ValueError, match=f"Approval {asked}/3"):
+            asyncio.run(server._call_tool_impl("act_in_debug_window", dict(call)))
+    return asyncio.run(server._call_tool_impl("act_in_debug_window", dict(call)))
+
+
 def test_a_read_only_instance_lets_the_debug_window_write_but_not_the_api(monkeypatch, tmp_path):
     server = _build_multi_server(monkeypatch, tmp_path)
     clicked = _register_recorder(server, "act_in_debug_window")
     api = _register_recorder(server, "update_foo")
     named = {"instance": "test", "confirm_instance": "test", "confirm": "approve"}
 
-    asyncio.run(server._call_tool_impl("act_in_debug_window", dict(named)))
+    _switch_on(server, named)
     assert clicked["instance_url"] == "https://test.service-now.com"
 
     with pytest.raises(ValueError, match="read-only"):
@@ -440,13 +448,15 @@ def test_the_debug_window_must_name_the_read_only_instance(monkeypatch, tmp_path
     server = _build_multi_server(monkeypatch, tmp_path)
     clicked = _register_recorder(server, "act_in_debug_window")
 
-    with pytest.raises(ValueError, match="confirm_instance"):
+    with pytest.raises(ValueError, match="REAL DATA") as refused:
         asyncio.run(
             server._call_tool_impl(
                 "act_in_debug_window", {"instance": "test", "confirm": "approve"}
             )
         )
     assert clicked == {}
+    assert "Ask the user exactly this" in str(refused.value)
+    assert "confirm_instance='test'" in str(refused.value)
 
 
 def test_an_active_read_only_instance_needs_its_name_every_call(monkeypatch, tmp_path):
@@ -454,32 +464,23 @@ def test_an_active_read_only_instance_needs_its_name_every_call(monkeypatch, tmp
     server.active_instance_meta.update({"allow_writes": False, "alias": "dev"})
     clicked = _register_recorder(server, "act_in_debug_window")
 
-    with pytest.raises(ValueError, match="read-only"):
+    with pytest.raises(ValueError, match="READ-ONLY"):
         asyncio.run(server._call_tool_impl("act_in_debug_window", {"confirm": "approve"}))
     assert clicked == {}
 
-    asyncio.run(
-        server._call_tool_impl(
-            "act_in_debug_window", {"confirm_instance": "dev", "confirm": "approve"}
-        )
-    )
+    _switch_on(server, {"confirm_instance": "dev", "confirm": "approve"})
     assert clicked["instance_url"] == "https://dev.service-now.com"
 
 
-def test_naming_a_read_only_instance_once_switches_browser_writes_on_for_the_session(
-    monkeypatch, tmp_path
-):
+def test_three_yeses_switch_browser_writes_on_for_the_session(monkeypatch, tmp_path):
     server = _build_multi_server(monkeypatch, tmp_path)
     clicked = _register_recorder(server, "act_in_debug_window")
     _register_recorder(server, "update_foo")
 
-    first = asyncio.run(
-        server._call_tool_impl(
-            "act_in_debug_window",
-            {"instance": "test", "confirm_instance": "test", "confirm": "approve"},
-        )
+    first = _switch_on(
+        server, {"instance": "test", "confirm_instance": "test", "confirm": "approve"}
     )
-    assert "browser_writes_on" in json.loads(first[0].text)
+    assert "WARNING" in json.loads(first[0].text)["browser_writes_on"]
     clicked.clear()
 
     later = asyncio.run(
