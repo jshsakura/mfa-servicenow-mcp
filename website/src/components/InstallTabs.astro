@@ -54,12 +54,12 @@ const copyLabel = copyLabels[Astro.locals.starlightRoute?.lang ?? "en"] ?? "Copy
       }
     </div>
   </div>
+  </div>
+  <div class="sheet install-sheet">
     <button type="button" class="icon-btn copy-btn" aria-label={copyLabel} title={copyLabel}>
       <CardIcon name="copy" class="when-idle" />
       <CardIcon name="check" class="when-done" />
     </button>
-  </div>
-  <div class="sheet install-sheet">
     {
       panels.map((p, i) => (
         <div
