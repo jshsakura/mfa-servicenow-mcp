@@ -3905,6 +3905,17 @@ def test_the_page_is_the_verdict_not_the_http_status(tmp_path):
     assert "still 'alice'" in out["error"]
 
 
+def test_a_switch_that_lands_signed_out_is_a_failure_not_guest(tmp_path):
+    # Measured: the instance accepted the switch and the window came back as
+    # 'guest'. That was reported as ok, impersonating 'guest'.
+    page = FakeSessionPage(user="alice", becomes="guest")
+
+    out = impersonate.become(page, target="bob", marker_path=_marker(tmp_path), started_at=1.0)
+
+    assert out["ok"] is False
+    assert "signed out" in out["error"]
+
+
 def test_a_successful_switch_reloads_the_same_page_rather_than_navigating(tmp_path):
     page = FakeSessionPage(user="alice", becomes="bob", url="https://dev.example.com/sp?id=form")
 

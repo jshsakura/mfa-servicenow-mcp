@@ -700,6 +700,22 @@ def _switch_here(page: Any, *, target: str, timeout_ms: int, before: str) -> Dic
                 "never reported a signed-in user. Look at the window."
             ),
         }
+    if _same(now, "guest") and not _same(expected, "guest"):
+        # Measured: the instance answered the switch and the window came back
+        # signed out. Not "now impersonating guest" — the window lost its own
+        # login, and nothing done next in it is done as anyone.
+        return {
+            "ok": False,
+            "before": before,
+            "now": now,
+            "signed_out": True,
+            "error": (
+                f"Switching to '{target}' left the debug window signed out (it now runs "
+                "as 'guest'). The window's own login is gone: sign in there again before "
+                f"anything else, and check that '{target}' is an active user_name that "
+                "can log in."
+            ),
+        }
     if _same(now, before) and not _same(now, expected):
         return {
             "ok": False,
@@ -796,6 +812,9 @@ def become(
                 f"back to '{home}' first also failed: {back.get('error')}"
             )
     if not result.get("ok"):
+        if result.get("signed_out") and marker_path:
+            # Signed out: no impersonation is left to end.
+            clear_marker(marker_path)
         return result
 
     # Resolved BEFORE the switch, while the page could still be asked whether it
