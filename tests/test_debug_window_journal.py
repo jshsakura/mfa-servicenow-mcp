@@ -271,3 +271,25 @@ def test_a_target_that_cannot_be_read_never_fails_the_step():
     out = actions._run_step(page, _step(), 1, {"journal": True})
 
     assert "target" not in out
+
+
+def test_emails_and_phone_numbers_never_reach_the_journal_file(tmp_path):
+    from servicenow_mcp.browser import journal as jr
+
+    path = str(tmp_path / "run" / "journal.jsonl")
+    line = {
+        "steps": [{"result": "Alice alice@example.com"}],
+        "contact": ["010-1234-5678", "02 123 4567", "010•1234•5678", "01012345678"],
+        "keep": {
+            "sys_id": "aaaa1111bbbb2222cccc3333dddd4444",
+            "at": 1797480419.64,
+            "n": "RITM0010001",
+        },
+    }
+    jr.append(path, line)
+    text = open(path, encoding="utf-8").read()
+
+    assert "example.com" not in text and "1234" not in text and "5678" not in text
+    kept = json.loads(text)
+    assert kept["keep"] == line["keep"]
+    assert kept["steps"][0]["result"] == "Alice ••••@••••"

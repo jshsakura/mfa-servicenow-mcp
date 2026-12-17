@@ -10,6 +10,11 @@ document's format: it records facts, not columns.
 
 Values typed into a password field are never written. When the field's type
 could not be read, the value is masked too — an unread type is not a safe one.
+
+Screen text is real people's data: a contact field read by eval, an
+autocomplete row of name + e-mail. E-mail addresses and Korean phone numbers are
+masked as the line is written (:func:`mask_pii`), so the raw value never reaches
+the file. Screenshots are not touched.
 """
 
 import json
@@ -25,6 +30,19 @@ MAX_VALUE_CHARS = 300
 
 _SECRET_HINT = re.compile(r"pass(word|wd)?|pwd|secret", re.IGNORECASE)
 _NAME_ONLY = re.compile(r"^[\w.\- ]+$")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
+# 0xx-xxxx-xxxx with -, ., space or • between groups; an unseparated mobile
+# number (01x + 7-8 digits) only when it stands alone, so ids and times survive.
+_PHONE = re.compile(
+    r"(?<![\w.])(?:0\d{1,2}[\-. •]+\d{3,4}[\-. •]+\d{4}|01[016789]\d{7,8})(?![\w.])"
+)
+
+
+def mask_pii(text: str) -> str:
+    """E-mail addresses and phone numbers replaced, everything else kept."""
+    return _PHONE.sub("•••-••••-••••", _EMAIL.sub("••••@••••", text))
+
+
 # Steps whose value is what the user typed into a field.
 _INPUT_ACTIONS = ("fill", "type")
 
@@ -232,6 +250,6 @@ def append(path: str, line: Dict[str, Any]) -> int:
     """Append one line; return how many lines the journal now holds."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+        handle.write(mask_pii(json.dumps(line, ensure_ascii=False, default=str)) + "\n")
     with open(path, encoding="utf-8") as handle:
         return sum(1 for _ in handle)
