@@ -222,6 +222,9 @@ CONFIRM_VALUE = "approve"
 # (via a scoped active-swap so guards + write + echo all see the target), then
 # the active instance is restored. No persistent state to forget to revert.
 CONFIRM_INSTANCE_FIELD = "confirm_instance"
+# Tools that write only through the debug window's own signed-in session. An
+# instance with allow_browser_writes lets them write there, never the API.
+BROWSER_WRITE_TOOLS = frozenset({"act_in_debug_window", "inspect_debug_window"})
 
 # Reserved arg: route a single read-only call to a named non-active instance.
 # Stripped before the tool's Pydantic model sees it (like CONFIRM_FIELD).
@@ -1136,6 +1139,7 @@ class ServiceNowMCP:
                 return {
                     "alias": definition.alias,
                     "allow_writes": definition.allow_writes,
+                    "allow_browser_writes": definition.allow_browser_writes,
                     "url": definition.url,
                 }
             # The ACTIVE alias is a broken (definition-less) config_error entry.
@@ -1460,19 +1464,26 @@ class ServiceNowMCP:
         schema_with_confirm["required"] = required
         return schema_with_confirm
 
-    def _cross_instance_write_targets(self) -> List[str]:
-        """Aliases a single cross-instance write may name: non-active, allow_writes."""
+    def _cross_instance_write_targets(self, browser: bool = False) -> List[str]:
+        """Aliases a write may name in confirm_instance: non-active with
+        allow_writes; for a debug-window tool also allow_browser_writes ones,
+        the active one included (it is named there on every call)."""
         out = []
         for alias, ctx in self.instance_contexts.items():
             definition = ctx.get("definition")
-            if alias == self.active_instance_alias or "config_error" in ctx:
+            if "config_error" in ctx or definition is None:
                 continue
-            if definition is not None and getattr(definition, "allow_writes", False):
+            browser_ok = browser and getattr(definition, "allow_browser_writes", False)
+            if alias == self.active_instance_alias:
+                if browser_ok and not definition.allow_writes:
+                    out.append(alias)
+                continue
+            if getattr(definition, "allow_writes", False) or browser_ok:
                 out.append(alias)
         return sorted(out)
 
     def _inject_instance_schema(
-        self, schema: Dict[str, Any], *, writable: bool = False
+        self, schema: Dict[str, Any], *, writable: bool = False, tool_name: str = ""
     ) -> Dict[str, Any]:
         """Advertise the optional `instance` arg, and on write tools its approval.
 
@@ -1508,7 +1519,7 @@ class ServiceNowMCP:
         # either advertised a path that does not exist, on every write tool.
         # With no such target the field is absent, which is the truth: the
         # route to a read-only instance is export_record_xml, not this field.
-        targets = self._cross_instance_write_targets()
+        targets = self._cross_instance_write_targets(browser=tool_name in BROWSER_WRITE_TOOLS)
         if writable and targets:
             properties[CONFIRM_INSTANCE_FIELD] = {"type": "string", "enum": targets}
         schema_with_instance["properties"] = properties
@@ -1764,7 +1775,9 @@ class ServiceNowMCP:
                         # call handler already demands to route one write to a
                         # non-active target. Advertising it on reads only is what
                         # made cross-instance deploys look impossible.
-                        schema = self._inject_instance_schema(schema, writable=is_write)
+                        schema = self._inject_instance_schema(
+                            schema, writable=is_write, tool_name=tool_name
+                        )
                     tool_list.append(
                         types.Tool(
                             name=tool_name,
@@ -1921,7 +1934,9 @@ class ServiceNowMCP:
                         "write goes there. Do NOT edit config/env to switch instances. For "
                         "promoting many records, prefer an Update Set."
                     )
-                if not ctx["definition"].allow_writes:
+                if not ctx["definition"].allow_writes and not (
+                    name in BROWSER_WRITE_TOOLS and ctx["definition"].allow_browser_writes
+                ):
                     raise ValueError(
                         f"Instance '{target_alias}' is read-only (allow_writes=false); "
                         "cannot write to it. To ship a change there, export it from the "
@@ -2362,7 +2377,15 @@ class ServiceNowMCP:
     def _active_instance_allows_tool_write(self, tool_name: str, arguments: Dict[str, Any]) -> bool:
         if self._is_read_only_call(tool_name, arguments):
             return True
-        return bool(self.active_instance_meta.get("allow_writes", True))
+        if self.active_instance_meta.get("allow_writes", True):
+            return True
+        # A browser-write instance: the window may write, named every call.
+        return bool(
+            tool_name in BROWSER_WRITE_TOOLS
+            and self.active_instance_meta.get("allow_browser_writes")
+            and str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
+            == self.active_instance_meta.get("alias")
+        )
 
     def _instance_echo(
         self, tool_name: str, arguments: Dict[str, Any], target_alias: Optional[str]

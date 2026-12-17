@@ -550,6 +550,8 @@ To give an instance its own login instead, add the fields to that alias (a `${EN
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
+A screen-test instance that must stay read-only to the API can still let the debug window click and type: `"allow_browser_writes": true` on that alias. Only `act_in_debug_window` / `inspect_debug_window` may then write there, and each call names it with `confirm_instance=<alias>`.
+
 Use `compare_instances` for dev/test drift checks. For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set (commit on source, retrieve + commit on target in the UI) over per-record cross-instance writes — it bypasses the per-table/SP ACLs that single Table-API writes hit.
 
 If a tool is not available in your current package, the server tells you which package includes it.

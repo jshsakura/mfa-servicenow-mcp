@@ -69,6 +69,9 @@ class InstanceDefinition:
     alias: str
     url: str
     allow_writes: bool = False
+    # The debug window may click and type here though the API may not write: a
+    # test instance where screen tests create data by hand, as a person would.
+    allow_browser_writes: bool = False
     raw: dict[str, Any] | None = None
 
 
@@ -109,6 +112,7 @@ def build_instance_definition(alias: str, entry: dict[str, Any]) -> InstanceDefi
         alias=alias,
         url=url,
         allow_writes=allow_writes,
+        allow_browser_writes=coerce_bool(entry.get("allow_browser_writes"), default=False),
         raw=dict(entry),
     )
 
