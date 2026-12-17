@@ -1,0 +1,13 @@
+---
+// Four tiles that pop in one after another and then take turns hopping.
+import CardIcon from "./CardIcon.astro";
+const marks = ["shield", "key", "terminal", "plug"] as const;
+---
+
+<div class="hero-marks" aria-hidden="true">
+  {marks.map((name, i) => (
+    <span class="hero-mark" style={`--i:${i}`}>
+      <span class="hero-mark-tile"><CardIcon name={name} /></span>
+    </span>
+  ))}
+</div>

@@ -10,7 +10,8 @@ head:
 
 import InstallTabs from "../../../components/InstallTabs.astro";
 import HeroTerminal from "../../../components/HeroTerminal.astro";
-import CardHoverEffect from "../../../components/CardHoverEffect.astro";
+import HeroMarks from "../../../components/HeroMarks.astro";
+import CardIcon from "../../../components/CardIcon.astro";
 
 export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.service-now.com",
         "SERVICENOW_AUTH_TYPE": "browser",
@@ -20,16 +21,15 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
 
 <div class="landing-page not-content">
 <div class="hero-section">
-  <div class="hero-bg-img" style={{ backgroundImage: `url(${import.meta.env.BASE_URL}/banner.jpg)` }}></div>
-  <div class="hero-overlay"></div>
   <div class="hero-content">
+    <HeroMarks />
     <h1 class="hero-title">
-      AI をスクリプトで縛るな。<span class="gradient-text">武器を持たせろ。</span>
+      AI をスクリプトで縛るな。<span class="hero-accent">武器を持たせろ。</span>
     </h1>
-    <p class="hero-subtitle">
+    <div class="hero-subtitle">
       必要なことを普通の言葉で AI に伝えるだけ。<br />
       あとは MCP Skills が処理します。
-    </p>
+    </div>
     <div class="hero-buttons">
       <a href="CLIENT_SETUP/" class="btn btn-primary">
         はじめる
@@ -50,14 +50,14 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
   <div class="section-inner">
     <span class="section-label">開発の背景</span>
     <h2 class="section-title">ServiceNow管理者向けにブラウザ認証を使うMCPがなかったので、自分で作りました。</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       ServiceNow Portalを開発していたことがきっかけです — ウィジェット、ページ、スクリプトインクルードが
       絡み合った依存関係グラフ。<br />
       本当に難しいのはコードを直すことではなく、何が実際に壊れているのか、触る前に正確に診断することでした。<br />
       AIエージェントがその診断を確実にこなせると分かってから、次の疑問は自然に、テストとデプロイまで
       安全に任せられるかということになりました。
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       その診断にはTable APIだけでは不十分でした。<br />
       Flow Designerの本当の構造 — トリガー、アクション、フローがなぜ実行された（されなかった）のか —
       は、通常のREST認証では届かないセッション専用エンドポイントの奥にあります。<br />
@@ -67,50 +67,48 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
       セッションです。<br />
       ServiceNowに対してそれをしてくれるMCPがなかったので、それがこのプロジェクトの核となる構造に
       なりました — エージェントはキーを持つ代わりに、実際のブラウザセッションをそのまま引き継ぎます。
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       そこから、これは単なるAPIラッパーではなくなりました。<br />
       すべての書き込みは、熟練したエンジニアが手作業で行うのと同じ手順を踏みます — ローカルファースト、
       プッシュ前にライブサーバーとdiff、競合する変更は静かに上書きされる代わりに検知されるようアンカリング、
       そして証明可能であること — デプロイXMLは実際にライブインスタンスから来たことを示す証明書を伴います。
-    </p>
-    <p class="section-desc" style="margin-bottom:24px;">
+    </div>
+    <div class="section-desc" style="margin-bottom:24px;">
       トークンコストも同じ扱いを受けました — すべてのスキーマは圧縮され、すべてのパッケージは
       エージェントが実際に使える範囲だけに絞られています。<br />
       ここでの設計上の選択はすべて、仕様書からではなく、実際のServiceNow Portal業務で実戦検証を重ねて
       生まれたものです。
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔎 正確な診断</h3>
+        <h3><CardIcon name="search" /> 正確な診断</h3>
         <p>どのウィジェット、どのスクリプトインクルード、どのフローか — スタックトレースから当てずっぽうで判断する代わりに、実際の依存関係チェーンを追跡します。</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🔑 秘密情報ではなくセッション</h3>
+        <h3><CardIcon name="key" /> 秘密情報ではなくセッション</h3>
         <p>Flow Designerの本当の構造は、Table APIが届かないセッション専用エンドポイントの奥にあります。エージェントはAPIキーの代わりに、実際の管理者セッション — MFA、SSO、SAML — をそのまま引き継ぎます。</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧭 アンカー同期</h3>
+        <h3><CardIcon name="compass" /> アンカー同期</h3>
         <p>すべてのプッシュは、まずライブレコードとdiffされアンカリングされます — 競合する変更は静かに上書きされず検知されます。</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🪶 設計段階からトークンを意識</h3>
+        <h3><CardIcon name="feather" /> 設計段階からトークンを意識</h3>
         <p>圧縮されたスキーマ、パッケージ単位のツール、必要なフィールドだけの読み取り — コストは後回しではなく設計上の制約です。</p>
       </div>
     </div>
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal" id="install" style="padding-top:48px;">
   <div class="section-inner">
     <span class="section-label">クイックスタート</span>
     <h2 class="section-title">これを貼り付けるだけ。それで完了。</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       下の行を任意の AI コーディングアシスタントにコピーしてください。<br />
       uv、Playwright、MCP 設定、スキルまで — すべて自動でインストールします。
-    </p>
+    </div>
 
     <InstallTabs
       groupId="quick"
@@ -124,23 +122,23 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.7;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       Claude Code、Cursor、Codex、OpenCode、Windsurf、VS Code Copilot、Antigravity、Zed などで動作します。<br />
       AI がクライアントと OS を検出し、対話的にセットアップへ導きます。<br />
       セットアップ後は、<strong>AI クライアントを再起動</strong> して MCP サーバーを読み込んでください。
-    </p>
+    </div>
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       企業のセキュリティツールによって <code>uvx</code> がブロックされている場合は、下記の{" "}
       <a href="#local-install">uvx がブロックされる場合（pip）</a> セクションへ進んでください。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手動 — インストール + 設定</span>
       <h2 class="section-title">インストールしてから、クライアント設定に追加する</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         ターミナル派ですか? uv + Chromium をインストールしてから、サーバーを MCP クライアントの設定ファイルに追加してください（下記スニペット）。インストーラーコマンドも、クライアントごとのフラグも不要です。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -178,9 +176,9 @@ uvx --with playwright playwright install chromium
     <div id="local-install" style="margin-top:56px;" class="reveal">
       <span class="section-label">uvx がブロックされる場合</span>
       <h2 class="section-title">pip でインストールする</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         Windows の Smart App Control は <code>uvx</code> をブロックします。uvx は実行のたびに署名のない一時実行ファイルを展開するためです。少し前まで動いていた uvx が Windows Update の直後に動かなくなったなら、原因はこれです。pip でインストールし、サーバーはモジュールとして起動してください — <code>servicenow-mcp</code> コンソールスクリプトは pip が生成する署名のない <code>.exe</code> ラッパーなので、同じ理由でブロックされます。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -218,20 +216,20 @@ python -m playwright install chromium`,
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.8;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       <code>env</code> ブロックはどちらでも同じで、変わるのは <code>command</code> と <code>args</code> だけです。下記の <a href="#mcp-tabs">手動フォールバック</a> セクションのスニペットを貼り付け、<code>command</code> を <code>python</code>、<code>args</code> を <code>["-m", "servicenow_mcp"]</code> に設定してください。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手動フォールバック</span>
       <h2 class="section-title">クライアント設定を手動で修復または検査する</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         インストーラーが推奨される方法です。下記の生の設定例は、クライアント設定を手作業で検査または修復する必要がある場合にのみ使用してください。
-      </p>
+      </div>
     </div>
-    <p class="section-desc" style="margin-top:8px;font-size:0.9rem;opacity:0.8;">
+    <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
       4 つの異なる形が、サポートされているすべてのクライアントをカバーします。<code>env</code> ブロックはどこでも同一です — 外側のラッパーだけが異なります。
-    </p>
+    </div>
 
     <InstallTabs
       groupId="mcp"
@@ -302,21 +300,21 @@ SERVICENOW_PASSWORD = "your-password"`,
       ]}
     />
 
-    <p class="section-desc reveal" style="max-width:760px;margin-top:20px;">
+    <div class="section-desc reveal" style="max-width:760px;margin-top:20px;">
       読み取り専用の <code>standard</code> パッケージがデフォルトで読み込まれます — <code>MCP_TOOL_PACKAGE</code> は不要です。
       書き込みアクセスには、高度なパッケージ（<code>service_desk</code>、<code>portal_developer</code>、
       <code>platform_developer</code>、または <code>full</code>）に設定してください — {" "}
       <a href="TOOL_PACKAGES/">ツールパッケージ（高度）ガイド</a> を参照。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手動 — ステップ 3</span>
       <h2 class="section-title">LLM 最適化スキルを追加する</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         ツールだけでは生の API 呼び出しにすぎません。スキルこそが LLM を実際に役立つものにします —<br />
         安全ゲート、ロールバック、コンテキスト対応の委譲を備えた検証済みパイプライン。<br />
         今日は 4 スキル、リリースのたびに増えていきます。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -331,15 +329,15 @@ SERVICENOW_PASSWORD = "your-password"`,
 
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔍 analyze/</h3>
+        <h3><CardIcon name="search" /> analyze/</h3>
         <p>1 スキル — ローカルソース監査: 相互参照、デッドコード、実行順序、HTML レポート</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🧭 explore/</h3>
+        <h3><CardIcon name="compass" /> explore/</h3>
         <p>1 スキル — フロートリガートレース: テーブル変更時にどのワークフロー/フローが発火するか</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>📦 manage/</h3>
+        <h3><CardIcon name="box" /> manage/</h3>
         <p>2 スキル — アプリソースダウンロード、ローカル同期（diff → 競合検出付きプッシュ）</p>
       </div>
     </div>
@@ -349,17 +347,17 @@ SERVICENOW_PASSWORD = "your-password"`,
 <div class="install-block reveal" style="margin-top:40px;">
   <span class="section-label">最新の状態を保つ</span>
   <h2 class="section-title">常に最新バージョンを実行する</h2>
-  <p class="section-desc" style="margin-bottom:16px;">
+  <div class="section-desc" style="margin-bottom:16px;">
     <code>uvx</code> は最後にダウンロードしたバージョンをキャッシュします — 自動更新は <strong>されません</strong>。<br />
     <code>uv</code> 経由でアップグレードして最新リリースを取得してください:
-  </p>
+  </div>
   <InstallTabs
     groupId="update"
     panels={[{ id: "term", label: "ターミナル", code: "uvx --refresh --from mfa-servicenow-mcp servicenow-mcp --version" }]}
   />
-  <p class="section-desc" style="margin-top:12px;font-size:0.9em;">
+  <div class="section-desc" style="margin-top:12px;font-size:0.9em;">
     その後、MCP クライアント（Claude Code、Cursor など）を再起動して新しいバージョンを読み込んでください。
-  </p>
+  </div>
 </div>
 
 <div class="hero-stats reveal">
@@ -381,16 +379,14 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">仕組み</span>
     <h2 class="section-title">本番までの 3 ステップ</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       設定する API キーも、設定ファイル内のパスワードもありません。<br />
       ブラウザで一度認証すれば、AI エージェントがライブセッションを引き継ぎます。
-    </p>
+    </div>
     <div class="steps-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <div class="step-number">1</div>
@@ -411,37 +407,33 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">機能</span>
     <h2 class="section-title">エンタープライズ向けに構築</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       AI エージェントと ServiceNow を、安全かつ大規模に橋渡しするために必要なすべて。
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔒 ゼロトラストセキュリティ</h3>
+        <h3><CardIcon name="lock" /> ゼロトラストセキュリティ</h3>
         <p>ブラウザベースの認証により、クレデンシャルがマシンから出ることはありません。MFA、SSO、SAML、そして組織が使う任意のログインフローに対応します。</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>⚡ トークン効率の高いパフォーマンス</h3>
+        <h3><CardIcon name="bolt" /> トークン効率の高いパフォーマンス</h3>
         <p>遅延ツール検出、パッケージスコープのスキーマ、コンパクトな JSON、レスポンスキャッシュ、バッチ読み取りにより、起動と LLM のコンテキストコストを抑えます。</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧩 安全なデータ比較</h3>
+        <h3><CardIcon name="compare" /> 安全なデータ比較</h3>
         <p>任意の名前付きインスタンスは、読み取り専用の dev/test ドリフトチェックに限定されます。通常のツールは 1 つのアクティブなインスタンスに固定されたままです。</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🤖 幅広いクライアント対応</h3>
+        <h3><CardIcon name="plug" /> 幅広いクライアント対応</h3>
         <p>Claude、Codex、Cursor、Zed、Antigravity、OpenCode、Windsurf、VS Code Copilot、そして stdio または Streamable HTTP 経由の MCP クライアントで動作します。</p>
       </div>
     </div>
   </div>
 </div>
-
-<hr class="section-divider" />
 
 <div class="cta-banner reveal">
   <h2>AI を ServiceNow に接続する準備はできましたか?</h2>
@@ -451,5 +443,3 @@ SERVICENOW_PASSWORD = "your-password"`,
 
 </div>
 </div>
-
-<CardHoverEffect />

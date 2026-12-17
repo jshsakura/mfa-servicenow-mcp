@@ -10,7 +10,8 @@ head:
 
 import InstallTabs from "../../../components/InstallTabs.astro";
 import HeroTerminal from "../../../components/HeroTerminal.astro";
-import CardHoverEffect from "../../../components/CardHoverEffect.astro";
+import HeroMarks from "../../../components/HeroMarks.astro";
+import CardIcon from "../../../components/CardIcon.astro";
 
 export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.service-now.com",
         "SERVICENOW_AUTH_TYPE": "browser",
@@ -20,16 +21,15 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
 
 <div class="landing-page not-content">
 <div class="hero-section">
-  <div class="hero-bg-img" style={{ backgroundImage: `url(${import.meta.env.BASE_URL}/banner.jpg)` }}></div>
-  <div class="hero-overlay"></div>
   <div class="hero-content">
+    <HeroMarks />
     <h1 class="hero-title">
-      不要给你的 AI 写脚本。<span class="gradient-text">为它装备武器。</span>
+      不要给你的 AI 写脚本。<span class="hero-accent">为它装备武器。</span>
     </h1>
-    <p class="hero-subtitle">
+    <div class="hero-subtitle">
       用平实的语言告诉你的 AI 你需要什么。<br />
       剩下的交给 MCP Skills。
-    </p>
+    </div>
     <div class="hero-buttons">
       <a href="CLIENT_SETUP/" class="btn btn-primary">
         开始使用
@@ -50,12 +50,12 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
   <div class="section-inner">
     <span class="section-label">开发背景</span>
     <h2 class="section-title">没有哪个 MCP 为 ServiceNow 管理员做浏览器登录认证，于是我自己写了一个。</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       这一切始于开发 ServiceNow Portal——组件、页面、脚本包含，整张依赖关系图。<br />
       真正难的从来不是改代码，而是在动手之前，准确判断到底哪里坏了、为什么坏。<br />
       当 AI 代理能够可靠地完成这种诊断之后，下一个问题自然就是：它能不能更进一步，安全地参与测试和部署。
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       光靠 Table API 不足以完成那种诊断。<br />
       Flow Designer 的真实结构——触发器、动作，一个流程到底为什么触发或没触发——藏在普通 REST
       认证够不到的、仅限会话（session-only）的接口后面。<br />
@@ -63,50 +63,48 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
       管理员真正需要的，其实就是一个真实管理员本来就有的东西——一个受 MFA/SSO/SAML 保护的真实会话。<br />
       当时整个 MCP 生态里没有任何东西为 ServiceNow 做这件事，于是这就成了这个项目的核心结构：代理
       继承一个实时浏览器会话，而不是握着一把密钥。
-    </p>
-    <p class="section-desc">
+    </div>
+    <div class="section-desc">
       从那时起，这就不再只是一个 API 封装。<br />
       每一次写入都遵循一位细心工程师手动操作时会用的纪律——本地优先，推送前先与实时服务器做 diff，
       锚定后一旦出现冲突的修改就会被拦下而不是被静默覆盖，而且可验证——部署用的 XML 会带一份证书，
       证明它确实来自实时实例。
-    </p>
-    <p class="section-desc" style="margin-bottom:24px;">
+    </div>
+    <div class="section-desc" style="margin-bottom:24px;">
       Token 成本也得到同样的对待——每个 schema 都做了压缩，每个 package 都只暴露代理实际能用到的
       部分。<br />
       这里的每一个设计取舍，都是在真实的 ServiceNow Portal 工作中反复实战验证出来的，而不是来自
       某份规格文档。
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔎 精准诊断</h3>
+        <h3><CardIcon name="search" /> 精准诊断</h3>
         <p>追踪真实的依赖链——是哪个组件、哪个脚本包含、哪个流程——而不是靠堆栈跟踪去猜。</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🔑 是会话，不是密钥</h3>
+        <h3><CardIcon name="key" /> 是会话，不是密钥</h3>
         <p>Flow Designer 的真实结构藏在 Table API 够不到的仅限会话接口后面。代理继承一个实时管理员会话——MFA、SSO、SAML——而不是握着一把 API 密钥。</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧭 锚定同步</h3>
+        <h3><CardIcon name="compass" /> 锚定同步</h3>
         <p>每次推送都会先与实时记录做 diff 并锚定——冲突的修改会被拦下，绝不会被静默覆盖。</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🪶 从设计上就注重 Token</h3>
+        <h3><CardIcon name="feather" /> 从设计上就注重 Token</h3>
         <p>压缩过的 schema、按 package 划分范围的工具、按需投影的读取——成本是设计约束，不是事后才考虑的事。</p>
       </div>
     </div>
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal" id="install" style="padding-top:48px;">
   <div class="section-inner">
     <span class="section-label">快速开始</span>
     <h2 class="section-title">只需粘贴这一行。就这么简单。</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       把下面这行复制到任意 AI 编码助手中。<br />
       它会自动安装一切 —— uv、Playwright、MCP 配置和技能。
-    </p>
+    </div>
 
     <InstallTabs
       groupId="quick"
@@ -120,23 +118,23 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.7;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       适用于 Claude Code、Cursor、Codex、OpenCode、Windsurf、VS Code Copilot、Antigravity、Zed 等等。<br />
       你的 AI 会检测客户端和操作系统，然后以交互方式引导你完成安装。<br />
       安装后，<strong>重启你的 AI 客户端</strong>以加载 MCP 服务器。
-    </p>
+    </div>
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       如果 <code>uvx</code> 被企业安全工具阻止，请跳到下方的{" "}
       <a href="#local-install">当 uvx 被阻止时（pip）</a>一节。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手动 — 安装 + 配置</span>
       <h2 class="section-title">先安装，再添加到客户端配置</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         更喜欢用终端？安装 uv + Chromium，然后将服务器添加到你的 MCP 客户端配置文件（片段见下）。无需安装命令，无需各客户端专属标志。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -174,9 +172,9 @@ uvx --with playwright playwright install chromium
     <div id="local-install" style="margin-top:56px;" class="reveal">
       <span class="section-label">当 uvx 被阻止时</span>
       <h2 class="section-title">改用 pip 安装</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         Windows 的 Smart App Control 会阻止 <code>uvx</code>，因为 uvx 每次运行都要解压一个未签名的临时可执行文件。如果 uvx 一直用得好好的，却在某次 Windows 更新之后突然失效，原因就在这里。改用 pip 安装，并以模块方式启动服务器 —— <code>servicenow-mcp</code> 控制台脚本是 pip 生成的未签名 <code>.exe</code> 包装器，会因为同样的原因被阻止。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -214,20 +212,20 @@ python -m playwright install chromium`,
       ]}
     />
 
-    <p class="section-desc" style="margin-top:16px; font-size:0.9rem; opacity:0.8;">
+    <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
       无论用哪种方式，<code>env</code> 块都完全相同 —— 只有 <code>command</code> 和 <code>args</code> 不同。粘贴下方<a href="#mcp-tabs">手动回退</a>一节中的片段，然后把 <code>command</code> 设为 <code>python</code>，<code>args</code> 设为 <code>["-m", "servicenow_mcp"]</code>。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手动回退</span>
       <h2 class="section-title">手动修复或检查客户端配置</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         安装程序是推荐路径。仅当你需要手动检查或修复客户端配置时，才使用下面的原始配置示例。
-      </p>
+      </div>
     </div>
-    <p class="section-desc" style="margin-top:8px;font-size:0.9rem;opacity:0.8;">
+    <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
       四种不同的形态涵盖了所有受支持的客户端。<code>env</code> 块在各处完全相同 —— 只有外层包装不同。
-    </p>
+    </div>
 
     <InstallTabs
       groupId="mcp"
@@ -298,21 +296,21 @@ SERVICENOW_PASSWORD = "your-password"`,
       ]}
     />
 
-    <p class="section-desc reveal" style="max-width:760px;margin-top:20px;">
+    <div class="section-desc reveal" style="max-width:760px;margin-top:20px;">
       只读的 <code>standard</code> 包默认加载 —— 无需 <code>MCP_TOOL_PACKAGE</code>。
       若需写入权限，请将其设为高级包（<code>service_desk</code>、<code>portal_developer</code>、
       <code>platform_developer</code> 或 <code>full</code>）—— 见{" "}
       <a href="TOOL_PACKAGES/">工具包（高级）指南</a>。
-    </p>
+    </div>
 
     <div style="margin-top:56px;" class="reveal">
       <span class="section-label">手动 — 第 3 步</span>
       <h2 class="section-title">添加为 LLM 优化的技能</h2>
-      <p class="section-desc">
+      <div class="section-desc">
         仅有工具只是原始的 API 调用。技能才是让你的 LLM 真正有用的东西 ——<br />
         带安全门控、回滚和上下文感知委派的经验证流水线。<br />
         如今有 5 个技能，每次发布都会有更多。
-      </p>
+      </div>
     </div>
 
     <InstallTabs
@@ -327,15 +325,15 @@ SERVICENOW_PASSWORD = "your-password"`,
 
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔍 analyze/</h3>
+        <h3><CardIcon name="search" /> analyze/</h3>
         <p>1 个技能 —— 本地源码审计：交叉引用、死代码、执行顺序、HTML 报告</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>🧭 explore/</h3>
+        <h3><CardIcon name="compass" /> explore/</h3>
         <p>1 个技能 —— flow 触发器追踪：当某个表发生更改时哪些 workflow/flow 会触发</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>📦 manage/</h3>
+        <h3><CardIcon name="box" /> manage/</h3>
         <p>2 个技能 —— 应用源码下载、本地同步（diff → 推送，带冲突检测）</p>
       </div>
     </div>
@@ -345,17 +343,17 @@ SERVICENOW_PASSWORD = "your-password"`,
 <div class="install-block reveal" style="margin-top:40px;">
   <span class="section-label">保持更新</span>
   <h2 class="section-title">始终运行最新版本</h2>
-  <p class="section-desc" style="margin-bottom:16px;">
+  <div class="section-desc" style="margin-bottom:16px;">
     <code>uvx</code> 会缓存上次下载的版本 —— 它<strong>不会</strong>自动更新。<br />
     通过 <code>uv</code> 升级以获取最新发布版：
-  </p>
+  </div>
   <InstallTabs
     groupId="update"
     panels={[{ id: "term", label: "终端", code: "uvx --refresh --from mfa-servicenow-mcp servicenow-mcp --version" }]}
   />
-  <p class="section-desc" style="margin-top:12px;font-size:0.9em;">
+  <div class="section-desc" style="margin-top:12px;font-size:0.9em;">
     然后重启你的 MCP 客户端（Claude Code、Cursor 等）以加载新版本。
-  </p>
+  </div>
 </div>
 
 <div class="hero-stats reveal">
@@ -377,16 +375,14 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">工作原理</span>
     <h2 class="section-title">三步即可投入生产</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       无需配置 API 密钥，配置文件中也没有密码。<br />
       通过浏览器认证一次，你的 AI 代理便继承一个实时会话。
-    </p>
+    </div>
     <div class="steps-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <div class="step-number">1</div>
@@ -407,37 +403,33 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
 </div>
 
-<hr class="section-divider" />
-
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">特性</span>
     <h2 class="section-title">为企业打造</h2>
-    <p class="section-desc">
+    <div class="section-desc">
       在规模化场景下安全地连接 AI 代理与 ServiceNow，你所需的一切尽在于此。
-    </p>
+    </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3>🔒 零信任安全</h3>
+        <h3><CardIcon name="lock" /> 零信任安全</h3>
         <p>基于浏览器的认证意味着凭据永不离开你的机器。支持 MFA、SSO、SAML 以及你组织使用的任意登录流程。</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3>⚡ token 高效的性能</h3>
+        <h3><CardIcon name="bolt" /> token 高效的性能</h3>
         <p>惰性工具发现、按包限定的 schema、紧凑 JSON、响应缓存和批量读取，将启动开销和 LLM 上下文成本控制在可控范围内。</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3>🧩 安全的数据比对</h3>
+        <h3><CardIcon name="compare" /> 安全的数据比对</h3>
         <p>可选的命名实例被限制为只读的 dev/test 漂移检查。普通工具始终固定在一个活动实例上。</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3>🤖 广泛的客户端支持</h3>
+        <h3><CardIcon name="plug" /> 广泛的客户端支持</h3>
         <p>适用于 Claude、Codex、Cursor、Zed、Antigravity、OpenCode、Windsurf、VS Code Copilot，以及通过 stdio 或 Streamable HTTP 通信的 MCP 客户端。</p>
       </div>
     </div>
   </div>
 </div>
-
-<hr class="section-divider" />
 
 <div class="cta-banner reveal">
   <h2>准备好把你的 AI 连接到 ServiceNow 了吗？</h2>
@@ -447,5 +439,3 @@ SERVICENOW_PASSWORD = "your-password"`,
 
 </div>
 </div>
-
-<CardHoverEffect />

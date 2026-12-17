@@ -1,0 +1,73 @@
+---
+/**
+ * Starlight's theme select as a three-way switch with a sliding thumb.
+ * Same storage key and values as upstream ('' means auto), so a preference
+ * saved before this change still applies, and ThemeProvider keeps setting the
+ * theme before first paint.
+ */
+import CardIcon from "./CardIcon.astro";
+
+const options = [
+  { value: "auto", icon: "laptop", label: Astro.locals.t("themeSelect.auto") },
+  { value: "light", icon: "sun", label: Astro.locals.t("themeSelect.light") },
+  { value: "dark", icon: "moon", label: Astro.locals.t("themeSelect.dark") },
+] as const;
+---
+
+<theme-switch
+  class="theme-switch"
+  role="group"
+  aria-label={Astro.locals.t("themeSelect.accessibleLabel")}
+>
+  <span class="theme-thumb"></span>
+  {options.map((o) => (
+    <button type="button" data-value={o.value} aria-pressed="false" aria-label={o.label} title={o.label}>
+      <CardIcon name={o.icon} />
+    </button>
+  ))}
+</theme-switch>
+
+<script>
+  const KEY = "starlight-theme";
+  const ORDER = ["auto", "light", "dark"];
+  const light = matchMedia("(prefers-color-scheme: light)");
+
+  const load = (): string => {
+    const saved = localStorage.getItem(KEY);
+    return saved === "light" || saved === "dark" ? saved : "auto";
+  };
+
+  function apply(choice: string): void {
+    document.documentElement.dataset.theme =
+      choice === "auto" ? (light.matches ? "light" : "dark") : choice;
+    document.querySelectorAll<HTMLElement>("theme-switch").forEach((el) => {
+      const next = ORDER.indexOf(choice);
+      const prev = Number(el.dataset.i ?? next);
+      el.dataset.dir = next >= prev ? "right" : "left";
+      el.dataset.i = String(next);
+      el.style.setProperty("--i", String(next));
+      el.querySelectorAll("button").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.value === choice))
+      );
+    });
+  }
+
+  light.addEventListener("change", () => {
+    if (load() === "auto") apply("auto");
+  });
+
+  class ThemeSwitch extends HTMLElement {
+    connectedCallback() {
+      apply(load());
+      this.addEventListener("click", (e) => {
+        const button = (e.target as Element).closest<HTMLButtonElement>("button[data-value]");
+        if (!button) return;
+        const choice = button.dataset.value!;
+        localStorage.setItem(KEY, choice === "auto" ? "" : choice);
+        this.classList.add("is-used");
+        apply(choice);
+      });
+    }
+  }
+  customElements.define("theme-switch", ThemeSwitch);
+</script>

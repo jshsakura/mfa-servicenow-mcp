@@ -4,6 +4,8 @@
 // one-liners alike. `code` strings live in each page's frontmatter (real JS),
 // never as literal markup, so JSON/shell braces never hit MDX's expression
 // parser.
+import CardIcon from "./CardIcon.astro";
+
 interface Panel {
   id: string;
   label: string;
@@ -14,27 +16,61 @@ interface Props {
   panels: Panel[];
 }
 const { groupId, panels } = Astro.props;
+
+// MDX strips leading whitespace from template literals inside JSX props, which
+// flattens nested JSON. Re-indent it, keeping short arrays on one line.
+function tidy(code: string): string {
+  if (!code.startsWith("{")) return code;
+  return JSON.stringify(JSON.parse(code), null, 2).replace(/\[\n\s+([^\]]*?)\n\s+\]/g, (_, items) =>
+    `[${items.replace(/\n\s+/g, " ")}]`
+  );
+}
+
+const copyLabels: Record<string, string> = {
+  en: "Copy", ko: "복사", ja: "コピー", hi: "कॉपी करें", "zh-CN": "复制", es: "Copiar",
+};
+const copyLabel = copyLabels[Astro.locals.starlightRoute?.lang ?? "en"] ?? "Copy";
 ---
 
-<div class="install-block reveal">
-  <div class="install-tabs">
-    {
-      panels.map((p, i) => (
-        <button class={`install-tab${i === 0 ? " active" : ""}`} data-target={`${groupId}-${p.id}`}>
-          {p.label}
-        </button>
-      ))
-    }
+<div class="install-block sheet-tabs reveal" data-install-tabs>
+  <div class="sheet-bar">
+    <div class="sheet-strip">
+    <div class="sheet-row" role="tablist">
+      <span class="sheet-thumb"></span>
+      {
+        panels.map((p, i) => (
+          <button
+            type="button"
+            role="tab"
+            class="sheet-tab"
+            id={`tab-${groupId}-${p.id}`}
+            aria-controls={`${groupId}-${p.id}`}
+            aria-selected={i === 0 ? "true" : "false"}
+            tabindex={i === 0 ? 0 : -1}
+          >
+            {p.label}
+          </button>
+        ))
+      }
+    </div>
   </div>
-  <div class="install-panels">
+  </div>
+  <div class="sheet install-sheet">
+    <button type="button" class="icon-btn copy-btn" aria-label={copyLabel} title={copyLabel}>
+      <CardIcon name="copy" class="when-idle" />
+      <CardIcon name="check" class="when-done" />
+    </button>
     {
       panels.map((p, i) => (
-        <div class={`install-panel${i === 0 ? " active" : ""}`} id={`${groupId}-${p.id}`}>
-          <div class="install-code-block">
-            <pre class="install-code"><code>{p.code.split("\n").map((line, li, arr) => (
-                  <Fragment>{line.trimStart().startsWith("#") ? <span class="c">{line}</span> : line}{li < arr.length - 1 ? "\n" : ""}</Fragment>
-                ))}</code></pre>
-          </div>
+        <div
+          class={`sheet-panel install-panel${i === 0 ? " is-on" : ""}`}
+          role="tabpanel"
+          id={`${groupId}-${p.id}`}
+          aria-labelledby={`tab-${groupId}-${p.id}`}
+        >
+          <pre class="install-code" tabindex="0"><code>{tidy(p.code).split("\n").map((line, li, arr) => (
+                <Fragment>{line.trimStart().startsWith("#") ? <span class="c">{line}</span> : line}{li < arr.length - 1 ? "\n" : ""}</Fragment>
+              ))}</code></pre>
         </div>
       ))
     }
@@ -42,21 +78,22 @@ const { groupId, panels } = Astro.props;
 </div>
 
 <script>
-  document.querySelectorAll(".install-block").forEach(function (block) {
-    var tabs = block.querySelectorAll(".install-tab");
-    var panels = block.querySelectorAll(".install-panel");
-    tabs.forEach(function (tab) {
-      tab.addEventListener("click", function () {
-        tabs.forEach(function (t) {
-          t.classList.remove("active");
-        });
-        tab.classList.add("active");
-        panels.forEach(function (p) {
-          p.classList.remove("active");
-        });
-        var target = document.getElementById(tab.getAttribute("data-target"));
-        if (target) target.classList.add("active");
-      });
+  import { initSheetTabs } from "../scripts/sheetTabs";
+
+  document.querySelectorAll<HTMLElement>("[data-install-tabs]").forEach((block) => {
+    initSheetTabs(block);
+    const copy = block.querySelector<HTMLButtonElement>(".copy-btn")!;
+    let timer = 0;
+    copy.addEventListener("click", async () => {
+      const code = block.querySelector(".install-panel.is-on code")?.textContent ?? "";
+      try {
+        await navigator.clipboard.writeText(code);
+      } catch {
+        return; // Never show the check mark for a copy that did not happen.
+      }
+      copy.classList.add("is-done");
+      clearTimeout(timer);
+      timer = window.setTimeout(() => copy.classList.remove("is-done"), 1600);
     });
   });
 </script>

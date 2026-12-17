@@ -1,138 +1,223 @@
 ---
-// Animated typing terminal for the landing page hero. Content is identical
-// across every locale in the original mkdocs site (technical/code content),
-// so it is not localized here either.
-const lines = [
-  { type: "prompt", prompt: "$ ", text: "uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp", speed: 22 },
-  { type: "pause", ms: 500 },
-  { type: "success", text: "✓ Authenticated with ServiceNow (MFA verified)", speed: 10 },
-  { type: "pause", ms: 700 },
-  { type: "prompt", prompt: "Claude › ", text: "\"Trace the route for /hr?id=onboarding\"", speed: 26 },
-  { type: "pause", ms: 400 },
-  { type: "thinking", text: "Analyzing portal route and widget layout…", speed: 14 },
-  { type: "pause", ms: 250 },
-  { type: "tool", text: "⚙ servicenow_get_portal", dim: " portal_id=hr", speed: 6 },
-  { type: "tool", text: "⚙ servicenow_get_page", dim: " page_id=onboarding", speed: 6 },
-  { type: "tool", text: "⚙ servicenow_trace_portal_route_targets", dim: " match=onboarding", speed: 6 },
-  { type: "pause", ms: 500 },
-  { type: "success", text: "✓ Route resolved — 4 widgets found, upstream: onboardingHeroWd", speed: 10 },
+// Landing-page terminal: four sessions in sheet tabs, typed out in turn.
+// The text is technical and identical in every locale, so it is not localized.
+// Every line is rendered in full and only made visible as it is "typed", so the
+// window never changes size and the content is there without JavaScript.
+import CardIcon from "./CardIcon.astro";
+
+type Line = { kind: "shell" | "ask" | "think" | "tool" | "ok" | "warn"; text: string; dim?: string };
+const scenes: { id: string; icon: "plug" | "search" | "sync" | "ship"; lines: Line[] }[] = [
+  {
+    id: "connect",
+    icon: "plug",
+    lines: [
+      { kind: "shell", text: "uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp" },
+      { kind: "ask", text: "Check my ServiceNow connection" },
+      { kind: "think", text: "Opening a browser for MFA sign-in" },
+      { kind: "tool", text: "sn_health" },
+      { kind: "ok", text: "Signed in. The agent now works in your live session." },
+    ],
+  },
+  {
+    id: "trace",
+    icon: "search",
+    lines: [
+      { kind: "ask", text: "Trace the route for /hr?id=onboarding" },
+      { kind: "think", text: "Reading the portal route and widget layout" },
+      { kind: "tool", text: "get_portal", dim: "portal_id=hr" },
+      { kind: "tool", text: "get_page", dim: "page_id=onboarding" },
+      { kind: "tool", text: "trace_portal_route_targets", dim: "regex=onboarding" },
+      { kind: "ok", text: "Route resolved: 4 widgets, entered from onboardingHero" },
+    ],
+  },
+  {
+    id: "sync",
+    icon: "sync",
+    lines: [
+      { kind: "ask", text: "Push my widget changes" },
+      { kind: "tool", text: "update_remote_from_local" },
+      { kind: "warn", text: "CONFLICT_OTHER_USER: bob edited this after your copy" },
+      { kind: "think", text: "Nothing overwritten. Merging bob's edit into yours" },
+      { kind: "tool", text: "diff_local_component" },
+      { kind: "tool", text: "update_remote_from_local" },
+      { kind: "ok", text: "Pushed with both edits kept" },
+    ],
+  },
+  {
+    id: "deploy",
+    icon: "ship",
+    lines: [
+      { kind: "ask", text: "Prepare this widget for production" },
+      { kind: "tool", text: "export_record_xml", dim: "table=sp_widget" },
+      { kind: "tool", text: "verify_deployment_xml", dim: "mode=preflight" },
+      { kind: "ok", text: "Deployable: the file still matches the live server" },
+      { kind: "think", text: "Waiting for your import" },
+      { kind: "tool", text: "verify_deployment_xml", dim: "mode=postflight" },
+      { kind: "ok", text: "Import confirmed on the target" },
+    ],
+  },
 ];
+const signs = { shell: "$", ask: "›", think: "", tool: "⚙", ok: "✓", warn: "!" };
 ---
 
-<div class="hero-terminal reveal">
-  <div class="hero-terminal-header">
-    <div class="hero-terminal-dots">
-      <span class="dot red"></span>
-      <span class="dot yellow"></span>
-      <span class="dot green"></span>
+<div class="hero-terminal sheet-tabs" id="hero-terminal">
+  <div class="sheet-bar">
+    <div class="sheet-strip">
+      <div class="sheet-row" role="tablist" aria-label="Example sessions">
+        <span class="sheet-thumb"></span>
+        {
+          scenes.map((s, i) => (
+            <button
+              type="button"
+              role="tab"
+              class="sheet-tab"
+              id={`tab-scene-${s.id}`}
+              aria-controls={`scene-${s.id}`}
+              aria-selected={i === 0 ? "true" : "false"}
+              tabindex={i === 0 ? 0 : -1}
+            >
+              <CardIcon name={s.icon} />
+              {s.id}
+              <span class="sheet-unread" aria-hidden="true" />
+            </button>
+          ))
+        }
+      </div>
     </div>
-    <span class="hero-terminal-title">mfa-servicenow-mcp</span>
-    <div class="hero-terminal-spacer"></div>
+    <button type="button" class="icon-btn play-btn" aria-label="Pause" title="Pause">
+      <CardIcon name="pause" class="when-idle" />
+      <CardIcon name="play" class="when-done" />
+    </button>
   </div>
-  <div class="hero-terminal-body" id="hero-typed-terminal"></div>
+  <div class="sheet hero-terminal-body">
+    {
+      scenes.map((s, i) => (
+        <div
+          class={`sheet-panel scene${i === 0 ? " is-on" : ""}`}
+          role="tabpanel"
+          id={`scene-${s.id}`}
+          aria-labelledby={`tab-scene-${s.id}`}
+        >
+          {s.lines.map((l) => (
+            <div class={`line is-${l.kind}`}>
+              <span class="sign">{signs[l.kind]}</span>
+              <span class="text">
+                <span class="typed">{l.text}</span><span class="rest" />
+                {l.dim && <span class="dim">{l.dim}</span>}
+                {l.kind === "think" && <span class="dots"><i /><i /><i /></span>}
+              </span>
+            </div>
+          ))}
+          <div class="line is-shell is-last">
+            <span class="sign">$</span>
+            <span class="text"><span class="cursor" /></span>
+          </div>
+        </div>
+      ))
+    }
+  </div>
 </div>
 
-<script define:vars={{ lines }}>
-  // `define:vars` forces this script to run inline, at its position in the
-  // HTML, NOT deferred as a module — so at execution time the DOM parser has
-  // only reached this point in the document. Without deferring the actual
-  // work, querySelectorAll below would miss every .reveal element that comes
-  // later in the page (i.e. almost all of them).
-  document.addEventListener("DOMContentLoaded", function () {
-    var obsOptions = { threshold: 0.1 };
-    var observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) entry.target.classList.add("active");
-      });
-    }, obsOptions);
-    document
-      .querySelectorAll(".reveal, .reveal-stagger, .reveal-left, .reveal-right")
-      .forEach(function (el) {
-        observer.observe(el);
-      });
+<script>
+  import { initSheetTabs } from "../scripts/sheetTabs";
+  import "../scripts/reveal";
 
-    var el = document.getElementById("hero-typed-terminal");
-    if (!el) return;
-    var map = {
-      prompt: "hero-terminal-command",
-      success: "hero-terminal-success",
-      thinking: "hero-terminal-thinking",
-      tool: "hero-terminal-tool",
-    };
-    function mk(c) {
-      var d = document.createElement("div");
-      d.className = "hero-terminal-line";
-      if (c.type === "prompt") {
-        var p = document.createElement("span");
-        p.className = "hero-terminal-prompt";
-        p.textContent = c.prompt;
-        d.appendChild(p);
+  const SPEED = { shell: 18, ask: 26, think: 12, tool: 8, ok: 10, warn: 10 } as Record<string, number>;
+  const AFTER = { shell: 450, ask: 450, think: 900, tool: 260, ok: 500, warn: 800 } as Record<string, number>;
+  const HOLD = 3200;
+
+  const root = document.getElementById("hero-terminal");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLElement>(".sheet-tab")];
+    const scenes = [...root.querySelectorAll<HTMLElement>(".scene")];
+    const button = root.querySelector<HTMLButtonElement>(".play-btn")!;
+    const texts = scenes.map((s) =>
+      [...s.querySelectorAll<HTMLElement>(".typed")].map((t) => t.textContent ?? "")
+    );
+
+    let paused = still;
+    let onScreen = false;
+    let auto = true; // Moves on to the next tab until a visitor picks one.
+    let run = 0; // Bumped to abandon the scene that is being typed.
+
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    /** Waits `ms` of time in which the terminal is visible and not paused. */
+    async function wait(ms: number, id: number): Promise<boolean> {
+      let left = ms;
+      let last = performance.now();
+      while (left > 0) {
+        await frame();
+        if (id !== run) return false;
+        const now = performance.now();
+        if (!paused && onScreen) left -= Math.min(now - last, 100);
+        last = now;
       }
-      var s = document.createElement("span");
-      s.className = map[c.type] || "";
-      d.appendChild(s);
-      var ds = null;
-      if (c.dim) {
-        ds = document.createElement("span");
-        ds.className = "hero-terminal-dim";
-        d.appendChild(ds);
-      }
-      return { el: d, s: s, ds: ds, t: c.text, dm: c.dim || "", sp: c.speed };
+      return id === run;
     }
-    function ty(info, cb) {
-      el.appendChild(info.el);
-      var i = 0,
-        f = info.t;
-      (function tk() {
-        if (i <= f.length) {
-          info.s.textContent = f.slice(0, i);
-          i++;
-          setTimeout(tk, info.sp);
-        } else {
-          if (info.ds) info.ds.textContent = info.dm;
-          cb();
+
+    function reset(index: number, shown: boolean): void {
+      scenes[index].querySelectorAll<HTMLElement>(".line").forEach((line, i) => {
+        line.classList.toggle("is-shown", shown);
+        line.classList.remove("is-busy");
+        const typed = line.querySelector<HTMLElement>(".typed");
+        if (!typed) return;
+        typed.textContent = shown ? texts[index][i] : "";
+        line.querySelector<HTMLElement>(".rest")!.textContent = shown ? "" : texts[index][i];
+      });
+    }
+
+    async function play(index: number): Promise<void> {
+      const id = ++run;
+      tabs[index].classList.add("is-read");
+      reset(index, still);
+      if (still) return;
+      const lines = [...scenes[index].querySelectorAll<HTMLElement>(".line")];
+      if (!(await wait(350, id))) return;
+      for (const [i, line] of lines.entries()) {
+        line.classList.add("is-shown");
+        const typed = line.querySelector<HTMLElement>(".typed");
+        if (!typed) break;
+        const rest = line.querySelector<HTMLElement>(".rest")!;
+        const kind = line.className.match(/is-(shell|ask|think|tool|ok|warn)/)![1];
+        const full = texts[index][i];
+        line.classList.add("is-busy");
+        for (let n = 1; n <= full.length; n++) {
+          typed.textContent = full.slice(0, n);
+          rest.textContent = full.slice(n);
+          if (!(await wait(SPEED[kind], id))) return;
         }
-      })();
-    }
-    function run(i) {
-      if (i >= lines.length) {
-        var cur = document.createElement("div");
-        cur.className = "hero-terminal-line";
-        var cp = document.createElement("span");
-        cp.className = "hero-terminal-prompt";
-        cp.textContent = "$ ";
-        cur.appendChild(cp);
-        var cc = document.createElement("span");
-        cc.className = "hero-terminal-cursor";
-        cur.appendChild(cc);
-        el.appendChild(cur);
-        setTimeout(function () {
-          el.innerHTML = "";
-          run(0);
-        }, 3500);
-        return;
+        if (!(await wait(AFTER[kind], id))) return;
+        line.classList.remove("is-busy");
       }
-      var c = lines[i];
-      if (c.type === "pause")
-        setTimeout(function () {
-          run(i + 1);
-        }, c.ms);
-      else
-        ty(mk(c), function () {
-          run(i + 1);
-        });
+      if (!(await wait(HOLD, id))) return;
+      const next = auto ? (index + 1) % scenes.length : index;
+      if (auto) sheet?.select(next);
     }
-    if ("IntersectionObserver" in window) {
-      var ob = new IntersectionObserver(
-        function (e) {
-          if (e[0].isIntersecting) {
-            ob.disconnect();
-            run(0);
-          }
-        },
-        { threshold: 0.2 }
-      );
-      ob.observe(el);
-    } else run(0);
-  });
+
+    function setPaused(value: boolean): void {
+      paused = value;
+      root!.classList.toggle("is-paused", value);
+      button.classList.toggle("is-done", value);
+      button.setAttribute("aria-label", value ? "Play" : "Pause");
+      button.title = value ? "Play" : "Pause";
+    }
+
+    const sheet = initSheetTabs(root, (index, byUser) => {
+      if (byUser) {
+        auto = false;
+        if (!still) setPaused(false);
+      }
+      void play(index);
+    });
+
+    button.hidden = still;
+    button.addEventListener("click", () => setPaused(!paused));
+    new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+    }).observe(root);
+    root.classList.add("is-live");
+    void play(0);
+  }
 </script>
