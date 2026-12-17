@@ -3393,9 +3393,12 @@ def diff_local_component(
         if params.provenance and compared.get("mode") != "compare_local_roots":
             # The server attaches origins to a root-vs-root summary only.
             compared["provenance_error"] = "provenance needs two download roots."
+        if params.save_to and compared.get("mode") != "compare_local_roots":
+            # The server writes the file for a root-vs-root comparison only.
+            compared["save_error"] = "save_to needs two download roots."
         return compared
-    if params.provenance:
-        return {"error": "provenance applies to compare_to (two download roots)."}
+    if params.provenance or params.save_to:
+        return {"error": "provenance and save_to apply to compare_to (two download roots)."}
 
     if params.on_local_edits != LOCAL_EDITS_KEEP:
         if not params.refresh:
