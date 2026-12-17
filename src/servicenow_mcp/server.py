@@ -2131,6 +2131,15 @@ class ServiceNowMCP:
             and result.get("mode") == "compare_local_roots"
         ):
             result = self._attach_provenance(result, call_config, call_auth_manager)
+        if (
+            name == "diff_local_component"
+            and arguments.get("save_to")
+            and isinstance(result, dict)
+            and result.get("mode") == "compare_local_roots"
+        ):
+            from servicenow_mcp.tools.sync_tools import save_compare_result
+
+            result = save_compare_result(result, str(arguments["save_to"]))
 
         # Multi-instance visibility: stamp the instance this call actually hit
         # so a wrong-target action can't pass silently. New dict — never mutate

@@ -329,6 +329,10 @@ class DiffLocalComponentParams(BaseModel):
         default=None,
         description="With compare_to roots: only these tables (see summary.by_table).",
     )
+    save_to: Optional[str] = Field(
+        default=None,
+        description="With compare_to roots: write every component to this JSON file; return summary.",
+    )
 
 
 class PushLocalComponentParams(BaseModel):
@@ -5306,6 +5310,30 @@ def _classify_origin(left: Optional[Dict[str, Any]], committed: Set[str]) -> str
     if state != "complete":
         return "in_progress_set"
     return "committed_but_differs" if set_name in committed else "complete_not_on_right"
+
+
+def save_compare_result(result: Dict[str, Any], save_to: str) -> Dict[str, Any]:
+    """Write the whole root comparison to a file; answer with the summary.
+
+    For a program that builds a report from it (a sheet of every difference):
+    the response budget cuts ``components`` for the model's sake, and that cut
+    is wrong for a file nobody reads in context. A relative path is under the
+    left root. A failed write says so and keeps the inline answer.
+    """
+    target = Path(os.path.expanduser(save_to))
+    if not target.is_absolute():
+        target = Path(str(result.get("left") or ".")) / target
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        return {**result, "save_error": f"Could not write {target}: {exc}"}
+    out = {k: v for k, v in result.items() if k != "components"}
+    out["saved_to"] = str(target)
+    out["components_saved"] = len(result.get("components") or [])
+    return out
 
 
 def attach_provenance(

@@ -1,5 +1,6 @@
 """diff_local_component(compare_to, provenance=true): where each difference came from."""
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -163,3 +164,35 @@ def test_a_right_table_with_no_download_record_is_undetermined_not_old(tmp_path)
         sync_tools._note_stale_right_cache(result, CTX, {"sp_widget"})
     assert "older" not in result["cache_freshness"]
     assert "undetermined for sp_widget" in result["cache_freshness"]
+
+
+def test_save_to_writes_every_component_and_answers_with_the_summary(tmp_path):
+    from servicenow_mcp.tools.sync_tools import save_compare_result
+
+    comps = [{"table": "sp_widget", "name": f"w{i}", "status": "modified"} for i in range(300)]
+    result = {
+        "mode": "compare_local_roots",
+        "left": str(tmp_path),
+        "right": "/r",
+        "components": comps,
+        "summary": {"total": 300},
+    }
+
+    out = save_compare_result(result, "_compare/dev_vs_qa.json")
+
+    saved = tmp_path / "_compare" / "dev_vs_qa.json"
+    assert out["saved_to"] == str(saved) and out["components_saved"] == 300
+    assert "components" not in out and out["summary"] == {"total": 300}
+    assert len(json.loads(saved.read_text())["components"]) == 300
+
+
+def test_a_failed_save_keeps_the_inline_answer(tmp_path):
+    from servicenow_mcp.tools.sync_tools import save_compare_result
+
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    result = {"mode": "compare_local_roots", "left": str(tmp_path), "components": [{}]}
+
+    out = save_compare_result(result, str(blocker / "out.json"))
+
+    assert "save_error" in out and out["components"] == [{}]
