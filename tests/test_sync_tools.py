@@ -900,6 +900,29 @@ class TestDiffLocalComponent:
 
         assert result["summary"].get("different", 0) == 0
 
+    def test_compare_to_roots_one_record_in_two_scope_folders_is_one_record(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        import shutil
+
+        right = tmp_path / "right_root"
+        shutil.copytree(download_root, right)
+        # Left also holds the widget under a second scope folder; the right holds
+        # it only there.
+        shutil.copytree(download_root / "global", download_root / "x_myapp")
+        shutil.rmtree(right / "global" / "sp_widget")
+        shutil.copytree(download_root / "x_myapp" / "sp_widget", right / "x_myapp" / "sp_widget")
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        assert not result.get("coverage_gaps")
+        assert not [c for c in result["components"] if c["table"] == "sp_widget"]
+        assert result["summary"]["duplicate_copies_skipped"] >= 1
+
     def test_compare_to_roots_a_gap_names_its_records(
         self, mock_config, mock_auth, download_root, tmp_path
     ):

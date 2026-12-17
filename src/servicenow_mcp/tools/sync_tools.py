@@ -2440,6 +2440,40 @@ def _fill_call(table: str, root: Path, scope: str, collections: Set[str]) -> str
     return f"{call} on the instance of {root}"
 
 
+def _drop_duplicate_copies(
+    comps: Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]],
+    other: Dict[Tuple[str, str], Tuple[Dict[str, Path], Path, str]],
+) -> int:
+    """One record held in two scope folders on one side is ONE record.
+
+    Measured: a global portal download wrote three sn_std_tkt widgets under
+    global/ as well, so the dev side held each twice. sys_id pairing needs a
+    unique id, so the copies paired by name with the wrong folder and the
+    other copy read as missing on the right. The copy kept is the one in the
+    scope folder the other side holds it in; otherwise the first. Returns how
+    many copies were set aside.
+    """
+    by_id: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+    for key, (_fields, _dir, sys_id) in comps.items():
+        if sys_id:
+            by_id.setdefault((key[0], sys_id), []).append(key)
+    other_scopes: Dict[Tuple[str, str], Set[str]] = {}
+    for key, (_fields, table_dir, sys_id) in other.items():
+        if sys_id:
+            other_scopes.setdefault((key[0], sys_id), set()).add(table_dir.parent.name)
+    dropped = 0
+    for id_key, keys in by_id.items():
+        if len(keys) < 2:
+            continue
+        scopes = other_scopes.get(id_key, set())
+        keep = next((k for k in keys if comps[k][1].parent.name in scopes), keys[0])
+        for key in keys:
+            if key != keep:
+                comps.pop(key)
+                dropped += 1
+    return dropped
+
+
 def _diff_local_roots(
     left: Path, right: Path, context_lines: int, tables: Optional[List[str]] = None
 ) -> Dict[str, Any]:
@@ -2463,6 +2497,8 @@ def _diff_local_roots(
         wanted = set(tables)
         left_comps = {k: v for k, v in left_comps.items() if k[0] in wanted}
         right_comps = {k: v for k, v in right_comps.items() if k[0] in wanted}
+    duplicates = _drop_duplicate_copies(left_comps, right_comps)
+    duplicates += _drop_duplicate_copies(right_comps, left_comps)
     personal = {
         "left": _personal_layouts(left_comps),
         "right": _personal_layouts(right_comps),
@@ -2645,6 +2681,8 @@ def _diff_local_roots(
             "stale_local: copies their own side's last complete download did not return "
             "(deleted elsewhere, moved to another scope, or out of its filter) — not compared."
         )
+    if duplicates:
+        result["summary"]["duplicate_copies_skipped"] = duplicates
     if personal["left"] or personal["right"]:
         result["summary"]["personal_layouts_excluded"] = {
             "left": len(personal["left"]),
