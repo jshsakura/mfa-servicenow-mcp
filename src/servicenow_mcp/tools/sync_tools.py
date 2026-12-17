@@ -2400,6 +2400,27 @@ def _update_name(table: str, hit: _Hit) -> str:
     return f"{meta.get('sys_class_name') or table}_{hit[2]}"
 
 
+# A child row with no update of its own is recorded under its parent's.
+_PARENT_REF = {
+    "sys_ui_list_element": ("list_id", "sys_ui_list"),
+    "sys_ui_element": ("sys_ui_section", "sys_ui_section"),
+    "sys_ui_related_list_entry": ("list_id", "sys_ui_related_list"),
+}
+
+
+def _parent_ref(table: str, hit: _Hit) -> Dict[str, str]:
+    """Where a child row's change is recorded: the parent's update name when it
+    follows from the row (a choice's ``sys_choice_<table>_<field>``), else the
+    parent record to read it from. {} when neither is on the row."""
+    meta = _load_metadata(hit[0].get(_METADATA_FIELD)) or {}
+    if table == "sys_choice" and meta.get("name") and meta.get("element"):
+        return {"update_name": f"sys_choice_{meta['name']}_{meta['element']}"}
+    ref = _PARENT_REF.get(table)
+    if ref and meta.get(ref[0]):
+        return {"table": ref[1], "sys_id": str(meta[ref[0]])}
+    return {}
+
+
 def _anchor_entry(hit: _Hit, cache: Dict[Path, Dict[str, Dict[str, Any]]]) -> Dict[str, Any]:
     """The record's _sync_meta entry, by sys_id, or {}."""
     table_dir = hit[1]
@@ -2539,6 +2560,10 @@ def _diff_local_roots(
                 continue
             comp = _only_in_entry(table, right_name or name, side, hit, present, other)
             comp["update_name"] = _update_name(table, hit)
+            if not comp["update_name"]:
+                parent = _parent_ref(table, hit)
+                if parent:
+                    comp["parent_ref"] = parent
             if comp["status"].endswith("_unconfirmed"):
                 missing_in = "left" if side == "right" else "right"
                 # The scope folder the record sits in on the side that has it.
@@ -2632,6 +2657,10 @@ def _diff_local_roots(
         if rhit[2] != lhit[2]:
             comp["right_sys_id"] = rhit[2]
         comp["update_name"] = _update_name(table, lhit)
+        if not comp["update_name"]:
+            parent = _parent_ref(table, lhit)
+            if parent:
+                comp["parent_ref"] = parent
         for side, (_f, table_dir, sys_id) in (("left", lhit), ("right", rhit)):
             link = _record_link(table_dir, table, sys_id)
             if link:
@@ -5315,6 +5344,49 @@ def _classify_origin(left: Optional[Dict[str, Any]], committed: Set[str]) -> str
     return "committed_but_differs" if set_name in committed else "complete_not_on_right"
 
 
+def _lookup_name(comp: Dict[str, Any]) -> str:
+    return str(comp.get("update_name") or comp.get("via_parent") or "")
+
+
+def _resolve_parents(
+    left_ctx: Tuple[ServerConfig, AuthManager], comps: List[Dict[str, Any]]
+) -> None:
+    """Set ``via_parent`` on child rows: the parent's update name, derived from
+    the row or read off the parent record on the left instance."""
+    wanted: Dict[str, Set[str]] = {}
+    for comp in comps:
+        parent = comp.get("parent_ref") or {}
+        if comp.get("update_name") or not parent:
+            continue
+        if parent.get("update_name"):
+            comp["via_parent"] = parent["update_name"]
+        elif parent.get("table") and parent.get("sys_id"):
+            wanted.setdefault(parent["table"], set()).add(parent["sys_id"])
+    for table, ids in wanted.items():
+        found: Dict[str, str] = {}
+        ordered = sorted(ids)
+        for start in range(0, len(ordered), _PROVENANCE_CHUNK):
+            rows = sn_query_all(
+                left_ctx[0],
+                left_ctx[1],
+                table=table,
+                query=f"sys_idIN{','.join(ordered[start : start + _PROVENANCE_CHUNK])}",
+                fields="sys_id,sys_update_name",
+                page_size=100,
+                max_records=_PROVENANCE_CHUNK,
+                display_value=False,
+                fail_silently=False,
+                parallel=False,
+            )
+            for row in rows:
+                if row.get("sys_update_name"):
+                    found[str(row.get("sys_id"))] = str(row["sys_update_name"])
+        for comp in comps:
+            parent = comp.get("parent_ref") or {}
+            if parent.get("table") == table and parent.get("sys_id") in found:
+                comp["via_parent"] = found[parent["sys_id"]]
+
+
 def save_compare_result(result: Dict[str, Any], save_to: str) -> Dict[str, Any]:
     """Write the whole root comparison to a file; answer with the summary.
 
@@ -5362,15 +5434,19 @@ def attach_provenance(
     considered = [
         c for c in result.get("components", []) if c["status"] in ("different", "only_in_left")
     ]
+    try:
+        _resolve_parents(left_ctx, considered)
+    except Exception as exc:  # noqa: BLE001 - children stay undetermined
+        result["provenance_parent_error"] = f"parent records could not be read: {str(exc)[:200]}"
     for comp in considered:
-        if not comp.get("update_name"):
-            # Recorded under a parent's update (a choice, a form/list element):
-            # no name to look up, so nothing is claimed about its history.
+        if not _lookup_name(comp):
+            # Recorded under a parent's update that could not be named: nothing
+            # is claimed about its history.
             comp["origin"] = "undetermined"
-    targets = [c for c in considered if c.get("update_name")]
+    targets = [c for c in considered if _lookup_name(c)]
     if not targets:
         return result
-    names = sorted({c["update_name"] for c in targets})
+    names = sorted({_lookup_name(c) for c in targets})
     try:
         left_rows = _latest_rows(
             *left_ctx, names, "", "name,sys_updated_on,update_set.name,update_set.state"
@@ -5384,11 +5460,15 @@ def attach_provenance(
         return result
     counts: Dict[str, int] = {}
     for comp in targets:
-        update_name = comp["update_name"]
+        update_name = _lookup_name(comp)
         left = left_rows.get(update_name)
         set_name = str((left or {}).get("update_set.name") or "")
         right = committed_sets.get(set_name)
         comp["origin"] = _classify_origin(left, set(committed_sets))
+        if comp.get("via_parent") and left is None:
+            # The parent's name is derived or read, not the row's own: finding
+            # nothing under it does not prove nobody changed the row.
+            comp["origin"] = "undetermined"
         if left:
             comp["update_set"] = {
                 "name": left.get("update_set.name"),

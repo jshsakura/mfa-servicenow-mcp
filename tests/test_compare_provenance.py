@@ -196,3 +196,84 @@ def test_a_failed_save_keeps_the_inline_answer(tmp_path):
     out = save_compare_result(result, str(blocker / "out.json"))
 
     assert "save_error" in out and out["components"] == [{}]
+
+
+def test_child_rows_take_their_parents_update(tmp_path, monkeypatch):
+    # A choice and a list element have no update of their own; the change is
+    # recorded under the choice list and the list layout.
+    result = {
+        "left": str(tmp_path / "l"),
+        "right": str(tmp_path / "r"),
+        "summary": {},
+        "components": [
+            {
+                "table": "sys_choice",
+                "sys_id": "c1",
+                "status": "different",
+                "update_name": "",
+                "parent_ref": {"update_name": "sys_choice_incident_u_state"},
+            },
+            {
+                "table": "sys_ui_list_element",
+                "sys_id": "e1",
+                "status": "only_in_left",
+                "update_name": "",
+                "parent_ref": {
+                    "table": "sys_ui_list",
+                    "sys_id": "aaaa1111bbbb2222cccc3333dddd4444",
+                },
+            },
+            {
+                "table": "sys_ui_element",
+                "sys_id": "f1",
+                "status": "different",
+                "update_name": "",
+                "parent_ref": {"update_name": "sys_choice_never_recorded"},
+            },
+        ],
+    }
+    read = []
+
+    def parents(config, auth, **kw):
+        read.append(kw["table"])
+        return [
+            {"sys_id": "aaaa1111bbbb2222cccc3333dddd4444", "sys_update_name": "sys_ui_list_t_null"}
+        ]
+
+    def rows(config, auth, names, extra, fields):
+        assert sorted(names) == [
+            "sys_choice_incident_u_state",
+            "sys_choice_never_recorded",
+            "sys_ui_list_t_null",
+        ]
+        state = {"update_set.name": "S2", "update_set.state": "in progress"}
+        return {"sys_choice_incident_u_state": state, "sys_ui_list_t_null": state}
+
+    monkeypatch.setattr(sync_tools, "sn_query_all", parents)
+    monkeypatch.setattr(sync_tools, "_latest_rows", rows)
+    monkeypatch.setattr(sync_tools, "_committed_sets", lambda *a: {})
+    monkeypatch.setattr(sync_tools, "_note_stale_right_cache", lambda *a: None)
+
+    comps = attach_provenance(result, CTX, CTX)["components"]
+
+    assert read == ["sys_ui_list"]
+    assert [c["origin"] for c in comps] == ["in_progress_set", "in_progress_set", "undetermined"]
+    assert comps[0]["via_parent"] == "sys_choice_incident_u_state"
+    assert comps[1]["via_parent"] == "sys_ui_list_t_null"
+    assert comps[1]["update_set"]["name"] == "S2"
+
+
+def test_parent_ref_is_read_off_the_child_row(tmp_path):
+    def hit(meta):
+        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.json"
+        path.write_text(json.dumps(meta))
+        return ({sync_tools._METADATA_FIELD: path}, tmp_path, "x")
+
+    assert sync_tools._parent_ref("sys_choice", hit({"name": "incident", "element": "state"})) == {
+        "update_name": "sys_choice_incident_state"
+    }
+    assert sync_tools._parent_ref("sys_ui_element", hit({"sys_ui_section": "s1"})) == {
+        "table": "sys_ui_section",
+        "sys_id": "s1",
+    }
+    assert sync_tools._parent_ref("sys_ui_element", hit({})) == {}
