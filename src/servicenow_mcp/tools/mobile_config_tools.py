@@ -12,7 +12,8 @@ One record per call, any sys_sg_* table. What keeps that safe:
   rows carry a sys_package of class sys_plugins or sys_store_app, while a
   customer's record carries Global (class sys_scope) or a custom app (sys_app).
   Changing a shipped record makes it skip upgrades, so update refuses anything
-  that is not provably the customer's. A NEW record may point at an OOTB one
+  that is not provably the customer's unless confirm_shipped names the shipping
+  package (a gate, not a wall: setting an OOTB flag is sometimes the standard way). A NEW record may point at an OOTB one
   (e.g. a stream linked into the OOTB "Submitted" segment) — that is how the
   builder extends shipped screens.
 - Field names come from the live dictionary (inherited columns included): the
@@ -73,11 +74,17 @@ class ManageMobileConfigParams(BaseModel):
         default=None, description="Update set name or sys_id to capture the write into"
     )
     dry_run: bool = Field(default=False, description="create / update: show, write nothing")
+    confirm_shipped: Optional[str] = Field(
+        default=None,
+        description="update an OOTB record anyway: the shipping app/plugin's name (it skips upgrades)",
+    )
 
     _FIELDS_BY_ACTION: ClassVar[Dict[str, frozenset]] = {
         "get": frozenset({"table", "record_id", "query", "columns", "limit"}),
         "create": frozenset({"table", "fields", "scope", "update_set", "dry_run"}),
-        "update": frozenset({"table", "record_id", "fields", "update_set", "dry_run"}),
+        "update": frozenset(
+            {"table", "record_id", "fields", "update_set", "dry_run", "confirm_shipped"}
+        ),
     }
 
     @model_validator(mode="after")
@@ -152,6 +159,34 @@ def _ownership(row: Dict[str, Any]) -> Optional[str]:
         f"This record ships with '{name}' ({package_class}). Changing it makes it skip "
         "upgrades. Create a new record that points at it instead."
     )
+
+
+def _shipped_gate(
+    row: Dict[str, Any], confirm_shipped: Optional[str] = None
+) -> Tuple[Optional[str], Optional[str]]:
+    """(refusal, shipped_note). Both None when the record is the customer's.
+
+    A shipped record is a gate, not a wall: changing one is sometimes the
+    standard way (an OOTB flag the platform expects you to set), and the owner
+    accepts the skipped upgrade. The approval names the package, so it is given
+    knowing which app's upgrades will pass this record by.
+    """
+    package_class = _raw(row.get("sys_package.sys_class_name"))
+    if package_class in _CUSTOMER_PACKAGE_CLASSES:
+        return None, None
+    if not package_class:
+        return "Could not tell who owns this record (no sys_package read); not changing it.", None
+    name = _raw(row.get("sys_package.name")) or "unknown package"
+    note = (
+        f"This record ships with '{name}' ({package_class}). After this change, upgrades of "
+        f"'{name}' skip it (one skip-log entry) until it is reverted."
+    )
+    if confirm_shipped and confirm_shipped.strip().lower() == name.lower():
+        return None, note
+    return (
+        f"{note} To change it anyway, retry with confirm_shipped='{name}'; to extend "
+        "instead, create a new record that points at it."
+    ), note
 
 
 def _gate_update_set(config, auth_manager, update_set: Optional[str], scope: str) -> Dict:
@@ -302,11 +337,15 @@ def _update(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str,
             1,
         )
         bad = None if rows else f"No {params.table} record {params.record_id}."
-        bad = bad or _ownership(rows[0]) or _check_fields(config, auth_manager, params.table, body)
+        refusal, shipped = _shipped_gate(rows[0], params.confirm_shipped) if rows else (None, None)
+        bad = bad or _check_fields(config, auth_manager, params.table, body)
     except Exception as e:
         return {"success": False, "message": f"Could not read the record: {e}"}
     if bad:
         return {"success": False, "message": bad}
+    if refusal and not (params.dry_run and shipped):
+        # An unreadable owner stays a stop; a shipped one is previewable.
+        return {"success": False, "message": refusal}
     row = rows[0]
     changes = {
         k: {"from": _raw(row.get(k)), "to": v} for k, v in body.items() if _raw(row.get(k)) != v
@@ -314,7 +353,7 @@ def _update(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str,
     if not changes:
         return {"success": True, "message": "Nothing to change; every field already matches."}
     if params.dry_run:
-        return {
+        preview: Dict[str, Any] = {
             "success": True,
             "dry_run": True,
             "operation": "update",
@@ -322,6 +361,11 @@ def _update(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str,
             "sys_id": params.record_id,
             "changes": changes,
         }
+        if refusal:
+            preview["needs_approval"] = refusal
+        elif shipped:
+            preview["shipped_record"] = shipped
+        return preview
     scope = _raw(row.get("sys_scope")) or "global"
     gate = _gate_update_set(config, auth_manager, params.update_set, scope)
     if gate.get("error"):
@@ -332,6 +376,8 @@ def _update(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str,
     except Exception as e:
         logger.error("Error updating %s %s: %s", params.table, params.record_id, e)
         return {"success": False, "message": f"Error updating {params.table}: {e}", **gate}
+    if shipped:
+        gate = {**gate, "shipped_record": shipped}
     return _write_result(
         config, auth_manager, params.table, params.record_id, body, "Updated", gate
     )
@@ -342,7 +388,7 @@ def _update(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str,
     params=ManageMobileConfigParams,
     description=(
         "Now Mobile / Mobile App Builder config (sys_sg_* tables): get, create, update. "
-        "OOTB records are read-only; dry_run first."
+        "OOTB records need confirm_shipped; dry_run first."
     ),
     serialization="raw_dict",
     return_type=Dict[str, Any],

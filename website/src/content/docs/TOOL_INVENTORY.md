@@ -195,7 +195,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_mobile_config` | R/W | Now Mobile / Mobile App Builder config (sys_sg_* tables): get, create, update. OOTB records are read-only; dry_run fi... | portal_developer, full |
+| `manage_mobile_config` | R/W | Now Mobile / Mobile App Builder config (sys_sg_* tables): get, create, update. OOTB records need confirm_shipped; dry... | portal_developer, full |
 
 ### Notification Tools (1)
 
