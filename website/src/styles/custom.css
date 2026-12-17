@@ -1221,3 +1221,23 @@ site-search > button kbd {
     animation: none !important;
   }
 }
+
+/* Docs pages on narrow screens: the menu button is the same tile as search. */
+button.sl-menu-button {
+  --sl-menu-button-size: 38px;
+  border-radius: var(--r-tile);
+  background-color: var(--wash);
+  color: var(--ink-2);
+  box-shadow: none;
+  transition: background-color 120ms linear, color 120ms linear;
+}
+:root[data-theme="light"] button.sl-menu-button {
+  background-color: var(--wash);
+  color: var(--ink-2);
+}
+button.sl-menu-button:hover,
+button.sl-menu-button:has(~ :popover-open),
+:root[data-theme="light"] button.sl-menu-button:has(~ :popover-open) {
+  background-color: var(--wash-2);
+  color: var(--ink);
+}
