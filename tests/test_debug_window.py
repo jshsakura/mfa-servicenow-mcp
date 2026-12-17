@@ -4152,6 +4152,44 @@ def test_a_hand_written_impersonate_post_in_an_eval_meets_the_same_gate(monkeypa
     assert result["success"] is True
 
 
+def test_a_window_left_impersonating_by_another_session_is_not_driven_silently(
+    monkeypatch, tmp_path
+):
+    # A terminal that takes over an idle window inherits its session: still bob.
+    ran = _act_that_impersonates(monkeypatch, tmp_path)
+    impersonate.write_marker(
+        _marker(tmp_path),
+        started_at=_state().started_at,
+        original="alice",
+        impersonated="bob",
+        owner="someone-else",
+    )
+    click = [{"action": "click", "selector": "#save"}]
+
+    result = _act_call(click)
+    assert result["success"] is False
+    assert result["needs"] == "confirm_impersonate"
+    assert "end_impersonation" in result["error"] and "'bob'" in result["error"]
+    assert ran == []
+
+    assert _act_call(click, confirm_impersonate="Bob")["success"] is True
+    assert _act_call([{"action": "end_impersonation"}], shared_window_ack=True)["success"] is True
+
+
+def test_this_sessions_own_impersonation_is_not_gated_again(monkeypatch, tmp_path):
+    ran = _act_that_impersonates(monkeypatch, tmp_path)
+    impersonate.write_marker(
+        _marker(tmp_path),
+        started_at=_state().started_at,
+        original="alice",
+        impersonated="bob",
+        owner=tools.tab_owner.OWNER_ID,
+    )
+
+    assert _act_call([{"action": "click", "selector": "#save"}])["success"] is True
+    assert len(ran) == 1
+
+
 def test_the_read_tool_sends_an_impersonate_expression_to_act(monkeypatch, tmp_path):
     monkeypatch.setattr(tools, "find_window", lambda auth_manager: pytest.fail("touched"))
 

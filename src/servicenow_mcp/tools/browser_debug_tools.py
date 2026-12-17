@@ -1084,6 +1084,41 @@ def _identity_change_refusal(
     return refusal
 
 
+def _inherited_impersonation_refusal(
+    auth_manager: AuthManager, state: Any, steps: List[Dict[str, Any]], confirm: Any
+) -> Optional[Dict[str, Any]]:
+    """Refuse to drive a window another session left impersonating, unless named.
+
+    A terminal that takes over an idle window (window_slot.IDLE_RELEASE_S) gets
+    its session as it was left: still someone else, with that user's roles,
+    and every save recorded in their name. The page looks normal, so the batch
+    would just run. A switch or an end in the same batch is its own decision,
+    gated where it is made; anything else needs the user named.
+    """
+    if any(step["action"] in (IMPERSONATE_ACTION, END_IMPERSONATION_ACTION) for step in steps):
+        return None
+    marker = read_marker(window_impersonation_path(auth_manager), state.started_at)
+    if not marker or (marker.get("owner") and marker.get("owner") == tab_owner.OWNER_ID):
+        return None
+    who = str(marker.get("as"))
+    if str(confirm or "").strip().lower() == who.lower():
+        return None
+    original = marker.get("original") or "the signed-in account"
+    return {
+        "success": False,
+        "error": (
+            f"This window is still impersonating '{who}': another MCP session, or this "
+            "terminal before a restart, switched it and left it that way. Every step here "
+            f"would run as '{who}' — their roles, and every save recorded in their name. "
+            f"To work as yourself: action='end_impersonation' first (back to '{original}'). "
+            f"Only if acting as '{who}' is what the user asked for: retry with "
+            f"{impersonate_gate.CONFIRM_FIELD}='{who}'."
+        ),
+        "impersonating": {"as": who, "original": marker.get("original") or None},
+        "needs": impersonate_gate.CONFIRM_FIELD,
+    }
+
+
 # Fields a successful step only echoes back from the request: the selector and
 # key the caller sent, and a wait's own duration (already in "ms"). A failed step
 # keeps all of them — that is where "which selector missed" is the answer.
@@ -1279,6 +1314,11 @@ def _act_in_debug_window(
     shared = _identity_change_refusal(auth_manager, state, steps, params.shared_window_ack)
     if shared:
         return shared
+    inherited = _inherited_impersonation_refusal(
+        auth_manager, state, steps, params.confirm_impersonate
+    )
+    if inherited:
+        return inherited
     identity_change = any(
         step["action"] in (IMPERSONATE_ACTION, END_IMPERSONATION_ACTION) for step in steps
     )
