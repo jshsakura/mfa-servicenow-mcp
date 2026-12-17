@@ -312,13 +312,24 @@ def create_notification(
         if not result:
             return {"success": False, "message": "Failed to create notification"}
         invalidate_query_cache(table=NOTIF_TABLE)
-        return {
+        out = {
             "success": True,
             "message": f"Created notification: {result.get('name') or result.get('subject') or result.get('sys_id')}",
             "sys_id": result.get("sys_id"),
             "name": result.get("name"),
             "subject": result.get("subject"),
         }
+        # The body never carries an event_name nobody passed, yet instances
+        # have come back with one (a business rule or default on their side).
+        # Read off the created record, so the caller sees it was not theirs.
+        stamped = result.get("event_name")
+        if stamped and not fields.get("event_name"):
+            out["event_name"] = stamped
+            out["event_name_note"] = (
+                f"The instance set event_name='{stamped}'; this call did not send one. "
+                "If unwanted: action='update', event_name=''."
+            )
+        return out
     except Exception as e:
         logger.error(f"Error creating notification: {e}")
         return {"success": False, "message": f"Error creating notification: {str(e)}"}

@@ -50,6 +50,31 @@ from .sn_api import invalidate_query_cache
 
 logger = logging.getLogger(__name__)
 
+# Columns the platform stamps on every record. Not every sys_* name: a table's
+# own reference columns can carry the prefix (sys_push_notif_default_reg has
+# nothing else), so a prefix rule made such a table unwritable.
+_PLATFORM_SET_COLUMNS = frozenset(
+    {
+        "sys_id",
+        "sys_created_on",
+        "sys_created_by",
+        "sys_updated_on",
+        "sys_updated_by",
+        "sys_mod_count",
+        "sys_class_name",
+        "sys_scope",
+        "sys_package",
+        "sys_update_name",
+        "sys_name",
+        "sys_policy",
+        "sys_domain",
+        "sys_domain_path",
+        "sys_customer_update",
+        "sys_replace_on_upgrade",
+        "sys_tags",
+    }
+)
+
 _SYS_ID = re.compile(r"^[0-9a-f]{32}$")
 _TABLE = re.compile(r"^[a-z][a-z0-9_]*$")
 _GET_LIMIT_MAX = 50
@@ -274,8 +299,11 @@ class ManageConfigRecordParams(BaseModel):
             return self
         if not self.fields:
             raise ValueError(f"{self.action} needs fields")
-        if any(k.startswith("sys_") for k in self.fields):
-            raise ValueError("system columns (sys_*) are set by the platform, not by fields")
+        platform_set = sorted(k for k in self.fields if k in _PLATFORM_SET_COLUMNS)
+        if platform_set:
+            raise ValueError(
+                f"{platform_set} are set by the platform (scope goes in scope), not by fields"
+            )
         if self.action == "update" and not self.record_id:
             raise ValueError("update needs record_id")
         if self.action == "create":

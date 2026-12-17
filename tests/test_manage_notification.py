@@ -182,6 +182,18 @@ class TestManageNotification(unittest.TestCase):
             self.assertNotIn(f, kwargs["json"])
 
     @patch(f"{SVC}.sn_query_page")
+    def test_an_event_name_the_instance_set_is_reported_as_not_ours(self, mock_query):
+        mock_query.return_value = ([{"sys_id": "cat1", "name": "Misc"}], 1)
+        self.auth.make_request.return_value = _mock_response(
+            {"sys_id": "n1", "event_name": "some.event"}
+        )
+        result = self._run(action="create", category="Misc", name="Engine notice")
+        _, kwargs = self.auth.make_request.call_args
+        self.assertNotIn("event_name", kwargs["json"])
+        self.assertEqual(result["event_name"], "some.event")
+        self.assertIn("did not send one", result["event_name_note"])
+
+    @patch(f"{SVC}.sn_query_page")
     def test_get_reports_trigger_state_as_booleans(self, mock_query):
         mock_query.return_value = (
             [

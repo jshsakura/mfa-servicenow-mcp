@@ -197,10 +197,19 @@ class TestParams:
             ManageConfigRecordParams(action="create", table=TABLE, fields=NEW_TAB)
 
     def test_system_columns_are_not_fields(self):
-        with pytest.raises(ValueError, match="system columns"):
+        with pytest.raises(ValueError, match="set by the platform"):
             ManageConfigRecordParams(
                 action="create", table=TABLE, scope="global", fields={"sys_scope": "x"}
             )
+
+    def test_a_tables_own_sys_prefixed_reference_is_a_field(self):
+        params = ManageConfigRecordParams(
+            action="create",
+            table="sys_push_notif_default_reg",
+            scope="global",
+            fields={"sys_event_email_action_id": "aaaa1111bbbb2222cccc3333dddd4444"},
+        )
+        assert "sys_event_email_action_id" in params.fields
 
     def test_unique_on_must_name_given_fields(self):
         with pytest.raises(ValueError, match="unique_on"):
