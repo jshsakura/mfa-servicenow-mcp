@@ -2182,6 +2182,9 @@ def _record_link(table_dir: Path, table: str, sys_id: str) -> str:
     return f"{base}/{table}.do?sys_id={sys_id}" if base and sys_id else ""
 
 
+NEVER_DOWNLOADED = "never downloaded"
+
+
 def _absence_proof(
     present_dir: Path, present_root: Path, other_root: Path, name: str = ""
 ) -> Tuple[bool, str]:
@@ -2196,6 +2199,11 @@ def _absence_proof(
         other_dir = other_root / present_dir.relative_to(present_root)
     except ValueError:
         return False, "table dir is not under its root"
+    if not other_dir.is_dir():
+        # Not "missing there": nobody ever downloaded this table (or this whole
+        # scope) on that side, so nothing was looked for.
+        what = "scope" if not other_dir.parent.is_dir() else "table"
+        return False, f"{NEVER_DOWNLOADED}: this {what} was never downloaded on that side"
     other = _download_record(other_dir)
     if not other:
         return _subset_absence_proof(present_dir, other_dir, name)
@@ -2463,7 +2471,7 @@ def _diff_local_roots(
         right_comps.pop(key, None)
     components: List[Dict[str, Any]] = []
     status_counts: Dict[str, int] = {}
-    gaps: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    gaps: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     anchors: Dict[Path, Dict[str, Dict[str, Any]]] = {}
     local_edits: List[Dict[str, Any]] = []
     stale: List[Dict[str, Any]] = []
@@ -2491,16 +2499,17 @@ def _diff_local_roots(
             comp["update_name"] = _update_name(table, hit)
             if comp["status"].endswith("_unconfirmed"):
                 missing_in = "left" if side == "right" else "right"
+                # The scope folder the record sits in on the side that has it.
+                scope = hit[1].parent.name
                 gap = gaps.setdefault(
-                    (missing_in, table),
+                    (missing_in, scope, table),
                     {
                         "missing_in": missing_in,
+                        "scope": scope,
                         "table": table,
                         "records": 0,
                         "because": comp.get("because", ""),
                         "_collections": set(),
-                        # The scope folder the record sits in on the side that has it.
-                        "_scope": hit[1].parent.name,
                     },
                 )
                 gap["records"] += 1
@@ -2586,12 +2595,15 @@ def _diff_local_roots(
         result["summary"]["by_table"] = by_table
     if gaps:
         coverage = []
-        for (missing_in, table), gap in sorted(gaps.items()):
+        for (missing_in, scope, table), gap in sorted(gaps.items()):
             root = left if missing_in == "left" else right
-            gap["fill"] = _fill_call(table, root, gap.pop("_scope"), gap.pop("_collections"))
+            gap["fill"] = _fill_call(table, root, scope, gap.pop("_collections"))
             coverage.append(gap)
         result["coverage_gaps"] = coverage
         result["summary"]["unproven"] = sum(g["records"] for g in coverage)
+        never = sum(g["records"] for g in coverage if NEVER_DOWNLOADED in g["because"])
+        if never:
+            result["summary"]["never_downloaded_on_other_side"] = never
         result["coverage_note"] = (
             "coverage_gaps: records present on one side whose absence on the other is NOT "
             "proven (that side did not read the table completely under the same query). "
@@ -5296,9 +5308,15 @@ def attach_provenance(
             }
         if right:
             comp["committed_on_right"] = {"set": set_name, "updated": right.get("sys_updated_on")}
+    by_table: Dict[str, Dict[str, int]] = {}
     for comp in considered:
         counts[comp["origin"]] = counts.get(comp["origin"], 0) + 1
+        row = by_table.setdefault(comp["table"], {})
+        row[comp["origin"]] = row.get(comp["origin"], 0) + 1
     result["summary"]["origins"] = counts
+    # Kept in the summary, which a response budget never cuts: the rollup
+    # survives even when the component list does not.
+    result["summary"]["origins_by_table"] = by_table
     _note_stale_right_cache(result, right_ctx, {c["table"] for c in targets})
     return result
 

@@ -850,6 +850,34 @@ class TestDiffLocalComponent:
         assert "read 1 of 2" in gap["because"]
         assert gap["fill"].startswith("download_portal_sources(scope='global')")
 
+    def test_compare_to_roots_a_scope_never_downloaded_there_is_a_gap_not_only_in(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        import shutil
+
+        right = tmp_path / "right_root"
+        shutil.copytree(download_root, right)
+        # A whole scope only on the right, as a non-global scope root.
+        scoped = right / "x_myapp" / "sp_widget"
+        (scoped / "only-scoped").mkdir(parents=True)
+        (scoped / "only-scoped" / "script.js").write_text("var s = 1;", encoding="utf-8")
+        (scoped / "_map.json").write_text(
+            json.dumps({"only-scoped": "aaaa1111bbbb2222cccc3333dddd4444"}), encoding="utf-8"
+        )
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        assert not [c for c in result["components"] if c["name"] == "only-scoped"]
+        (gap,) = result["coverage_gaps"]
+        assert (gap["missing_in"], gap["scope"], gap["table"]) == ("left", "x_myapp", "sp_widget")
+        assert "never downloaded" in gap["because"] and "scope" in gap["because"]
+        assert gap["fill"].startswith("download_portal_sources(scope='x_myapp')")
+        assert result["summary"]["never_downloaded_on_other_side"] == 1
+
     def test_compare_to_roots_different_queries_are_not_proof(
         self, mock_config, mock_auth, download_root, tmp_path
     ):

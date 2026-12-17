@@ -69,6 +69,10 @@ def test_a_record_without_an_update_name_is_undetermined_not_unrecorded(tmp_path
     assert origins == ["committed_but_differs", "undetermined", None]
     assert calls[0][0] == ["sys_script_a"]
     assert out["summary"]["origins"] == {"committed_but_differs": 1, "undetermined": 1}
+    assert out["summary"]["origins_by_table"] == {
+        "sys_script": {"committed_but_differs": 1},
+        "sys_choice": {"undetermined": 1},
+    }
 
 
 def test_a_failed_read_leaves_every_origin_undetermined(tmp_path, monkeypatch):
