@@ -148,3 +148,18 @@ def test_a_subclass_row_in_a_parent_download_uses_its_own_class(tmp_path):
     assert _update_name("sys_ui_policy", hit) == (
         "catalog_ui_policy_aaaa1111bbbb2222cccc3333dddd4444"
     )
+
+
+def test_a_right_table_with_no_download_record_is_undetermined_not_old(tmp_path):
+    import json
+    from unittest.mock import patch
+
+    right = tmp_path / "r"
+    (right / "global" / "sp_widget").mkdir(parents=True)
+    (right / "global" / "sp_widget" / "_map.json").write_text(json.dumps({}))
+    result = {"right": str(right)}
+    rows = [{"name": "S1", "sys_updated_on": "2026-01-02 00:00:00"}]
+    with patch.object(sync_tools, "sn_query_page", return_value=(rows, 1)):
+        sync_tools._note_stale_right_cache(result, CTX, {"sp_widget"})
+    assert "older" not in result["cache_freshness"]
+    assert "undetermined for sp_widget" in result["cache_freshness"]

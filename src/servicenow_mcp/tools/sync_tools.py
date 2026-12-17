@@ -2183,6 +2183,8 @@ def _record_link(table_dir: Path, table: str, sys_id: str) -> str:
 
 
 NEVER_DOWNLOADED = "never downloaded"
+# Records named per coverage gap; past this the count stands alone.
+_GAP_NAMES = 20
 
 
 def _absence_proof(
@@ -2513,6 +2515,8 @@ def _diff_local_roots(
                     },
                 )
                 gap["records"] += 1
+                if len(gap.setdefault("names", [])) < _GAP_NAMES:
+                    gap["names"].append(right_name or name)
                 meta = _load_metadata(hit[0].get(_METADATA_FIELD)) or {}
                 if meta.get("collection"):
                     gap["_collections"].add(str(meta["collection"]))
@@ -2536,6 +2540,22 @@ def _diff_local_roots(
                 if path_ is not None and _file_sha(path_) != anchor[f]:
                     edited.setdefault(side, []).append(f)
             d["status"] = "unchanged" if lanchor[f] == ranchor[f] else "modified"
+        edited_fields = {f for fields in edited.values() for f in fields}
+        for d in field_diffs:
+            f = d["field"]
+            if d["status"] != "modified" or f == _METADATA_FIELD or f in edited_fields:
+                continue
+            # Another instance's editor re-spaces code: an empty `link` body is
+            # "{\n  \n}" on one side and "{  }" on the other (measured, 14 of
+            # 15 widgets). A comparison of what the servers hold, not a push.
+            try:
+                same = _text_equal(
+                    lhit[0][f].read_text(encoding="utf-8"), rhit[0][f].read_text(encoding="utf-8")
+                )
+            except (OSError, KeyError):
+                same = False
+            if same:
+                d["status"] = "unchanged"
         if edited:
             local_edits.append({"table": table, "name": name, **edited})
         changed = []
@@ -5346,7 +5366,7 @@ def _note_stale_right_cache(
         )
         return
     right_root = Path(result["right"])
-    older = []
+    older, unrecorded = [], []
     for table in sorted(tables):
         stamps = []
         for table_dir in _find_table_dirs(right_root, table):
@@ -5354,11 +5374,23 @@ def _note_stale_right_cache(
                 stamp = _sn_time(_download_record(table_dir, run).get("downloaded_at"))
                 if stamp:
                     stamps.append(stamp)
-        if not stamps or max(stamps) < last:
+        if not stamps:
+            # No download record (portal downloads write none): its age was
+            # never read, which is not the same as old.
+            unrecorded.append(table)
+        elif max(stamps) < last:
             older.append(table)
+    notes = []
     if older:
-        result["cache_freshness"] = (
+        notes.append(
             f"right cache is older than the last commit on right ({rows[0].get('name')} at "
             f"{rows[0].get('sys_updated_on')} UTC) for {', '.join(older)} — re-download "
             "those on the right before trusting their differences."
         )
+    if unrecorded:
+        notes.append(
+            f"undetermined for {', '.join(unrecorded)}: no download record on the right, so "
+            "its age could not be read."
+        )
+    if notes:
+        result["cache_freshness"] = " ".join(notes)

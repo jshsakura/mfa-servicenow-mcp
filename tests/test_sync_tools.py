@@ -878,6 +878,42 @@ class TestDiffLocalComponent:
         assert gap["fill"].startswith("download_portal_sources(scope='x_myapp')")
         assert result["summary"]["never_downloaded_on_other_side"] == 1
 
+    def test_compare_to_roots_respaced_code_is_not_a_difference(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        import shutil
+
+        right = tmp_path / "right_root"
+        shutil.copytree(download_root, right)
+        (download_root / "global" / "sp_widget" / "my-widget" / "client_script.js").write_text(
+            "function go(){\n  \n}", encoding="utf-8"
+        )
+        (right / "global" / "sp_widget" / "my-widget" / "client_script.js").write_text(
+            "function go(){  }", encoding="utf-8"
+        )
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        assert result["summary"].get("different", 0) == 0
+
+    def test_compare_to_roots_a_gap_names_its_records(
+        self, mock_config, mock_auth, download_root, tmp_path
+    ):
+        right = self._right_only_setup(download_root, tmp_path)
+
+        result = diff_local_component(
+            mock_config,
+            mock_auth,
+            DiffLocalComponentParams(path=str(download_root), compare_to=str(right)),
+        )
+
+        (gap,) = result["coverage_gaps"]
+        assert gap["names"] == ["right-only"]
+
     def test_compare_to_roots_different_queries_are_not_proof(
         self, mock_config, mock_auth, download_root, tmp_path
     ):
