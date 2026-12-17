@@ -33,7 +33,7 @@ from servicenow_mcp.resources.attachment_resources import (
 )
 from servicenow_mcp.resources.skill_resources import build_tool_to_skills_map, load_skills
 from servicenow_mcp.tools.sync_tools import set_instance_resolver
-from servicenow_mcp.utils import json_fast, stored_value_check
+from servicenow_mcp.utils import browser_write_text, json_fast, stored_value_check
 from servicenow_mcp.utils.chromium import check_chromium_install_hint
 from servicenow_mcp.utils.config import (
     ApiKeyConfig,
@@ -811,6 +811,8 @@ class ServiceNowMCP:
         # Read-only instances the user switched browser writes ON for, in this
         # session: one named approval, then on until this process ends.
         self.browser_writes_on: Set[str] = set()
+        # Switched on by the call in flight: its reply carries the fixed notice once.
+        self.browser_writes_unlocked_now: Set[str] = set()
         # How many separate times the user has said yes to switching it on.
         self.browser_write_asks: Dict[str, int] = {}
         self.active_instance_meta = self._active_instance_meta()
@@ -2211,6 +2213,18 @@ class ServiceNowMCP:
                     "(/mcp). Stay inside what the user asked to test."
                 ),
             }
+            if self.browser_writes_unlocked_now:
+                # The switch went up on this call: the person is told so, in the
+                # same words every time, not whatever this session improvises.
+                unlocked = sorted(self.browser_writes_unlocked_now)
+                self.browser_writes_unlocked_now.clear()
+                result["browser_writes_unlocked"] = {
+                    "relay": browser_write_text.RELAY_RULE,
+                    "tell_user": {
+                        alias: browser_write_text.localized(browser_write_text.UNLOCKED, alias)
+                        for alias in unlocked
+                    },
+                }
 
         if auto_routed_to and isinstance(result, dict):
             result = {
@@ -2435,22 +2449,16 @@ class ServiceNowMCP:
 
     # Each yes is a separate call the tool refuses until the last, so switching
     # on takes three questions put to the user, not one flag the model sets.
-    BROWSER_WRITE_QUESTIONS = (
-        "Write test data on {alias} through the debug window? Every Save / Submit / Order "
-        "it presses creates or changes REAL records there.",
-        "Second check: nothing undoes those records, and notifications, approvals and "
-        "workflows on {alias} may reach real people. Still go ahead on {alias}?",
-        "Last check: browser writes on {alias} stay ON for this whole MCP session (until "
-        "/mcp). Switch them on now?",
-    )
+    BROWSER_WRITE_QUESTIONS = browser_write_text.QUESTIONS
 
     def _browser_write_question(self, alias: str) -> str:
         asked = self.browser_write_asks.get(alias, 0)
-        question = self.BROWSER_WRITE_QUESTIONS[min(asked, 2)].format(alias=alias)
+        question = self.BROWSER_WRITE_QUESTIONS[min(asked, 2)]
         return (
             f"{self._browser_write_warning(alias)} Approval {asked}/3 so far. Ask the user "
-            f'exactly this and wait for their answer: "{question}" Only on a yes that names '
-            f"{alias}, retry with {CONFIRM_INSTANCE_FIELD}='{alias}'."
+            f"this question and wait for their answer. {browser_write_text.RELAY_RULE}\n"
+            f"{browser_write_text.as_lines(question, alias)}\n"
+            f"Only on a yes that names {alias}, retry with {CONFIRM_INSTANCE_FIELD}='{alias}'."
         )
 
     @staticmethod
@@ -2476,6 +2484,7 @@ class ServiceNowMCP:
             self.browser_write_asks[alias] = self.browser_write_asks.get(alias, 0) + 1
             if self.browser_write_asks[alias] >= len(self.BROWSER_WRITE_QUESTIONS):
                 self.browser_writes_on.add(alias)
+                self.browser_writes_unlocked_now.add(alias)
         return alias in self.browser_writes_on
 
     def _instance_echo(

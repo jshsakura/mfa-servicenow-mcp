@@ -455,8 +455,14 @@ def test_the_debug_window_must_name_the_read_only_instance(monkeypatch, tmp_path
             )
         )
     assert clicked == {}
-    assert "Ask the user exactly this" in str(refused.value)
-    assert "confirm_instance='test'" in str(refused.value)
+    message = str(refused.value)
+    assert "word for word" in message
+    # The question comes as fixed text in every docs language, alias filled in.
+    assert "[en] Write test data on test through the debug browser?" in message
+    assert "[ko] 디버그 브라우저로 test에 테스트 데이터를 쓸까요?" in message
+    for lang in ("ja", "zh", "es", "hi"):
+        assert f"[{lang}] " in message
+    assert "confirm_instance='test'" in message
 
 
 def test_an_active_read_only_instance_needs_its_name_every_call(monkeypatch, tmp_path):
@@ -480,7 +486,15 @@ def test_three_yeses_switch_browser_writes_on_for_the_session(monkeypatch, tmp_p
     first = _switch_on(
         server, {"instance": "test", "confirm_instance": "test", "confirm": "approve"}
     )
-    assert "WARNING" in json.loads(first[0].text)["browser_writes_on"]
+    first_reply = json.loads(first[0].text)
+    assert "WARNING" in first_reply["browser_writes_on"]
+    # The call that flips the switch says so in fixed words, once.
+    told = first_reply["browser_writes_unlocked"]["tell_user"]["test"]
+    assert told["ko"] == (
+        "test 인스턴스의 브라우저 쓰기 옵션이 일시 해제되었습니다. /mcp 전까지 유지되며, "
+        "API 쓰기는 계속 막혀 있습니다."
+    )
+    assert set(told) == {"en", "ko", "ja", "zh", "es", "hi"}
     clicked.clear()
 
     later = asyncio.run(
@@ -488,6 +502,7 @@ def test_three_yeses_switch_browser_writes_on_for_the_session(monkeypatch, tmp_p
     )
     assert clicked["instance_url"] == "https://test.service-now.com"
     assert "test" in json.loads(later[0].text)["browser_writes_on"]
+    assert "browser_writes_unlocked" not in json.loads(later[0].text)
 
     # The switch is the window's only: the API still cannot write there.
     with pytest.raises(ValueError, match="read-only"):
@@ -1415,3 +1430,16 @@ def test_confirm_update_set_reaches_a_tool_that_declares_it(monkeypatch, tmp_pat
         )
     )
     assert seen == {"ran": True}
+
+
+def test_each_browser_write_question_and_the_notice_exist_in_every_language():
+    from servicenow_mcp.utils import browser_write_text as text
+
+    for entry in (*text.QUESTIONS, text.UNLOCKED):
+        assert set(entry) == set(text.LANGS)
+        for line in text.localized(entry, "qa").values():
+            assert "qa" in line and "{" not in line
+    # The person answers with the alias, so every question asks for it.
+    for question in text.QUESTIONS:
+        for line in text.localized(question, "qa").values():
+            assert any(quoted in line for quoted in ('"qa"', "「qa」", "“qa”"))
