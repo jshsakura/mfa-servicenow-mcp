@@ -550,7 +550,7 @@ To give an instance its own login instead, add the fields to that alias (a `${EN
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
-A screen-test instance that must stay read-only to the API can still let the debug window click and type: `"allow_browser_writes": true` on that alias. Only `act_in_debug_window` / `inspect_debug_window` may then write there, and each call names it with `confirm_instance=<alias>`.
+On a read-only instance (`allow_writes: false`) the debug window can still click and type, as a person at that screen would: `act_in_debug_window` / `inspect_debug_window` write there once a call names it with `confirm_instance=<alias>` — a switch that stays on for that MCP session (until `/mcp` or the terminal ends), echoed as `browser_writes_on` on every call. API writes stay refused.
 
 Use `compare_instances` for dev/test drift checks. For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set (commit on source, retrieve + commit on target in the UI) over per-record cross-instance writes — it bypasses the per-table/SP ACLs that single Table-API writes hit.
 

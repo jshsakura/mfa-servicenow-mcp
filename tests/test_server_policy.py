@@ -216,7 +216,6 @@ def _build_multi_server(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
     test_allow_writes: bool = False,
-    test_browser_writes: bool = False,
 ) -> ServiceNowMCP:
     config_path = tmp_path / "tool_packages.yaml"
     config_path.write_text(
@@ -248,7 +247,6 @@ def _build_multi_server(
                     "url": "https://test.service-now.com",
                     "role": "test",
                     "allow_writes": test_allow_writes,
-                    "allow_browser_writes": test_browser_writes,
                 },
             }
         ),
@@ -423,10 +421,8 @@ def test_cross_instance_write_authorized_routes_to_target(monkeypatch, tmp_path)
     assert server.active_instance_meta.get("alias") == "dev"
 
 
-def test_a_browser_write_instance_lets_the_debug_window_write_but_not_the_api(
-    monkeypatch, tmp_path
-):
-    server = _build_multi_server(monkeypatch, tmp_path, test_browser_writes=True)
+def test_a_read_only_instance_lets_the_debug_window_write_but_not_the_api(monkeypatch, tmp_path):
+    server = _build_multi_server(monkeypatch, tmp_path)
     clicked = _register_recorder(server, "act_in_debug_window")
     api = _register_recorder(server, "update_foo")
     named = {"instance": "test", "confirm_instance": "test", "confirm": "approve"}
@@ -440,25 +436,22 @@ def test_a_browser_write_instance_lets_the_debug_window_write_but_not_the_api(
     assert server.active_instance_alias == "dev"
 
 
-def test_without_the_setting_the_debug_window_cannot_write_there(monkeypatch, tmp_path):
+def test_the_debug_window_must_name_the_read_only_instance(monkeypatch, tmp_path):
     server = _build_multi_server(monkeypatch, tmp_path)
     clicked = _register_recorder(server, "act_in_debug_window")
 
-    with pytest.raises(ValueError, match="read-only"):
+    with pytest.raises(ValueError, match="confirm_instance"):
         asyncio.run(
             server._call_tool_impl(
-                "act_in_debug_window",
-                {"instance": "test", "confirm_instance": "test", "confirm": "approve"},
+                "act_in_debug_window", {"instance": "test", "confirm": "approve"}
             )
         )
     assert clicked == {}
 
 
-def test_an_active_browser_write_instance_needs_its_name_every_call(monkeypatch, tmp_path):
+def test_an_active_read_only_instance_needs_its_name_every_call(monkeypatch, tmp_path):
     server = _build_multi_server(monkeypatch, tmp_path)
-    server.active_instance_meta.update(
-        {"allow_writes": False, "allow_browser_writes": True, "alias": "dev"}
-    )
+    server.active_instance_meta.update({"allow_writes": False, "alias": "dev"})
     clicked = _register_recorder(server, "act_in_debug_window")
 
     with pytest.raises(ValueError, match="read-only"):
@@ -471,6 +464,38 @@ def test_an_active_browser_write_instance_needs_its_name_every_call(monkeypatch,
         )
     )
     assert clicked["instance_url"] == "https://dev.service-now.com"
+
+
+def test_naming_a_read_only_instance_once_switches_browser_writes_on_for_the_session(
+    monkeypatch, tmp_path
+):
+    server = _build_multi_server(monkeypatch, tmp_path)
+    clicked = _register_recorder(server, "act_in_debug_window")
+    _register_recorder(server, "update_foo")
+
+    first = asyncio.run(
+        server._call_tool_impl(
+            "act_in_debug_window",
+            {"instance": "test", "confirm_instance": "test", "confirm": "approve"},
+        )
+    )
+    assert "browser_writes_on" in json.loads(first[0].text)
+    clicked.clear()
+
+    later = asyncio.run(
+        server._call_tool_impl("act_in_debug_window", {"instance": "test", "confirm": "approve"})
+    )
+    assert clicked["instance_url"] == "https://test.service-now.com"
+    assert "test" in json.loads(later[0].text)["browser_writes_on"]
+
+    # The switch is the window's only: the API still cannot write there.
+    with pytest.raises(ValueError, match="read-only"):
+        asyncio.run(
+            server._call_tool_impl(
+                "update_foo",
+                {"instance": "test", "confirm_instance": "test", "confirm": "approve"},
+            )
+        )
 
 
 def test_write_naming_active_instance_is_accepted(monkeypatch, tmp_path):

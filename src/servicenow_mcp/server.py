@@ -12,7 +12,7 @@ import logging
 import os
 import re
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 import anyio
 import anyio.from_thread
@@ -222,8 +222,10 @@ CONFIRM_VALUE = "approve"
 # (via a scoped active-swap so guards + write + echo all see the target), then
 # the active instance is restored. No persistent state to forget to revert.
 CONFIRM_INSTANCE_FIELD = "confirm_instance"
-# Tools that write only through the debug window's own signed-in session. An
-# instance with allow_browser_writes lets them write there, never the API.
+# Tools that write only through the debug window's own signed-in session. On a
+# read-only (allow_writes=false) instance they may still write, as a person at
+# that screen would, when the call names the instance in confirm_instance. The
+# API never writes there.
 BROWSER_WRITE_TOOLS = frozenset({"act_in_debug_window", "inspect_debug_window"})
 
 # Reserved arg: route a single read-only call to a named non-active instance.
@@ -806,6 +808,9 @@ class ServiceNowMCP:
         )
         stored_value_check.watch(self.auth_manager)
         self.instance_contexts: Dict[str, Dict[str, Any]] = self._build_instance_contexts()
+        # Read-only instances the user switched browser writes ON for, in this
+        # session: one named approval, then on until this process ends.
+        self.browser_writes_on: Set[str] = set()
         self.active_instance_meta = self._active_instance_meta()
         # The push path holds only the write target, so a promotion had no way to
         # ask its ORIGIN whether the copy being shipped is still current. Hand the
@@ -1139,7 +1144,6 @@ class ServiceNowMCP:
                 return {
                     "alias": definition.alias,
                     "allow_writes": definition.allow_writes,
-                    "allow_browser_writes": definition.allow_browser_writes,
                     "url": definition.url,
                 }
             # The ACTIVE alias is a broken (definition-less) config_error entry.
@@ -1466,14 +1470,14 @@ class ServiceNowMCP:
 
     def _cross_instance_write_targets(self, browser: bool = False) -> List[str]:
         """Aliases a write may name in confirm_instance: non-active with
-        allow_writes; for a debug-window tool also allow_browser_writes ones,
-        the active one included (it is named there on every call)."""
+        allow_writes; for a debug-window tool every alias except an active
+        writable one (a read-only active one is named there on every call)."""
         out = []
         for alias, ctx in self.instance_contexts.items():
             definition = ctx.get("definition")
             if "config_error" in ctx or definition is None:
                 continue
-            browser_ok = browser and getattr(definition, "allow_browser_writes", False)
+            browser_ok = browser
             if alias == self.active_instance_alias:
                 if browser_ok and not definition.allow_writes:
                     out.append(alias)
@@ -1916,7 +1920,8 @@ class ServiceNowMCP:
                 # never "guard dev, write test". The active instance is restored
                 # right after this call (no persistent swap to forget to revert).
                 confirm_instance = str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
-                if confirm_instance != target_alias:
+                switched_on = self._browser_write_switch(name, target_alias, confirm_instance)
+                if confirm_instance != target_alias and not switched_on:
                     # A read flipped to a write by one argument (evaluate) must say
                     # so, or "would write" reads as a wrong refusal and the caller
                     # drops the read instead of passing the approval.
@@ -1934,9 +1939,7 @@ class ServiceNowMCP:
                         "write goes there. Do NOT edit config/env to switch instances. For "
                         "promoting many records, prefer an Update Set."
                     )
-                if not ctx["definition"].allow_writes and not (
-                    name in BROWSER_WRITE_TOOLS and ctx["definition"].allow_browser_writes
-                ):
+                if not ctx["definition"].allow_writes and name not in BROWSER_WRITE_TOOLS:
                     raise ValueError(
                         f"Instance '{target_alias}' is read-only (allow_writes=false); "
                         "cannot write to it. To ship a change there, export it from the "
@@ -2163,6 +2166,15 @@ class ServiceNowMCP:
         echo = self._instance_echo(name, arguments, target_alias)
         if echo and isinstance(result, dict):
             result = {**result, **echo}
+        if name in BROWSER_WRITE_TOOLS and self.browser_writes_on and isinstance(result, dict):
+            # Said on every call while on, so nobody forgets the switch is up.
+            result = {
+                **result,
+                "browser_writes_on": (
+                    f"{', '.join(sorted(self.browser_writes_on))} (read-only to the API): "
+                    "the debug window writes there until this MCP session ends (/mcp)."
+                ),
+            }
 
         if auto_routed_to and isinstance(result, dict):
             result = {
@@ -2379,13 +2391,20 @@ class ServiceNowMCP:
             return True
         if self.active_instance_meta.get("allow_writes", True):
             return True
-        # A browser-write instance: the window may write, named every call.
-        return bool(
-            tool_name in BROWSER_WRITE_TOOLS
-            and self.active_instance_meta.get("allow_browser_writes")
-            and str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
-            == self.active_instance_meta.get("alias")
+        # The debug window may write on a read-only instance once it is named.
+        alias = str(self.active_instance_meta.get("alias") or "")
+        return self._browser_write_switch(
+            tool_name, alias, str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
         )
+
+    def _browser_write_switch(self, tool_name: str, alias: str, confirm_instance: str) -> bool:
+        """Whether the debug window may write on ``alias`` now. Naming it in
+        confirm_instance turns it on for the rest of this session."""
+        if tool_name not in BROWSER_WRITE_TOOLS or not alias:
+            return False
+        if confirm_instance == alias:
+            self.browser_writes_on.add(alias)
+        return alias in self.browser_writes_on
 
     def _instance_echo(
         self, tool_name: str, arguments: Dict[str, Any], target_alias: Optional[str]
