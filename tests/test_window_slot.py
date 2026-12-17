@@ -733,3 +733,19 @@ def test_an_exiting_holder_leaves_a_window_another_terminal_works_in(
 
     assert window.close_windows_of_this_process() == []
     assert killed == []
+
+
+@pytest.mark.parametrize("raw,expected", [("", 4), ("6", 6), ("20", 8), ("0", 1), ("x", 4)])
+def test_the_window_cap_is_configurable_and_bounded(monkeypatch, raw, expected):
+    monkeypatch.setenv("SERVICENOW_DEBUG_WINDOWS", raw)
+    assert window_slot._max_windows() == expected
+
+
+def test_a_raised_cap_gives_a_fifth_terminal_its_own_window(auth, tmp_path, procs, monkeypatch):
+    monkeypatch.setattr(window_slot, "MAX_WINDOWS", 5)
+    for number in range(1, 5):
+        pid = OTHER_PID + number
+        procs[pid] = 2000.0
+        _lease(tmp_path, number, pid)
+
+    assert window.claim_window_slot(auth) == 5

@@ -22,7 +22,7 @@ lease gone and claims another number, as after being mistaken for dead. Claiming
 O_EXCL claim the launch uses, so two terminals starting together cannot both
 take window 2.
 
-Bounded at :data:`MAX_WINDOWS`. With every window held, the process shares
+Bounded at :data:`MAX_WINDOWS` (4; ``SERVICENOW_DEBUG_WINDOWS`` up to 8). With every window held, the process shares
 window 1 the way every process did before, and says so — fewer windows than
 terminals is a degraded answer, never a refused one.
 
@@ -44,7 +44,19 @@ from ._launch_lock import LaunchBusy, launch_claim
 
 logger = logging.getLogger(__name__)
 
-MAX_WINDOWS = 4
+
+def _max_windows() -> int:
+    """4 by default; SERVICENOW_DEBUG_WINDOWS raises it (to 8) for more terminals
+    that each need their own identity at once. Each window is ~550MB."""
+    raw = os.environ.get("SERVICENOW_DEBUG_WINDOWS", "").strip()
+    try:
+        return min(8, max(1, int(raw))) if raw else 4
+    except ValueError:
+        logger.warning("SERVICENOW_DEBUG_WINDOWS=%r is not a number; using 4", raw)
+        return 4
+
+
+MAX_WINDOWS = _max_windows()
 # A holder that has not used its window for this long no longer holds it.
 IDLE_RELEASE_S = 30 * 60
 _LEASE_PREFIX = "debug_slot_"
