@@ -101,6 +101,7 @@ from ..browser.window import (
     ensure_window,
     find_window,
     free_window_number,
+    leased_window_count,
     stop_window,
     window_artifacts_dir,
     window_cursor_path,
@@ -1108,7 +1109,14 @@ def _inherited_impersonation_refusal(
     if any(step["action"] in (IMPERSONATE_ACTION, END_IMPERSONATION_ACTION) for step in steps):
         return None
     marker = read_marker(window_impersonation_path(auth_manager), state.started_at)
-    if not marker or (marker.get("owner") and marker.get("owner") == tab_owner.OWNER_ID):
+    if not marker:
+        return None
+    # "This session switched it" clears the window only while the session has one
+    # window. With several, runners share the session, so a wrong window number —
+    # a runner's slip or a person's — would act as another runner's user. Then
+    # the user must be named on every call in an impersonated window.
+    several = leased_window_count(auth_manager) > 1
+    if not several and marker.get("owner") and marker.get("owner") == tab_owner.OWNER_ID:
         return None
     who = str(marker.get("as"))
     if str(confirm or "").strip().lower() == who.lower():
@@ -1117,9 +1125,16 @@ def _inherited_impersonation_refusal(
     return {
         "success": False,
         "error": (
-            f"This window is still impersonating '{who}': another MCP session, or this "
-            "terminal before a restart, switched it and left it that way. Every step here "
-            f"would run as '{who}' — their roles, and every save recorded in their name. "
+            (
+                f"Window {number_of(state.profile_dir)} is impersonating '{who}', and this "
+                "session drives several windows — check this is the runner that should act "
+                f"as '{who}'. Every step here "
+                if several
+                else f"This window is still impersonating '{who}': another MCP session, or "
+                "this terminal before a restart, switched it and left it that way. Every step "
+                "here "
+            )
+            + f"would run as '{who}' — their roles, and every save recorded in their name. "
             f"To work as yourself: action='end_impersonation' first (back to '{original}'). "
             f"Only if acting as '{who}' is what the user asked for: retry with "
             f"{impersonate_gate.CONFIRM_FIELD}='{who}'."

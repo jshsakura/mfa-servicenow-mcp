@@ -578,9 +578,9 @@ def test_each_call_works_in_the_window_it_names(auth, tmp_path, procs, live_wind
     assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w2.json")
     assert window.window_impersonation_path(auth) != ""  # keyed per window via the same key
 
-    # A call that names none goes to the default (the last named), not a leftover.
-    assert window.choose_window_slot(auth, None) is None
-    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w2.json")
+    # With two windows, a call that names none is refused: it never guesses a runner.
+    out = window.choose_window_slot(auth, None)
+    assert out["error"] == "WINDOW_REQUIRED" and out["windows"] == [2, 4]
 
 
 def test_a_named_window_is_per_call_context(auth, tmp_path, procs, live_windows):

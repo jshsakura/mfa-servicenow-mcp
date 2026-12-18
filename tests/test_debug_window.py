@@ -4190,6 +4190,28 @@ def test_this_sessions_own_impersonation_is_not_gated_again(monkeypatch, tmp_pat
     assert len(ran) == 1
 
 
+def test_with_several_windows_even_this_sessions_impersonation_must_be_named(monkeypatch, tmp_path):
+    # Two runners in one session share OWNER_ID. A wrong window number — a
+    # runner's or a person's — would act as the other runner's user.
+    ran = _act_that_impersonates(monkeypatch, tmp_path)
+    monkeypatch.setattr(tools, "leased_window_count", lambda auth_manager: 2)
+    impersonate.write_marker(
+        _marker(tmp_path),
+        started_at=_state().started_at,
+        original="alice",
+        impersonated="bob",
+        owner=tools.tab_owner.OWNER_ID,
+    )
+    click = [{"action": "click", "selector": "#save"}]
+
+    result = _act_call(click)
+    assert result["success"] is False and result["needs"] == "confirm_impersonate"
+    assert "several windows" in result["error"] and "'bob'" in result["error"]
+    assert ran == []
+
+    assert _act_call(click, confirm_impersonate="bob")["success"] is True
+
+
 def test_the_read_tool_sends_an_impersonate_expression_to_act(monkeypatch, tmp_path):
     monkeypatch.setattr(tools, "find_window", lambda auth_manager: pytest.fail("touched"))
 

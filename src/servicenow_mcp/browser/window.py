@@ -384,6 +384,19 @@ def choose_window_slot(auth_manager: Any, number: Optional[int]) -> Optional[Dic
                 "message": reasons.get(result, result),
                 "windows": unclaimed_open_windows(auth_manager),
             }
+        leased = window_slot.leased_numbers(base)
+        if len(leased) > 1:
+            # Several runners, several windows: which one this call means is the
+            # caller's to say. Guessing would act as another runner's user.
+            return {
+                "success": False,
+                "error": "WINDOW_REQUIRED",
+                "message": (
+                    f"This session drives windows {', '.join(map(str, leased))}. Pass "
+                    "window=<n> — the runner's own — on every call."
+                ),
+                "windows": leased,
+            }
         if window_slot.has_claimed(base):
             return None
         open_windows = unclaimed_open_windows(auth_manager)
@@ -419,6 +432,14 @@ def free_window_number(auth_manager: Any) -> Optional[int]:
     except Exception:  # noqa: BLE001 - a hint only
         return None
     return free[0] if free else None
+
+
+def leased_window_count(auth_manager: Any) -> int:
+    """How many debug windows this process holds for the account."""
+    try:
+        return len(window_slot.leased_numbers(_base_window_key(auth_manager)))
+    except Exception:  # noqa: BLE001 - unread counts as several: the cautious answer
+        return 2
 
 
 def window_shared_fallback(auth_manager: Any) -> bool:

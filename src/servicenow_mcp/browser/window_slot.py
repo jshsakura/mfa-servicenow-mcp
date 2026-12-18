@@ -102,6 +102,11 @@ def owned_number(base_key: str) -> Optional[int]:
     return None
 
 
+def leased_numbers(base_key: str) -> List[int]:
+    """Every window number this process leased for ``base_key``."""
+    return sorted(_also.get(base_key, {}))
+
+
 def _top_number(root: str, base_key: str) -> int:
     """Highest window number with a lease, profile or state file on disk for ``base_key``."""
     top = 1
@@ -447,6 +452,7 @@ __all__ = [
     "lease_held_elsewhere",
     "lease_is_mine",
     "lease_path",
+    "leased_numbers",
     "number_of",
     "owned_number",
     "owned_windows",
