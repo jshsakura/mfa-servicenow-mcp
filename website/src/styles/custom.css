@@ -978,6 +978,15 @@ pre.install-code .c {
   color: var(--ink);
   letter-spacing: -0.02em;
 }
+.site-title {
+  gap: 10px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.site-title img {
+  width: 26px;
+  height: 26px;
+}
 @media (max-width: 49.99rem) {
   .site-title {
     gap: 0.5rem;
@@ -1240,4 +1249,32 @@ button.sl-menu-button:has(~ :popover-open),
 :root[data-theme="light"] button.sl-menu-button:has(~ :popover-open) {
   background-color: var(--wash-2);
   color: var(--ink);
+}
+
+/* Wide screens: the language picker is a tile like the theme switch beside it. */
+@media (min-width: 50rem) {
+  starlight-lang-select label {
+    height: 32px;
+    padding-inline: 10px 8px;
+    border-radius: var(--r-tile);
+    background: var(--wash);
+    color: var(--ink-2);
+  }
+  starlight-lang-select select {
+    position: static;
+    width: auto !important;
+    padding: 0 !important;
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent !important;
+  }
+  starlight-lang-select .label-icon,
+  starlight-lang-select .caret {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+  }
+  starlight-lang-select .label-icon {
+    margin-inline-end: 6px;
+  }
 }
