@@ -813,6 +813,7 @@ class ServiceNowMCP:
         self.browser_writes_on: Set[str] = set()
         # Switched on by the call in flight: its reply carries the fixed notice once.
         self.browser_writes_unlocked_now: Set[str] = set()
+        self.browser_writes_warned: Set[str] = set()
         # How many separate times the user has said yes to switching it on.
         self.browser_write_asks: Dict[str, int] = {}
         self.active_instance_meta = self._active_instance_meta()
@@ -2203,14 +2204,20 @@ class ServiceNowMCP:
         if echo and isinstance(result, dict):
             result = {**result, **echo}
         if name in BROWSER_WRITE_TOOLS and self.browser_writes_on and isinstance(result, dict):
-            # Said on every call while on, so nobody forgets the switch is up.
+            # Said on every call while on, so nobody forgets the switch is up — in
+            # full the first time, then one short line (a run makes hundreds of calls).
+            on = ", ".join(sorted(self.browser_writes_on))
+            full = on not in self.browser_writes_warned
+            self.browser_writes_warned.add(on)
             result = {
                 **result,
                 "browser_writes_on": (
-                    f"WARNING: browser writes are ON for {', '.join(sorted(self.browser_writes_on))}"
+                    f"WARNING: browser writes are ON for {on}"
                     " (read-only to the API). Every save, submit or approval in the debug window "
                     "there is REAL data under the signed-in user, until this MCP session ends "
                     "(/mcp). Stay inside what the user asked to test."
+                    if full
+                    else f"ON for {on}: real data, until /mcp."
                 ),
             }
             if self.browser_writes_unlocked_now:

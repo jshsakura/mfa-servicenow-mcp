@@ -501,7 +501,8 @@ def test_three_yeses_switch_browser_writes_on_for_the_session(monkeypatch, tmp_p
         server._call_tool_impl("act_in_debug_window", {"instance": "test", "confirm": "approve"})
     )
     assert clicked["instance_url"] == "https://test.service-now.com"
-    assert "test" in json.loads(later[0].text)["browser_writes_on"]
+    # Every call still says it, but after the first in one short line.
+    assert json.loads(later[0].text)["browser_writes_on"] == "ON for test: real data, until /mcp."
     assert "browser_writes_unlocked" not in json.loads(later[0].text)
 
     # The switch is the window's only: the API still cannot write there.
