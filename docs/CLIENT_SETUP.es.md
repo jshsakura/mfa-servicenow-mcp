@@ -1,8 +1,8 @@
 # Configuración del cliente MCP
 
-Configuración detallada para cada cliente MCP. Todos los clientes usan el mismo servidor MCP — solo difiere el formato de configuración.
+Configuración detallada para cada cliente MCP. Todos los clientes usan el mismo servidor MCP; solo difiere el formato de configuración.
 
-> **Empieza por aquí:** `uvx` es la instalación predeterminada en todas las plataformas. Si `uvx` no llega a ejecutarse — el motivo habitual es Smart App Control de Windows —, recurre a `pip`. Esas son las dos vías de instalación.
+> **Empieza por aquí:** `uvx` es la instalación predeterminada en todas las plataformas. Si `uvx` no llega a ejecutarse (el motivo habitual es Smart App Control de Windows), recurre a `pip`. Esas son las dos vías de instalación.
 
 ---
 
@@ -33,7 +33,7 @@ uvx --with playwright playwright install chromium                               
 
 El primer comando obtiene y verifica el servidor por adelantado en el mismo entorno `--with playwright` que usa el cliente, de modo que el primer arranque sea instantáneo. El segundo descarga Chromium; `uvx` reutiliza un Chromium compatible que ya esté en la caché estándar.
 
-#### Si `uvx` está bloqueado — `pip`
+#### Si `uvx` está bloqueado: `pip`
 
 Smart App Control de Windows impide directamente que `uvx` se ejecute: uvx descomprime un ejecutable temporal sin firmar en cada ejecución y SAC lo bloquea. Si uvx dejó de funcionar justo después de una actualización de Windows, casi con total seguridad la causa es esa. Instálalo con pip en su lugar:
 
@@ -42,17 +42,17 @@ pip install mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-Un Python del [instalador de python.org](https://www.python.org/downloads/) (firmado, 3.10+) pasa el filtro de SAC sin más. Arranca el servidor con `python -m servicenow_mcp` — **no** con el script de consola `servicenow-mcp`, que es un `.exe` puente sin firmar generado por pip y que SAC también bloquea.
+Un Python del [instalador de python.org](https://www.python.org/downloads/) (firmado, 3.10+) pasa el filtro de SAC sin más. Arranca el servidor con `python -m servicenow_mcp`, **no** con el script de consola `servicenow-mcp`, que es un `.exe` puente sin firmar generado por pip y que SAC también bloquea.
 
 > En macOS/Linux la única pega de pip es que los Python de Homebrew y de la distribución rechazan las instalaciones globales según la [PEP 668](https://peps.python.org/pep-0668/) (`externally-managed-environment`). Usa el instalador de python.org, o simplemente quédate con uvx.
 
-Si **el bloqueo alcanza al propio PyPI** —una red corporativa que corta el índice de paquetes—, ninguna de las dos vías puede descargar nada. Pide a IT que incluya `pypi.org` y `files.pythonhosted.org` en la lista de permitidos, o que replique el paquete en un índice interno al que puedas apuntar con `pip install --index-url`.
+Si **el bloqueo alcanza al propio PyPI** (una red corporativa que corta el índice de paquetes), ninguna de las dos vías puede descargar nada. Pide a IT que incluya `pypi.org` y `files.pythonhosted.org` en la lista de permitidos, o que replique el paquete en un índice interno al que puedas apuntar con `pip install --index-url`.
 
 > Usuarios de Windows: consulta la [Guía de instalación en Windows](WINDOWS_INSTALL.md) para ver detalles paso a paso y notas sobre proxy/antivirus.
 
 ### 3. Añade el servidor a la configuración de tu cliente MCP
 
-Añade una entrada al archivo de configuración de tu cliente (no se necesita ningún comando de instalación). **El bloque `env` es idéntico sea cual sea la forma de instalación** — solo `command`/`args` dependen de la vía que hayas elegido arriba:
+Añade una entrada al archivo de configuración de tu cliente (no se necesita ningún comando de instalación). **El bloque `env` es idéntico sea cual sea la forma de instalación**; solo `command`/`args` dependen de la vía que hayas elegido arriba:
 
 | Instalación | `command` | `args` |
 |---|---|---|
@@ -101,13 +101,13 @@ Si el servidor arranca y se abre una ventana del navegador para iniciar sesión,
 
 ## Guía de configuración
 
-> **`args` es solo para el paquete** — la URL de la instancia, la autenticación y las credenciales van todas en `env` (o `environment`). Esto mantiene `args` limpio y facilita el cambio de instancias por proyecto.
+> **`args` es solo para el paquete**: la URL de la instancia, la autenticación y las credenciales van todas en `env` (o `environment`). Esto mantiene `args` limpio y facilita el cambio de instancias por proyecto.
 
 > **Recomendado a nivel de proyecto**: Usa configuración con alcance de proyecto para que cada proyecto pueda conectarse a una instancia de ServiceNow diferente.
 
 Todo lo que sigue varía únicamente dentro de `env`. `command`/`args` se quedan tal como los dejaste en el [paso 3](#3-añade-el-servidor-a-la-configuración-de-tu-cliente-mcp), sea cual sea la ruta de instalación que hayas seguido.
 
-### Perfiles — empieza aquí
+### Perfiles: empieza aquí
 
 Si tocas más de una instancia de ServiceNow, **configura perfiles en lugar de levantar un servidor por instancia.** Dale un alias a cada entorno y elige cuál está activo:
 
@@ -142,7 +142,7 @@ Esta forma sigue funcionando y no está obsoleta; es simplemente el caso más si
 
 ### ¿Una conexión o varias?
 
-Los perfiles ponen todas las instancias detrás de **una sola** conexión de cliente, que es lo que quiere casi todo el mundo. Si en cambio necesitas conexiones visualmente distintas en la interfaz del cliente —una entrada `snow-dev` y otra `snow-prd`—, mira [Nombrar varias entradas de servidor](#nombrar-varias-entradas-de-servidor---server-name). Eso renuncia a `compare_instances`, al inicio de sesión compartido y al control `allow_writes`, así que elígelo solo por esa separación visual.
+Los perfiles ponen todas las instancias detrás de **una sola** conexión de cliente, que es lo que quiere casi todo el mundo. Si en cambio necesitas conexiones visualmente distintas en la interfaz del cliente (una entrada `snow-dev` y otra `snow-prd`), mira [Nombrar varias entradas de servidor](#nombrar-varias-entradas-de-servidor---server-name). Eso renuncia a `compare_instances`, al inicio de sesión compartido y al control `allow_writes`, así que elígelo solo por esa separación visual.
 
 ---
 
@@ -161,15 +161,15 @@ El endpoint MCP es `http://127.0.0.1:8000/mcp`; `/health` devuelve una respuesta
 
 ## Modo Multi-Instancia (comparación + escrituras guardadas de una sola llamada)
 
-Configura instancias con nombre (p. ej. alias `dev` / `test` / `prod`) mediante `SERVICENOW_INSTANCE_CONFIG` para que una misma sesión pueda tanto comparar entre entornos COMO desplegar en uno elegido — sin cambiar la instancia activa ni reiniciar el servidor. Enruta una sola llamada con el argumento `instance=<alias>`:
+Configura instancias con nombre (p. ej. alias `dev` / `test` / `prod`) mediante `SERVICENOW_INSTANCE_CONFIG` para que una misma sesión pueda tanto comparar entre entornos COMO desplegar en uno elegido, sin cambiar la instancia activa ni reiniciar el servidor. Enruta una sola llamada con el argumento `instance=<alias>`:
 
 - Las llamadas **de solo lectura** se enrutan libremente: `instance=test` lee `test` mientras `dev` permanece activa.
-- Las **escrituras** hacia una instancia no activa están permitidas pero nunca son silenciosas. Esa única llamada debe *nombrar el destino y aprobarlo* — `instance=test confirm_instance=test confirm=approve` — y el destino debe tener `allow_writes=true`. Solo esa escritura se enruta allí; la instancia activa se restaura inmediatamente después. Un desajuste entre destino/confirm o un destino de solo lectura se rechaza con un mensaje explícito, de modo que una confusión entre dev/test/prod no puede acabar en la instancia equivocada.
-- **La escritura se verifica en el destino.** El resultado incluye `target_instance` y un veredicto `landed`: la herramienta vuelve a leer los campos empujados en el destino y devuelve `WRITE_NOT_LANDED` si el contenido no persistió (p. ej. un campo `sp_*` de Service Portal descartado en silencio). «Éxito» significa que se ha confirmado que el contenido está presente en la instancia prevista — no solo que la petición devolvió un 200.
+- Las **escrituras** hacia una instancia no activa están permitidas pero nunca son silenciosas. Esa única llamada debe *nombrar el destino y aprobarlo*: `instance=test confirm_instance=test confirm=approve`, y el destino debe tener `allow_writes=true`. Solo esa escritura se enruta allí; la instancia activa se restaura inmediatamente después. Un desajuste entre destino/confirm o un destino de solo lectura se rechaza con un mensaje explícito, de modo que una confusión entre dev/test/prod no puede acabar en la instancia equivocada.
+- **La escritura se verifica en el destino.** El resultado incluye `target_instance` y un veredicto `landed`: la herramienta vuelve a leer los campos empujados en el destino y devuelve `WRITE_NOT_LANDED` si el contenido no persistió (p. ej. un campo `sp_*` de Service Portal descartado en silencio). «Éxito» significa que se ha confirmado que el contenido está presente en la instancia prevista, no solo que la petición devolvió un 200.
 - `compare_instances` compara registros entre alias (de solo lectura); `list_instances` informa de los alias configurados y el indicador de escritura de cada uno.
-- Mantén `prod` en `allow_writes=false` a menos que pretendas deliberadamente escribir en producción — así un indicador olvidado nunca podrá habilitar una.
+- Mantén `prod` en `allow_writes=false` a menos que pretendas deliberadamente escribir en producción; así un indicador olvidado nunca podrá habilitar una.
 
-> Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set — commit en el origen, retrieve + commit en el destino desde la UI — antes que escrituras cross-instance registro por registro; así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
+> Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set (commit en el origen, retrieve + commit en el destino desde la UI) antes que escrituras cross-instance registro por registro; así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
 
 ```bash
 SERVICENOW_ACTIVE_INSTANCE=dev
@@ -217,9 +217,9 @@ Para una sola escritura contra una instancia no activa, usa el enrutamiento prot
 
 ## Nombrar varias entradas de servidor (`--server-name`)
 
-Esta es una topología distinta del modo multi-instancia de arriba. Multi-instancia = **una sola** conexión capaz de alcanzar varias instancias. Esta sección = **varias conexiones separadas**, un proceso por instancia, cada uno fijado a la suya — solo merece la pena cuando quieres ver dev/stg/prd claramente separadas en la interfaz del cliente.
+Esta es una topología distinta del modo multi-instancia de arriba. Multi-instancia = **una sola** conexión capaz de alcanzar varias instancias. Esta sección = **varias conexiones separadas**, un proceso por instancia, cada uno fijado a la suya; solo merece la pena cuando quieres ver dev/stg/prd claramente separadas en la interfaz del cliente.
 
-El inconveniente: cada entrada se anuncia como `ServiceNow` de forma predeterminada, así que el cliente las distingue por orden de carga — `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. Esa numeración puede cambiar entre reinicios, lo que la vuelve **poco fiable para saber qué conexión es la de producción.** Dale un nombre a cada una con `--server-name`:
+El inconveniente: cada entrada se anuncia como `ServiceNow` de forma predeterminada, así que el cliente las distingue por orden de carga: `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. Esa numeración puede cambiar entre reinicios, lo que la vuelve **poco fiable para saber qué conexión es la de producción.** Dale un nombre a cada una con `--server-name`:
 
 ```json
 {
@@ -247,7 +247,7 @@ El inconveniente: cada entrada se anuncia como `ServiceNow` de forma predetermin
 
 Los nombres de las herramientas quedan entonces fijados como `mcp_snow-dev_*` / `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` hace lo mismo como variable de entorno, y si se definen ambos gana el flag. Sin definir, el nombre sigue siendo `ServiceNow`, de modo que las configuraciones existentes siguen funcionando.
 
-**Prefiere los perfiles siempre que puedas.** Para moverte entre instancias dentro de una misma conexión, el enfoque recomendado es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada): solo él te da `compare_instances`, un único inicio de sesión compartido en el navegador y el control `allow_writes` por alias. Los procesos separados no tienen nada de eso — cada uno conoce únicamente su propia instancia, inicia sesión por su cuenta y el paquete de herramientas es lo único que se interpone entre tú y una escritura en producción.
+**Prefiere los perfiles siempre que puedas.** Para moverte entre instancias dentro de una misma conexión, el enfoque recomendado es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada): solo él te da `compare_instances`, un único inicio de sesión compartido en el navegador y el control `allow_writes` por alias. Los procesos separados no tienen nada de eso: cada uno conoce únicamente su propia instancia, inicia sesión por su cuenta y el paquete de herramientas es lo único que se interpone entre tú y una escritura en producción.
 
 ---
 
@@ -360,7 +360,7 @@ SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # Login is shared across hosts automatically (scoped per instance + user under
 # ~/.mfa_servicenow_mcp). Only set SERVICENOW_BROWSER_USER_DATA_DIR if a sandboxed
-# host remapped HOME — see the README "Login sharing" note. Do NOT set it when you
+# host remapped HOME: see the README "Login sharing" note. Do NOT set it when you
 # run multiple instances; it collapses them into one Chromium profile.
 ```
 

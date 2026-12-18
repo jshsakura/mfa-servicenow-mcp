@@ -2,8 +2,8 @@
 
 이 문서는 두 종류의 워크플로우 엔진을 다룹니다.
 
-1. **레거시 워크플로우** (`wf_workflow`) — 아래의 `manage_workflow` 액션 라우터로 조작합니다.
-2. **Flow Designer** (`sys_hub_flow`) — 단일 통합 도구 `manage_flow_designer`(action 디스패치). 모든 패키지에서 읽기 전용입니다(`list` / `get_detail` / `get_executions` / `compare` 및 액션 소스 읽기). 쓰기 액션은 철회되었습니다. Action / SubFlow / Playbook 테이블은 [Flow Designer 테이블 맵](#flow-designer-테이블-맵) 참고.
+1. **레거시 워크플로우** (`wf_workflow`): 아래의 `manage_workflow` 액션 라우터로 조작합니다.
+2. **Flow Designer** (`sys_hub_flow`): 단일 통합 도구 `manage_flow_designer`(action 디스패치). 모든 패키지에서 읽기 전용입니다(`list` / `get_detail` / `get_executions` / `compare` 및 액션 소스 읽기). 쓰기 액션은 철회되었습니다. Action / SubFlow / Playbook 테이블은 [Flow Designer 테이블 맵](#flow-designer-테이블-맵) 참고.
 
 어느 엔진을 쓰는지 모르겠으면 최신 인스턴스에서는 `manage_flow_designer(action="list")`로 시작하고, 레거시 `wf_workflow` 레코드는 `manage_workflow(action="list")`로 폴백하세요.
 
@@ -213,20 +213,20 @@ result = manage_workflow({"action": "reorder_activities",
 
 ## Flow Designer 도구
 
-Flow Designer(`sys_hub_flow`)는 레거시 워크플로우의 후속 엔진입니다. MCP 서버는 화면 충실도(screen-fidelity) 읽기 + 검증된 편집 표면(조건/액션입력/속성/복사/활성화)을 processflow API로 노출하며, 패키지 단위로 게이팅합니다. 단 **퍼블리시는 위조하지 않습니다** — 스냅샷 재컴파일은 에디터 전용이라, 거짓 성공 대신 수동 퍼블리시 안내를 반환합니다. `sys_hub_*`로의 원시 Table API 쓰기는 플로우 스냅샷을 손상시키므로 가드 G6가 차단합니다.
+Flow Designer(`sys_hub_flow`)는 레거시 워크플로우의 후속 엔진입니다. MCP 서버는 화면 충실도(screen-fidelity) 읽기 + 검증된 편집 표면(조건/액션입력/속성/복사/활성화)을 processflow API로 노출하며, 패키지 단위로 게이팅합니다. 단 **퍼블리시는 위조하지 않습니다.** 스냅샷 재컴파일은 에디터 전용이라, 거짓 성공 대신 수동 퍼블리시 안내를 반환합니다. `sys_hub_*`로의 원시 Table API 쓰기는 플로우 스냅샷을 손상시키므로 가드 G6가 차단합니다.
 
 ### `manage_flow_designer` (통합 도구)
-단일 합성 도구. 기존 6개 개별 도구(`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`)를 대체합니다. 모든 패키지에서 action enum은 읽기 전용입니다 — 쓰기 액션은 제거되었고, 플로우 수정은 Flow Designer UI에서 합니다.
+단일 합성 도구. 기존 6개 개별 도구(`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`)를 대체합니다. 모든 패키지에서 action enum은 읽기 전용입니다. 쓰기 액션은 제거되었고, 플로우 수정은 Flow Designer UI에서 합니다.
 
 읽기 액션 (`standard` 포함):
-- `action="read"` (v1.18.6) — **화면 충실도** 읽기: 실행 순서로 병합된 하나의 If/Else 중첩 스텝 트리(액션+로직+서브플로우), 조건을 **사람이 읽는 텍스트로 디코드**, 데이터 pill을 생산 스텝 라벨로 해석, 커스텀 Action 타입의 Script 본문까지. 사이클/누락 uid 가드. 142노드 플로우 ~18K 토큰(이전 ~130K) — 플로우 이해는 여기서 시작.
-- `action="read_action"` — 단일 커스텀 Action 정의의 Script 본문 읽기. 주요 파라미터: `flow_id` 또는 `action_ref`(sys_id 또는 정확한 name/internal_name).
-- `action="list"` — 플로우/서브플로우 검색. 주요 파라미터: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
-- `action="get_detail"` — 단일 플로우 메타데이터 + 선택적 heavy 섹션. 주요 파라미터: `flow_id`(필수), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
-- `action="get_executions"` — 실행 이력(필터) 또는 단일 실행 상세. 주요 파라미터: `context_id`(단일 모드), `flow_id`, `flow_name`, `exec_state`, `source_record`(sys_id 또는 레코드 번호), `source_table`(기본 `task`, task 를 상속하지 않는 커스텀 테이블은 필수), `errors_only`, `limit`/`offset`. 필터 하나면 충분하며 `flow_id`는 필수가 아닙니다.
-- `action="compare"` — 두 플로우 diff. `flow_id_a`/`flow_id_b` 또는 `name_a`/`name_b`. 구조/서브플로우/트리거 차이 리포트. `get_detail` 두 번 호출보다 권장.
+- `action="read"` (v1.18.6): **화면 충실도** 읽기: 실행 순서로 병합된 하나의 If/Else 중첩 스텝 트리(액션+로직+서브플로우), 조건을 **사람이 읽는 텍스트로 디코드**, 데이터 pill을 생산 스텝 라벨로 해석, 커스텀 Action 타입의 Script 본문까지. 사이클/누락 uid 가드. 142노드 플로우 ~18K 토큰(이전 ~130K). 플로우 이해는 여기서 시작.
+- `action="read_action"`: 단일 커스텀 Action 정의의 Script 본문 읽기. 주요 파라미터: `flow_id` 또는 `action_ref`(sys_id 또는 정확한 name/internal_name).
+- `action="list"`: 플로우/서브플로우 검색. 주요 파라미터: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
+- `action="get_detail"`: 단일 플로우 메타데이터 + 선택적 heavy 섹션. 주요 파라미터: `flow_id`(필수), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
+- `action="get_executions"`: 실행 이력(필터) 또는 단일 실행 상세. 주요 파라미터: `context_id`(단일 모드), `flow_id`, `flow_name`, `exec_state`, `source_record`(sys_id 또는 레코드 번호), `source_table`(기본 `task`, task 를 상속하지 않는 커스텀 테이블은 필수), `errors_only`, `limit`/`offset`. 필터 하나면 충분하며 `flow_id`는 필수가 아닙니다.
+- `action="compare"`: 두 플로우 diff. `flow_id_a`/`flow_id_b` 또는 `name_a`/`name_b`. 구조/서브플로우/트리거 차이 리포트. `get_detail` 두 번 호출보다 권장.
 
-쓰기 액션은 철회되었습니다. `manage_flow_designer`는 플로우를 읽고 분석할 뿐 변경하지 않습니다 — 편집은 Flow Designer UI에서 하세요. 플로우 편집은 processflow 페이로드를 통째로 PUT하는데 이 툴은 그 내부 포맷을 부분적으로만 모델링합니다. `label_cache`에서 빠진 pill 하나 때문에 API로는 정상으로 읽히고 **화면에서는 빈 칸**인 조건이 만들어졌고, 저장은 매번 배포되는 업데이트셋 항목이 됩니다. 핸들러도 함께 제거했습니다. 이유는 `flow_tools.py`의 `git log`에 남아 있습니다.
+쓰기 액션은 철회되었습니다. `manage_flow_designer`는 플로우를 읽고 분석할 뿐 변경하지 않습니다. 편집은 Flow Designer UI에서 하세요. 플로우 편집은 processflow 페이로드를 통째로 PUT하는데 이 툴은 그 내부 포맷을 부분적으로만 모델링합니다. `label_cache`에서 빠진 pill 하나 때문에 API로는 정상으로 읽히고 **화면에서는 빈 칸**인 조건이 만들어졌고, 저장은 매번 배포되는 업데이트셋 항목이 됩니다. 핸들러도 함께 제거했습니다. 이유는 `flow_tools.py`의 `git log`에 남아 있습니다.
 
 **UI에서 편집하는 주체는 에이전트입니다.** "Flow Designer UI에서 편집"은 사용자에게 작업을 넘기라는 뜻이 아닙니다. 에이전트가 디버그 브라우저에서 Workflow Studio를 직접 조작해(`act_in_debug_window`) 플로우를 만들고 고칩니다. 저장은 Workflow Studio가 직접 하므로 위의 `label_cache` 문제는 생기지 않습니다. 저장할 때마다 `get_detail`로 결과를 다시 읽고, `sys_update_xml`에서 어느 업데이트셋에 담겼는지 확인합니다. `flow-designer-build` 스킬을 참고하세요.
 
@@ -241,7 +241,7 @@ Flow Designer(`sys_hub_flow`)는 레거시 워크플로우의 후속 엔진입�
 
 ### 읽기 위주 정책
 
-플로우 변경은 이 코드베이스에서 가장 위험한 작업입니다 — 퍼블리시된 플로우가 깨지면 인스턴스 전반의 자동화가 멈출 수 있습니다. 기본적으로 읽기 액션만 쓰고, 쓰기는 사용자 명시 확인을 게이트로 두며, 변경 전 `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")`로 동작을 검증하세요.
+플로우 변경은 이 코드베이스에서 가장 위험한 작업입니다. 퍼블리시된 플로우가 깨지면 인스턴스 전반의 자동화가 멈출 수 있습니다. 기본적으로 읽기 액션만 쓰고, 쓰기는 사용자 명시 확인을 게이트로 두며, 변경 전 `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")`로 동작을 검증하세요.
 
 ## 주요 액티비티 유형
 

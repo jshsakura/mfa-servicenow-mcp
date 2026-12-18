@@ -125,7 +125,7 @@ class ManageBusinessRuleParams(BaseModel):
 @register_tool(
     name="manage_business_rule",
     params=ManageBusinessRuleParams,
-    description="List/get/create/update/delete a business rule (sys_script). Names repeat across tables — pass collection.",
+    description="List/get/create/update/delete a business rule (sys_script). Names repeat across tables; pass collection.",
     serialization="raw_dict",
     return_type=Dict[str, Any],
 )

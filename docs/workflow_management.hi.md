@@ -2,8 +2,8 @@
 
 यह दस्तावेज़ MCP सर्वर द्वारा उजागर किए गए दो workflow इंजनों को कवर करता है:
 
-1. **Legacy Workflow** (`wf_workflow`) — नीचे दिए गए `manage_workflow` action राउटर द्वारा संचालित।
-2. **Flow Designer** (`sys_hub_flow`) — action डिस्पैच के साथ एकीकृत `manage_flow_designer` टूल। सभी पैकेजों में केवल-पठन (`list` / `get_detail` / `get_executions` / `compare`, और ऐक्शन-सोर्स रीड); राइट ऐक्शन वापस ले लिए गए। Action/SubFlow/Playbook तालिकाएँ [Flow Designer table map](#flow-designer-table-map) में प्रलेखित हैं।
+1. **Legacy Workflow** (`wf_workflow`): नीचे दिए गए `manage_workflow` action राउटर द्वारा संचालित।
+2. **Flow Designer** (`sys_hub_flow`): action डिस्पैच के साथ एकीकृत `manage_flow_designer` टूल। सभी पैकेजों में केवल-पठन (`list` / `get_detail` / `get_executions` / `compare`, और ऐक्शन-सोर्स रीड); राइट ऐक्शन वापस ले लिए गए। Action/SubFlow/Playbook तालिकाएँ [Flow Designer table map](#flow-designer-table-map) में प्रलेखित हैं।
 
 यदि आप निश्चित नहीं हैं कि कोई प्रक्रिया किस इंजन का उपयोग करती है, तो `manage_flow_designer(action="list")` (आधुनिक इंस्टेंस) से शुरू करें और legacy `wf_workflow` रिकॉर्ड के लिए `manage_workflow(action="list")` पर वापस जाएँ।
 
@@ -216,17 +216,17 @@ result = manage_workflow({"action": "reorder_activities",
 Flow Designer (`sys_hub_flow`) legacy workflows का आधुनिक उत्तराधिकारी है। MCP सर्वर processflow API के माध्यम से एक स्क्रीन-फ़िडेलिटी read के साथ-साथ एक सत्यापित edit सतह (conditions, action inputs, properties, copy, activate) उजागर करता है, जो tool पैकेज द्वारा गेट किया गया है। एक चीज़ जिसे यह **नकली नहीं बनाएगा** वह है publish: snapshot recompile editor-गेटेड है, इसलिए टूल झूठी सफलता के बजाय एक manual-publish निर्देश लौटाता है। `sys_hub_*` पर Raw Table-API writes अवरुद्ध (guard G6) हैं क्योंकि वे flow snapshots को भ्रष्ट कर देते हैं।
 
 ### `manage_flow_designer` (एकीकृत)
-action डिस्पैच के साथ एकल समग्र टूल। पिछले 6 स्टैंडअलोन flow टूल (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`) को प्रतिस्थापित करता है। Action enum हर पैकेज में read-only है — लिखने की क्रियाएँ हटा दी गई हैं; फ़्लो को Flow Designer UI में संपादित करें।
+action डिस्पैच के साथ एकल समग्र टूल। पिछले 6 स्टैंडअलोन flow टूल (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`) को प्रतिस्थापित करता है। Action enum हर पैकेज में read-only है: लिखने की क्रियाएँ हटा दी गई हैं; फ़्लो को Flow Designer UI में संपादित करें।
 
 Read actions (`standard` में उपलब्ध):
-- `action="read"` (v1.18.6) — **स्क्रीन-फ़िडेलिटी** read: एक क्रमबद्ध, If/Else-नेस्टेड step वृक्ष (actions + logic + subflows निष्पादन क्रम के अनुसार मर्ज किए गए), conditions **मानव-पठनीय पाठ में डिकोड की गई**, data pills उन्हें उत्पन्न करने वाले step लेबल्स से हल किए गए, और custom Action प्रकार उनके Script बॉडी के साथ। Cycle/missing-uid गार्डेड। 142-नोड flow के लिए ~18K टोकन (पहले के ~130K की तुलना में) — किसी flow को समझने के लिए यहाँ से शुरू करें।
-- `action="read_action"` — किसी एकल custom Action परिभाषा की Script बॉडी पढ़ें। मुख्य params: `flow_id` या `action_ref` (sys_id या सटीक name/internal_name)।
-- `action="list"` — flows/subflows खोजें। मुख्य params: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`।
-- `action="get_detail"` — flow मेटाडेटा + वैकल्पिक भारी अनुभाग। मुख्य params: `flow_id` (required), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`।
-- `action="get_executions"` — रनटाइम इतिहास (फ़िल्टर) या एकल execution विवरण। मुख्य params: `context_id` (single mode), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id या record number), `source_table` (डिफ़ॉल्ट `task`; task को extend न करने वाली custom tables के लिए ज़रूरी), `errors_only`, `limit`/`offset`।
-- `action="compare"` — दो flows की तुलना `flow_id_a`/`flow_id_b` या `name_a`/`name_b` द्वारा करें। संरचनात्मक diff, subflow bindings, trigger अंतर रिपोर्ट करता है। `get_detail` को दो बार कॉल करने की तुलना में प्राथमिकता दी जाती है।
+- `action="read"` (v1.18.6): **स्क्रीन-फ़िडेलिटी** read: एक क्रमबद्ध, If/Else-नेस्टेड step वृक्ष (actions + logic + subflows निष्पादन क्रम के अनुसार मर्ज किए गए), conditions **मानव-पठनीय पाठ में डिकोड की गई**, data pills उन्हें उत्पन्न करने वाले step लेबल्स से हल किए गए, और custom Action प्रकार उनके Script बॉडी के साथ। Cycle/missing-uid गार्डेड। 142-नोड flow के लिए ~18K टोकन (पहले के ~130K की तुलना में); किसी flow को समझने के लिए यहाँ से शुरू करें।
+- `action="read_action"`: किसी एकल custom Action परिभाषा की Script बॉडी पढ़ें। मुख्य params: `flow_id` या `action_ref` (sys_id या सटीक name/internal_name)।
+- `action="list"`: flows/subflows खोजें। मुख्य params: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`।
+- `action="get_detail"`: flow मेटाडेटा + वैकल्पिक भारी अनुभाग। मुख्य params: `flow_id` (required), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`।
+- `action="get_executions"`: रनटाइम इतिहास (फ़िल्टर) या एकल execution विवरण। मुख्य params: `context_id` (single mode), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id या record number), `source_table` (डिफ़ॉल्ट `task`; task को extend न करने वाली custom tables के लिए ज़रूरी), `errors_only`, `limit`/`offset`।
+- `action="compare"`: दो flows की तुलना `flow_id_a`/`flow_id_b` या `name_a`/`name_b` द्वारा करें। संरचनात्मक diff, subflow bindings, trigger अंतर रिपोर्ट करता है। `get_detail` को दो बार कॉल करने की तुलना में प्राथमिकता दी जाती है।
 
-राइट ऐक्शन वापस ले लिए गए हैं। `manage_flow_designer` फ़्लो को पढ़ता और विश्लेषित करता है, बदलता नहीं — संपादन Flow Designer UI में करें। फ़्लो संपादन पूरा processflow पेलोड वापस PUT करता है, और यह टूल उस आंतरिक फ़ॉर्मैट को केवल आंशिक रूप से मॉडल करता है: `label_cache` से छूटे एक pill ने ऐसी कंडीशन बनाई जो API से सही पढ़ी जाती थी और **स्क्रीन पर खाली** थी, और हर सेव एक अपडेट-सेट प्रविष्टि बन जाता है जो आगे भेजी जाती है। हैंडलर भी हटा दिए गए; कारण `flow_tools.py` के `git log` में दर्ज है।
+राइट ऐक्शन वापस ले लिए गए हैं। `manage_flow_designer` फ़्लो को पढ़ता और विश्लेषित करता है, बदलता नहीं; संपादन Flow Designer UI में करें। फ़्लो संपादन पूरा processflow पेलोड वापस PUT करता है, और यह टूल उस आंतरिक फ़ॉर्मैट को केवल आंशिक रूप से मॉडल करता है: `label_cache` से छूटे एक pill ने ऐसी कंडीशन बनाई जो API से सही पढ़ी जाती थी और **स्क्रीन पर खाली** थी, और हर सेव एक अपडेट-सेट प्रविष्टि बन जाता है जो आगे भेजी जाती है। हैंडलर भी हटा दिए गए; कारण `flow_tools.py` के `git log` में दर्ज है।
 
 **UI में संपादन एजेंट करता है।** "Flow Designer UI में संपादित करें" का अर्थ काम उपयोगकर्ता को लौटाना नहीं है। एजेंट डिबग ब्राउज़र में Workflow Studio चलाकर (`act_in_debug_window`) फ़्लो बनाता और बदलता है; सेव Workflow Studio स्वयं करता है, इसलिए ऊपर वाली `label_cache` समस्या नहीं होती। हर सेव के बाद `get_detail` से परिणाम दोबारा पढ़ता है और `sys_update_xml` में देखता है कि किस अपडेट सेट ने उसे कैप्चर किया। `flow-designer-build` स्किल देखें।
 
@@ -241,7 +241,7 @@ Read actions (`standard` में उपलब्ध):
 
 ### Read-only पूर्वाग्रह
 
-इस कोडबेस में flow संशोधन सबसे अधिक जोखिम वहन करते हैं — एक प्रकाशित flow को भ्रष्ट करना पूरे इंस्टेंस में स्वचालन को तोड़ सकता है। डिफ़ॉल्ट रूप से read actions का उपयोग करें, writes को स्पष्ट उपयोगकर्ता पुष्टि के पीछे गेट करें, और किसी भी परिवर्तन से पहले व्यवहार सत्यापित करने के लिए `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` को प्राथमिकता दें।
+इस कोडबेस में flow संशोधन सबसे अधिक जोखिम वहन करते हैं, क्योंकि एक प्रकाशित flow को भ्रष्ट करना पूरे इंस्टेंस में स्वचालन को तोड़ सकता है। डिफ़ॉल्ट रूप से read actions का उपयोग करें, writes को स्पष्ट उपयोगकर्ता पुष्टि के पीछे गेट करें, और किसी भी परिवर्तन से पहले व्यवहार सत्यापित करने के लिए `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` को प्राथमिकता दें।
 
 ## सामान्य Activity प्रकार
 

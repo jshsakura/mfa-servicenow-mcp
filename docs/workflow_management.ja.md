@@ -2,8 +2,8 @@
 
 このドキュメントは、MCP サーバーが公開する 2 つのワークフローエンジンを取り上げます:
 
-1. **レガシーワークフロー**（`wf_workflow`）— 下記の `manage_workflow` アクションルーターで駆動されます。
-2. **Flow Designer**（`sys_hub_flow`）— アクションディスパッチを備えた統合 `manage_flow_designer` ツール。すべてのパッケージで読み取り専用です（`list` / `get_detail` / `get_executions` / `compare` とアクションソースの読み取り）。書き込みアクションは取り下げられました。Action/SubFlow/Playbook のテーブルは [Flow Designer テーブルマップ](#flow-designer-テーブルマップ) に記載されています。
+1. **レガシーワークフロー**（`wf_workflow`）：下記の `manage_workflow` アクションルーターで駆動されます。
+2. **Flow Designer**（`sys_hub_flow`）：アクションディスパッチを備えた統合 `manage_flow_designer` ツール。すべてのパッケージで読み取り専用です（`list` / `get_detail` / `get_executions` / `compare` とアクションソースの読み取り）。書き込みアクションは取り下げられました。Action/SubFlow/Playbook のテーブルは [Flow Designer テーブルマップ](#flow-designer-テーブルマップ) に記載されています。
 
 プロセスがどちらのエンジンを使うか分からない場合は、まず `manage_flow_designer(action="list")`（モダンなインスタンス）から始め、レガシーの `wf_workflow` レコードには `manage_workflow(action="list")` にフォールバックしてください。
 
@@ -219,14 +219,14 @@ Flow Designer（`sys_hub_flow`）は、レガシーワークフローのモダ�
 アクションディスパッチを備えた単一の複合ツール。以前の 6 つの独立したフローツール（`list_flow_designers`、`get_flow_designer_detail`、`get_flow_designer_executions`、`compare_flows`、`update_flow_designer`、`manage_flow_edit`）を置き換えます。アクション列挙はすべてのパッケージで読み取り専用です。書き込みアクションは削除されました。フローの編集はFlow Designer UIで行ってください。
 
 読み取りアクション（`standard` で利用可能）:
-- `action="read"`（v1.18.6）— **画面忠実度の高い** 読み取り: 1 つの順序付けされた If/Else ネストのステップツリー（アクション + ロジック + サブフローを実行順にマージ）、条件を **人間が読めるテキストにデコード**、データピルを生成元ステップのラベルに解決、カスタム Action タイプとそのスクリプト本文を含む。サイクル/欠落 uid をガード。142 ノードのフローで約 18K トークン（以前は約 130K）— フローを理解するにはここから始める。
-- `action="read_action"` — 単一のカスタム Action 定義のスクリプト本文を読む。主なパラメータ: `flow_id` または `action_ref`（sys_id または正確な name/internal_name）。
-- `action="list"` — フロー/サブフローを検索する。主なパラメータ: `limit`、`offset`、`include_inactive`、`flow_status`、`scope`、`name_filter`。
-- `action="get_detail"` — フローのメタデータ + 任意の重いセクション。主なパラメータ: `flow_id`（必須）、`include_structure`、`include_triggers`、`include_executions_summary`、`trace_pill`、`include_subflow_tree`、`summary_format`。
-- `action="get_executions"` — 実行履歴（フィルタ）または単一実行の詳細。主なパラメータ: `context_id`（単一モード）、`flow_id`、`flow_name`、`exec_state`、`source_record`（sys_id またはレコード番号）、`source_table`（既定は `task`。task を継承しないカスタムテーブルでは必須）、`errors_only`、`limit`/`offset`。
-- `action="compare"` — `flow_id_a`/`flow_id_b` または `name_a`/`name_b` で 2 つのフローを差分する。構造差分、サブフローバインディング、トリガーの差異を報告する。`get_detail` を 2 回呼び出すより優先される。
+- `action="read"`（v1.18.6）：**画面忠実度の高い** 読み取り: 1 つの順序付けされた If/Else ネストのステップツリー（アクション + ロジック + サブフローを実行順にマージ）、条件を **人間が読めるテキストにデコード**、データピルを生成元ステップのラベルに解決、カスタム Action タイプとそのスクリプト本文を含む。サイクル/欠落 uid をガード。142 ノードのフローで約 18K トークン（以前は約 130K）。フローを理解するにはここから始める。
+- `action="read_action"`：単一のカスタム Action 定義のスクリプト本文を読む。主なパラメータ: `flow_id` または `action_ref`（sys_id または正確な name/internal_name）。
+- `action="list"`：フロー/サブフローを検索する。主なパラメータ: `limit`、`offset`、`include_inactive`、`flow_status`、`scope`、`name_filter`。
+- `action="get_detail"`：フローのメタデータ + 任意の重いセクション。主なパラメータ: `flow_id`（必須）、`include_structure`、`include_triggers`、`include_executions_summary`、`trace_pill`、`include_subflow_tree`、`summary_format`。
+- `action="get_executions"`：実行履歴（フィルタ）または単一実行の詳細。主なパラメータ: `context_id`（単一モード）、`flow_id`、`flow_name`、`exec_state`、`source_record`（sys_id またはレコード番号）、`source_table`（既定は `task`。task を継承しないカスタムテーブルでは必須）、`errors_only`、`limit`/`offset`。
+- `action="compare"`：`flow_id_a`/`flow_id_b` または `name_a`/`name_b` で 2 つのフローを差分する。構造差分、サブフローバインディング、トリガーの差異を報告する。`get_detail` を 2 回呼び出すより優先される。
 
-書き込みアクションは取り下げられました。`manage_flow_designer` はフローの読み取りと解析のみを行い、変更はしません — 編集は Flow Designer の UI で行ってください。フロー編集は processflow ペイロード全体を PUT しますが、本ツールはその内部フォーマットを部分的にしかモデル化していません。`label_cache` から漏れたピルにより、API では正しく読めて**画面では空**になる条件が生まれ、保存は毎回そのまま配布される更新セット項目になります。ハンドラも併せて削除しました。理由は `flow_tools.py` の `git log` に残っています。
+書き込みアクションは取り下げられました。`manage_flow_designer` はフローの読み取りと解析のみを行い、変更はしません。編集は Flow Designer の UI で行ってください。フロー編集は processflow ペイロード全体を PUT しますが、本ツールはその内部フォーマットを部分的にしかモデル化していません。`label_cache` から漏れたピルにより、API では正しく読めて**画面では空**になる条件が生まれ、保存は毎回そのまま配布される更新セット項目になります。ハンドラも併せて削除しました。理由は `flow_tools.py` の `git log` に残っています。
 
 **UI で編集するのはエージェントです。**「Flow Designer の UI で編集」はユーザーに作業を戻すという意味ではありません。エージェントがデバッグブラウザで Workflow Studio を操作して（`act_in_debug_window`）フローを作成・編集します。保存は Workflow Studio 自身が行うため、上記の `label_cache` の問題は起きません。保存のたびに `get_detail` で結果を読み戻し、`sys_update_xml` でどの更新セットに記録されたかを確認します。`flow-designer-build` スキルを参照してください。
 
@@ -241,7 +241,7 @@ Flow Designer（`sys_hub_flow`）は、レガシーワークフローのモダ�
 
 ### 読み取り専用バイアス
 
-フローの変更は、このコードベースで最も高いリスクを伴います — 公開済みのフローを破損させると、インスタンス全体の自動化が壊れる可能性があります。デフォルトで読み取りアクションを使い、書き込みは明示的なユーザー確認の背後にゲートし、変更の前に挙動を検証するために `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` を優先してください。
+フローの変更は、このコードベースで最も高いリスクを伴います。公開済みのフローを破損させると、インスタンス全体の自動化が壊れる可能性があります。デフォルトで読み取りアクションを使い、書き込みは明示的なユーザー確認の背後にゲートし、変更の前に挙動を検証するために `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` を優先してください。
 
 ## 一般的なアクティビティタイプ
 

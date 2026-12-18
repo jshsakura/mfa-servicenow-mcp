@@ -1,8 +1,8 @@
 # MCP Client Configuration
 
-Detailed setup for each MCP client. All clients use the same MCP server — only the config format differs.
+Detailed setup for each MCP client. All clients use the same MCP server; only the config format differs.
 
-> **Start here:** `uvx` is the default install on every platform. If `uvx` won't run — Windows Smart App Control is the usual reason — fall back to `pip`. Those are the two install paths.
+> **Start here:** `uvx` is the default install on every platform. If `uvx` won't run (Windows Smart App Control is the usual reason), fall back to `pip`. Those are the two install paths.
 
 ---
 
@@ -33,7 +33,7 @@ uvx --with playwright playwright install chromium                               
 
 The first command pre-fetches and verifies the server in the exact `--with playwright` env the client uses, so the first start is instant. The second downloads Chromium; `uvx` reuses a matching Chromium already in the standard cache.
 
-#### If uvx is blocked — `pip`
+#### If uvx is blocked: `pip`
 
 Windows Smart App Control stops `uvx` from running at all: uvx unpacks an unsigned temporary executable on every run, and SAC blocks it. If uvx stopped working right after a Windows update, this is almost certainly why. Install with pip instead:
 
@@ -42,17 +42,17 @@ pip install mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-A Python from the [python.org installer](https://www.python.org/downloads/) (signed, 3.10+) passes SAC as-is. Start the server with `python -m servicenow_mcp` — **not** the `servicenow-mcp` console script, which is an unsigned `.exe` shim pip generates and SAC blocks too.
+A Python from the [python.org installer](https://www.python.org/downloads/) (signed, 3.10+) passes SAC as-is. Start the server with `python -m servicenow_mcp`, **not** the `servicenow-mcp` console script, which is an unsigned `.exe` shim pip generates and SAC blocks too.
 
 > On macOS/Linux the one pip caveat is that Homebrew and distro Pythons refuse global installs under [PEP 668](https://peps.python.org/pep-0668/) (`externally-managed-environment`). Use the python.org installer, or just stay on uvx.
 
-If **PyPI itself is unreachable** — a corporate network that blocks the package index — neither path can fetch anything. Ask IT to allowlist `pypi.org` and `files.pythonhosted.org`, or to mirror the package on an internal index you can point at with `pip install --index-url`.
+If **PyPI itself is unreachable** (a corporate network that blocks the package index), neither path can fetch anything. Ask IT to allowlist `pypi.org` and `files.pythonhosted.org`, or to mirror the package on an internal index you can point at with `pip install --index-url`.
 
 > Windows users: see [Windows Installation Guide](WINDOWS_INSTALL.md) for step-by-step details and proxy/antivirus notes.
 
 ### 3. Add the server to your MCP client config
 
-Add an entry to your client's config file (no installer command needed). **The `env` block is identical no matter how you installed** — only `command`/`args` follow the path you picked above:
+Add an entry to your client's config file (no installer command needed). **The `env` block is identical no matter how you installed**; only `command`/`args` follow the path you picked above:
 
 | Install | `command` | `args` |
 |---|---|---|
@@ -101,13 +101,13 @@ If the server starts and a browser window opens for login, you're ready to confi
 
 ## Configuration Guide
 
-> **`args` is for the package only** — instance URL, auth, credentials all go in `env` (or `environment`). This keeps args clean and makes it easy to swap instances per project.
+> **`args` is for the package only**: instance URL, auth, credentials all go in `env` (or `environment`). This keeps args clean and makes it easy to swap instances per project.
 
 > **Project-local recommended**: Use project-scoped config so each project can connect to a different ServiceNow instance.
 
 Everything below varies only inside `env`. `command`/`args` stay exactly as they were in [step 3](#3-add-the-server-to-your-mcp-client-config), whichever install path you took.
 
-### Profiles — start here
+### Profiles: start here
 
 If you touch more than one ServiceNow instance, **configure profiles rather than running a server per instance.** Name each environment as an alias and pick the active one:
 
@@ -121,15 +121,15 @@ If you touch more than one ServiceNow instance, **configure profiles rather than
 
 That one block replaces `SERVICENOW_INSTANCE_URL`, and it is what makes the rest of this guide work:
 
-- **Production is protected by omission.** An alias without `allow_writes` is read-only. `prod` above cannot be written to at all — a forgotten flag can never enable a production write.
+- **Production is protected by omission.** An alias without `allow_writes` is read-only. `prod` above cannot be written to at all, so a forgotten flag can never enable a production write.
 - **Reach another instance without restarting.** Read tools take an `instance` argument: `sn_query(instance="prod", …)` while `dev` stays active.
 - **Compare environments directly.** `compare_instances` diffs the same record across two aliases; `list_instances` reports every alias and its write flag.
 - **One browser login.** The session is shared across aliases instead of one login per server process.
-- **Writes to a non-active instance are guarded**, never silent — see [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) for the routing rules, the `confirm_instance` gate, and `${ENV}` secret references.
+- **Writes to a non-active instance are guarded**, never silent. See [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) for the routing rules, the `confirm_instance` gate, and `${ENV}` secret references.
 
 ### Single instance
 
-One instance only? Skip profiles entirely — two variables is the whole configuration:
+One instance only? Skip profiles entirely: two variables is the whole configuration:
 
 ```json
       "env": {
@@ -142,7 +142,7 @@ This form keeps working and is not deprecated; it is simply the degenerate case 
 
 ### One connection or several?
 
-Profiles put every instance behind **one** client connection, which is what almost everyone wants. If instead you need connections that are visually distinct in the client UI — a separate `snow-dev` and `snow-prd` entry — see [Naming multiple server entries](#naming-multiple-server-entries---server-name). That trades away `compare_instances`, the shared login, and the `allow_writes` gate, so choose it only for the UI separation.
+Profiles put every instance behind **one** client connection, which is what almost everyone wants. If instead you need connections that are visually distinct in the client UI (a separate `snow-dev` and `snow-prd` entry), see [Naming multiple server entries](#naming-multiple-server-entries---server-name). That trades away `compare_instances`, the shared login, and the `allow_writes` gate, so choose it only for the UI separation.
 
 ---
 
@@ -161,15 +161,15 @@ The MCP endpoint is `http://127.0.0.1:8000/mcp`; `/health` returns a lightweight
 
 ## Multi-Instance Mode (comparison + guarded single-call writes)
 
-Configure named instances (e.g. `dev` / `test` / `prod` aliases) with `SERVICENOW_INSTANCE_CONFIG` so one session can both compare across environments AND deploy to a chosen one — without switching the active instance or restarting the server. Route a single call with the `instance=<alias>` argument:
+Configure named instances (e.g. `dev` / `test` / `prod` aliases) with `SERVICENOW_INSTANCE_CONFIG` so one session can both compare across environments AND deploy to a chosen one, without switching the active instance or restarting the server. Route a single call with the `instance=<alias>` argument:
 
 - **Read-only** calls route freely: `instance=test` reads `test` while `dev` stays active.
-- **Writes** to a non-active instance are allowed but never silent. The one call must *name the target and approve it* — `instance=test confirm_instance=test confirm=approve` — and the target must have `allow_writes=true`. Only that one write is routed there; the active instance is restored immediately after. A target/confirm mismatch or a read-only target is refused with an explicit message, so a dev/test/prod mix-up cannot land on the wrong instance.
-- **The write is verified on the target.** The result echoes `target_instance` and a `landed` verdict: the tool re-reads the pushed fields on the target and returns `WRITE_NOT_LANDED` if the content did not persist (e.g. an `sp_*` Service Portal field silently dropped). "Success" means the content is confirmed present on the intended instance — not merely that the request returned 200.
+- **Writes** to a non-active instance are allowed but never silent. The one call must *name the target and approve it* (`instance=test confirm_instance=test confirm=approve`), and the target must have `allow_writes=true`. Only that one write is routed there; the active instance is restored immediately after. A target/confirm mismatch or a read-only target is refused with an explicit message, so a dev/test/prod mix-up cannot land on the wrong instance.
+- **The write is verified on the target.** The result echoes `target_instance` and a `landed` verdict: the tool re-reads the pushed fields on the target and returns `WRITE_NOT_LANDED` if the content did not persist (e.g. an `sp_*` Service Portal field silently dropped). "Success" means the content is confirmed present on the intended instance, not merely that the request returned 200.
 - `compare_instances` compares records across aliases (read-only); `list_instances` reports the configured aliases and each one's write flag.
-- Keep `prod` at `allow_writes=false` unless you deliberately intend production writes — then a forgotten flag can never enable one.
+- Keep `prod` at `allow_writes=false` unless you deliberately intend production writes; then a forgotten flag can never enable one.
 
-> For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set — commit on the source, retrieve + commit on the target in the UI — over per-record cross-instance writes; it bypasses the per-table/SP ACLs that single Table-API writes hit.
+> For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set (commit on the source, retrieve + commit on the target in the UI) over per-record cross-instance writes; it bypasses the per-table/SP ACLs that single Table-API writes hit.
 
 ```bash
 SERVICENOW_ACTIVE_INSTANCE=dev
@@ -217,9 +217,9 @@ For a single write against a non-active instance, use the guarded `instance=<ali
 
 ## Naming multiple server entries (`--server-name`)
 
-This is a different topology from the multi-instance mode above. Multi-instance = **one** connection that can reach several instances. This section = **several separate connections**, one process per instance, each pinned to its own instance — worth it only when you want dev/stg/prd visibly split apart in the client UI.
+This is a different topology from the multi-instance mode above. Multi-instance = **one** connection that can reach several instances. This section = **several separate connections**, one process per instance, each pinned to its own instance. It is worth it only when you want dev/stg/prd visibly split apart in the client UI.
 
-The catch: every entry advertises itself as `ServiceNow` by default, so the client disambiguates them by load order — `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. That numbering can shift between restarts, which makes it **untrustworthy for telling which connection is production.** Give each one a name with `--server-name`:
+The catch: every entry advertises itself as `ServiceNow` by default, so the client disambiguates them by load order: `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. That numbering can shift between restarts, which makes it **untrustworthy for telling which connection is production.** Give each one a name with `--server-name`:
 
 ```json
 {
@@ -247,7 +247,7 @@ The catch: every entry advertises itself as `ServiceNow` by default, so the clie
 
 Tool names are then pinned to `mcp_snow-dev_*` / `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` does the same thing as an env var, and the flag wins if both are set. Unset, the name stays `ServiceNow`, so existing configs keep working.
 
-**Prefer profiles when you can.** For moving between instances inside one connection, [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) is the recommended approach: only it gives you `compare_instances`, a single shared browser login, and the per-alias `allow_writes` gate. Separate processes get none of that — each one only knows its own instance, logs in on its own, and the tool package is the only thing standing between you and a production write.
+**Prefer profiles when you can.** For moving between instances inside one connection, [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) is the recommended approach: only it gives you `compare_instances`, a single shared browser login, and the per-alias `allow_writes` gate. Separate processes get none of that: each one only knows its own instance, logs in on its own, and the tool package is the only thing standing between you and a production write.
 
 ---
 
@@ -360,7 +360,7 @@ SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # Login is shared across hosts automatically (scoped per instance + user under
 # ~/.mfa_servicenow_mcp). Only set SERVICENOW_BROWSER_USER_DATA_DIR if a sandboxed
-# host remapped HOME — see the README "Login sharing" note. Do NOT set it when you
+# host remapped HOME: see the README "Login sharing" note. Do NOT set it when you
 # run multiple instances; it collapses them into one Chromium profile.
 ```
 

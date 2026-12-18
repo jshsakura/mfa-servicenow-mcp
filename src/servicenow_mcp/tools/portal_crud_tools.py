@@ -1008,7 +1008,7 @@ def align_session_for_create(
 @register_tool(
     name="manage_portal_component",
     params=ManagePortalComponentParams,
-    description="Create portal components; or edit ANY code record by sys_id — BR, notification, SI, ACL, UI, etc. action=update_code.",
+    description="Create portal components; or edit ANY code record by sys_id (BR, notification, SI, ACL, UI, etc.) action=update_code.",
     serialization="raw_dict",
     return_type=Dict[str, Any],
 )

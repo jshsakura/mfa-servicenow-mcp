@@ -2,7 +2,7 @@
 
 각 MCP 클라이언트별 상세 설정 가이드입니다. 모든 클라이언트는 동일한 MCP 서버를 사용하며, 설정 형식만 다릅니다.
 
-> **여기서 시작하세요:** 모든 플랫폼에서 기본 설치는 `uvx`입니다. `uvx`가 아예 실행되지 않는다면 — 대개 Windows Smart App Control이 원인입니다 — `pip`으로 넘어가세요. 설치 경로는 이 두 가지입니다.
+> **여기서 시작하세요:** 모든 플랫폼에서 기본 설치는 `uvx`입니다. `uvx`가 아예 실행되지 않는다면 `pip`으로 넘어가세요. 대개 Windows Smart App Control이 원인입니다. 설치 경로는 이 두 가지입니다.
 
 ---
 
@@ -33,7 +33,7 @@ uvx --with playwright playwright install chromium                               
 
 첫 명령은 클라이언트가 쓰는 것과 같은 `--with playwright` env에 서버를 미리 받아 검증하므로 첫 시작이 즉시 뜹니다. 둘째 명령은 Chromium을 받습니다(같은 revision이 표준 캐시에 있으면 재다운로드 안 함).
 
-#### uvx가 막힐 때 — `pip`
+#### uvx가 막힐 때: `pip`
 
 Windows Smart App Control은 `uvx` 실행 자체를 막습니다: uvx는 실행할 때마다 서명 없는 임시 실행 파일을 풀어놓는데, SAC가 이걸 차단하기 때문입니다. Windows 업데이트 직후 uvx가 안 되기 시작했다면 십중팔구 이 문제입니다. 대신 pip으로 설치하세요:
 
@@ -42,17 +42,17 @@ pip install mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-[python.org 인스톨러](https://www.python.org/downloads/)로 설치한 Python(서명됨, 3.10+)은 그대로 SAC를 통과합니다. 서버는 `python -m servicenow_mcp`로 실행하세요 — `servicenow-mcp` 콘솔 스크립트는 **쓰지 마세요**. pip이 만들어 주는 서명 없는 `.exe` shim이라 이것도 SAC가 막습니다.
+[python.org 인스톨러](https://www.python.org/downloads/)로 설치한 Python(서명됨, 3.10+)은 그대로 SAC를 통과합니다. 서버는 `python -m servicenow_mcp`로 실행하세요. `servicenow-mcp` 콘솔 스크립트는 **쓰지 마세요**. pip이 만들어 주는 서명 없는 `.exe` shim이라 이것도 SAC가 막습니다.
 
 > macOS/Linux에서 pip을 쓸 때 걸리는 건 하나뿐입니다. Homebrew나 배포판 기본 Python은 [PEP 668](https://peps.python.org/pep-0668/) 때문에 전역 설치를 거부합니다(`externally-managed-environment`). python.org 인스톨러를 쓰거나, 그냥 uvx를 유지하세요.
 
-**PyPI 자체가 막혀 있다면** — 사내망이 패키지 인덱스를 차단하는 경우 — uvx든 pip이든 패키지를 받아올 방법이 없습니다. IT 부서에 `pypi.org`와 `files.pythonhosted.org` 허용을 요청하거나, 사내 인덱스에 미러링해 두고 `pip install --index-url`로 받아 쓰세요.
+**PyPI 자체가 막혀 있다면**(사내망이 패키지 인덱스를 차단하는 경우) uvx든 pip이든 패키지를 받아올 방법이 없습니다. IT 부서에 `pypi.org`와 `files.pythonhosted.org` 허용을 요청하거나, 사내 인덱스에 미러링해 두고 `pip install --index-url`로 받아 쓰세요.
 
 > Windows 사용자: 단계별 안내 + 프록시/백신 관련 주의사항은 [Windows 설치 가이드](WINDOWS_INSTALL.ko.md) 참조.
 
 ### 3. MCP 클라이언트 설정에 서버 추가
 
-클라이언트 설정파일에 엔트리를 추가하세요 (별도 installer 명령 불필요). **어떤 방식으로 설치했든 `env` 블록은 동일합니다** — 위에서 고른 경로에 따라 `command`/`args`만 달라집니다:
+클라이언트 설정파일에 엔트리를 추가하세요 (별도 installer 명령 불필요). **어떤 방식으로 설치했든 `env` 블록은 동일합니다.** 위에서 고른 경로에 따라 `command`/`args`만 달라집니다:
 
 | 설치 방식 | `command` | `args` |
 |---|---|---|
@@ -105,9 +105,9 @@ python -m servicenow_mcp \
 
 > **프로젝트 로컬 설정을 권장합니다**: 프로젝트 단위로 설정하면 각 프로젝트가 서로 다른 ServiceNow 인스턴스에 연결할 수 있습니다.
 
-아래 내용은 `env` 안에서만 달라집니다. `command`/`args`는 [3단계](#3-mcp-클라이언트-설정에-서버-추가)에서 넣은 그대로 두면 됩니다 — 어떤 설치 경로를 택했든 마찬가지입니다.
+아래 내용은 `env` 안에서만 달라집니다. `command`/`args`는 [3단계](#3-mcp-클라이언트-설정에-서버-추가)에서 넣은 그대로 두면 됩니다. 어떤 설치 경로를 택했든 마찬가지입니다.
 
-### 프로파일 — 여기서 시작하세요
+### 프로파일: 여기서 시작하세요
 
 ServiceNow 인스턴스를 두 개 이상 다룬다면, **인스턴스마다 서버를 따로 띄우지 말고 프로파일을 설정하세요.** 환경마다 alias를 붙이고 active로 쓸 하나를 고르면 됩니다:
 
@@ -121,15 +121,15 @@ ServiceNow 인스턴스를 두 개 이상 다룬다면, **인스턴스마다 서
 
 이 블록 하나가 `SERVICENOW_INSTANCE_URL`을 대체하며, 이 가이드의 나머지 내용이 성립하는 전제가 됩니다:
 
-- **운영은 키를 빼는 것으로 보호됩니다.** `allow_writes`가 없는 alias는 읽기 전용입니다. 위의 `prod`에는 애초에 쓸 수 없습니다 — 플래그를 깜빡했다고 운영 쓰기가 열리는 일은 생기지 않습니다.
+- **운영은 키를 빼는 것으로 보호됩니다.** `allow_writes`가 없는 alias는 읽기 전용입니다. 위의 `prod`에는 애초에 쓸 수 없습니다. 플래그를 깜빡했다고 운영 쓰기가 열리는 일은 생기지 않습니다.
 - **재시작 없이 다른 인스턴스에 접근합니다.** 읽기 도구는 `instance` 인자를 받습니다: `dev`를 active로 둔 채 `sn_query(instance="prod", …)`.
 - **환경 간 비교를 바로 합니다.** `compare_instances`는 같은 레코드를 두 alias에서 비교하고, `list_instances`는 모든 alias와 쓰기 플래그를 보여줍니다.
 - **브라우저 로그인은 한 번.** 서버 프로세스마다 로그인하는 대신 세션을 alias들이 공유합니다.
-- **active가 아닌 인스턴스로의 쓰기는 가드됩니다** — 조용히 넘어가는 법은 없습니다. 라우팅 규칙, `confirm_instance` 게이트, `${ENV}` 시크릿 참조는 [멀티 인스턴스 모드](#멀티-인스턴스-모드-비교--가드된-단일-호출-쓰기)를 참고하세요.
+- **active가 아닌 인스턴스로의 쓰기는 가드됩니다.** 조용히 넘어가는 법은 없습니다. 라우팅 규칙, `confirm_instance` 게이트, `${ENV}` 시크릿 참조는 [멀티 인스턴스 모드](#멀티-인스턴스-모드-비교--가드된-단일-호출-쓰기)를 참고하세요.
 
 ### 단일 인스턴스
 
-인스턴스가 하나뿐이라면 프로파일은 건너뛰세요 — 변수 두 개가 설정의 전부입니다:
+인스턴스가 하나뿐이라면 프로파일은 건너뛰세요. 변수 두 개가 설정의 전부입니다:
 
 ```json
       "env": {
@@ -142,7 +142,7 @@ ServiceNow 인스턴스를 두 개 이상 다룬다면, **인스턴스마다 서
 
 ### 연결 하나로 갈지, 여러 개로 갈지
 
-프로파일은 모든 인스턴스를 **하나의** 클라이언트 연결 뒤에 둡니다. 대부분은 이걸 원합니다. 반대로 클라이언트 UI에서 눈에 띄게 구분되는 연결이 필요하다면 — `snow-dev`와 `snow-prd`를 별도 항목으로 두는 식 — [서버 엔트리 여러 개에 이름 붙이기](#서버-엔트리-여러-개에-이름-붙이기---server-name)를 보세요. 대신 `compare_instances`, 로그인 공유, `allow_writes` 게이트를 포기하게 되므로 UI 분리가 정말 필요할 때만 선택하세요.
+프로파일은 모든 인스턴스를 **하나의** 클라이언트 연결 뒤에 둡니다. 대부분은 이걸 원합니다. 반대로 클라이언트 UI에서 눈에 띄게 구분되는 연결이 필요하다면(`snow-dev`와 `snow-prd`를 별도 항목으로 두는 식) [서버 엔트리 여러 개에 이름 붙이기](#서버-엔트리-여러-개에-이름-붙이기---server-name)를 보세요. 대신 `compare_instances`, 로그인 공유, `allow_writes` 게이트를 포기하게 되므로 UI 분리가 정말 필요할 때만 선택하세요.
 
 ---
 
@@ -161,15 +161,15 @@ MCP 엔드포인트는 `http://127.0.0.1:8000/mcp`이고, `/health`는 가벼운
 
 ## 멀티 인스턴스 모드 (비교 + 가드된 단일 호출 쓰기)
 
-`SERVICENOW_INSTANCE_CONFIG`로 named instance(예: `dev` / `test` / `prod` alias)를 설정하면, 한 세션에서 환경 간 비교도 하고 **원하는 인스턴스로 배포**도 할 수 있습니다 — active 인스턴스를 바꾸거나 서버를 재시작할 필요 없이. 단일 호출에 `instance=<alias>` 인자를 넘겨 라우팅합니다.
+`SERVICENOW_INSTANCE_CONFIG`로 named instance(예: `dev` / `test` / `prod` alias)를 설정하면, 한 세션에서 환경 간 비교도 하고 **원하는 인스턴스로 배포**도 할 수 있습니다. active 인스턴스를 바꾸거나 서버를 재시작할 필요가 없습니다. 단일 호출에 `instance=<alias>` 인자를 넘겨 라우팅합니다.
 
 - **읽기 전용** 호출은 자유롭게 라우팅됩니다: `instance=test`면 active가 `dev`여도 `test`를 읽습니다.
-- **비활성 인스턴스로의 쓰기**는 허용되지만 절대 조용히 안 됩니다. 그 한 호출에서 *타깃을 명시하고 승인*해야 합니다 — `instance=test confirm_instance=test confirm=approve` — 그리고 타깃이 `allow_writes=true`여야 합니다. 딱 그 한 번의 쓰기만 라우팅되고, 직후 active가 복원됩니다. 타깃/confirm 불일치나 read-only 타깃은 명시적 메시지로 거부되므로, dev/test/prod가 섞여도 엉뚱한 인스턴스에 안 씁니다.
+- **비활성 인스턴스로의 쓰기**는 허용되지만 절대 조용히 안 됩니다. 그 한 호출에서 *타깃을 명시하고 승인*해야 합니다(`instance=test confirm_instance=test confirm=approve`). 그리고 타깃이 `allow_writes=true`여야 합니다. 딱 그 한 번의 쓰기만 라우팅되고, 직후 active가 복원됩니다. 타깃/confirm 불일치나 read-only 타깃은 명시적 메시지로 거부되므로, dev/test/prod가 섞여도 엉뚱한 인스턴스에 안 씁니다.
 - **쓰기는 타깃에서 검증됩니다.** 결과에 `target_instance`와 `landed` 판정이 실립니다: 툴이 푸시한 필드를 타깃에서 재조회해, 내용이 안 남았으면(예: `sp_*` Service Portal 필드 silent drop) `WRITE_NOT_LANDED`를 반환합니다. "성공"은 요청이 200을 받은 게 아니라 **의도한 인스턴스에 내용이 실제로 있음이 확인**됐다는 뜻입니다.
 - `compare_instances`는 alias 간 레코드를 read-only로 비교하고, `list_instances`는 설정된 alias와 각자의 쓰기 플래그를 보여줍니다.
-- `prod`는 의도적으로 운영 쓰기를 하려는 게 아니면 `allow_writes=false`로 두세요 — 그러면 플래그를 깜빡해도 운영 쓰기가 절대 열리지 않습니다.
+- `prod`는 의도적으로 운영 쓰기를 하려는 게 아니면 `allow_writes=false`로 두세요. 그러면 플래그를 깜빡해도 운영 쓰기가 절대 열리지 않습니다.
 
-> **다수** 레코드 승격(특히 Service Portal / scoped 테이블)은 레코드별 cross-instance 쓰기보다 Update Set을 쓰세요 — 소스에서 commit, 타깃 UI에서 retrieve + commit. 단일 Table-API 쓰기가 걸리는 per-table/SP ACL을 우회합니다.
+> **다수** 레코드 승격(특히 Service Portal / scoped 테이블)은 레코드별 cross-instance 쓰기보다 Update Set을 쓰세요(소스에서 commit, 타깃 UI에서 retrieve + commit). 단일 Table-API 쓰기가 걸리는 per-table/SP ACL을 우회합니다.
 
 ```bash
 SERVICENOW_ACTIVE_INSTANCE=dev
@@ -217,9 +217,9 @@ MCP 클라이언트 `env` 블록에서 인스턴스별 자격증명 (alias마다
 
 ## 서버 엔트리 여러 개에 이름 붙이기 (`--server-name`)
 
-위의 멀티 인스턴스 모드와는 구성 자체가 다릅니다. 멀티 인스턴스는 **하나의** 연결로 여러 인스턴스를 오가는 방식이고, 이 섹션은 **연결을 여러 개** 두는 방식입니다 — 인스턴스마다 프로세스 하나, 각각 자기 인스턴스에 고정됩니다. 클라이언트 UI에서 dev/stg/prd를 눈에 띄게 갈라놓고 싶을 때만 의미가 있습니다.
+위의 멀티 인스턴스 모드와는 구성 자체가 다릅니다. 멀티 인스턴스는 **하나의** 연결로 여러 인스턴스를 오가는 방식이고, 이 섹션은 **연결을 여러 개** 두는 방식입니다. 인스턴스마다 프로세스가 하나이고, 각각 자기 인스턴스에 고정됩니다. 클라이언트 UI에서 dev/stg/prd를 눈에 띄게 갈라놓고 싶을 때만 의미가 있습니다.
 
-문제는 이겁니다. 모든 엔트리가 기본적으로 자신을 `ServiceNow`라고 알리기 때문에, 클라이언트는 로드 순서로 구분합니다 — `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. 이 번호는 재시작할 때마다 바뀔 수 있어서 **어느 연결이 운영인지 판단하는 근거로 삼을 수 없습니다.** `--server-name`으로 각각에 이름을 주세요:
+문제는 이겁니다. 모든 엔트리가 기본적으로 자신을 `ServiceNow`라고 알리기 때문에, 클라이언트는 로드 순서로 구분합니다: `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. 이 번호는 재시작할 때마다 바뀔 수 있어서 **어느 연결이 운영인지 판단하는 근거로 삼을 수 없습니다.** `--server-name`으로 각각에 이름을 주세요:
 
 ```json
 {
@@ -247,7 +247,7 @@ MCP 클라이언트 `env` 블록에서 인스턴스별 자격증명 (alias마다
 
 그러면 도구 이름이 `mcp_snow-dev_*` / `mcp_snow-prd_*`로 고정됩니다. 환경변수 `SERVICENOW_MCP_SERVER_NAME`도 같은 역할을 하며, 둘 다 설정되면 플래그가 우선합니다. 아무것도 지정하지 않으면 이름은 `ServiceNow` 그대로라 기존 설정은 계속 동작합니다.
 
-**가능하면 프로파일 방식을 쓰세요.** 하나의 연결 안에서 인스턴스를 오가는 용도라면 [멀티 인스턴스 모드](#멀티-인스턴스-모드-비교--가드된-단일-호출-쓰기)가 권장 경로입니다: `compare_instances`, 브라우저 로그인 공유, alias별 `allow_writes` 가드는 이쪽에서만 얻을 수 있습니다. 프로세스를 나누면 이 중 어느 것도 못 씁니다 — 각 프로세스는 자기 인스턴스만 알고, 로그인도 따로 하며, 운영 쓰기를 막아주는 건 툴 패키지 설정 하나뿐입니다.
+**가능하면 프로파일 방식을 쓰세요.** 하나의 연결 안에서 인스턴스를 오가는 용도라면 [멀티 인스턴스 모드](#멀티-인스턴스-모드-비교--가드된-단일-호출-쓰기)가 권장 경로입니다: `compare_instances`, 브라우저 로그인 공유, alias별 `allow_writes` 가드는 이쪽에서만 얻을 수 있습니다. 프로세스를 나누면 이 중 어느 것도 못 씁니다. 각 프로세스는 자기 인스턴스만 알고, 로그인도 따로 하며, 운영 쓰기를 막아주는 건 툴 패키지 설정 하나뿐입니다.
 
 ---
 
@@ -359,7 +359,7 @@ SERVICENOW_USERNAME = "your-username"
 SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # 로그인은 호스트 간 자동 공유됩니다 (~/.mfa_servicenow_mcp 아래 인스턴스+유저 단위로 분리).
-# SERVICENOW_BROWSER_USER_DATA_DIR는 샌드박스 호스트가 HOME을 리매핑한 경우에만 설정 —
+# SERVICENOW_BROWSER_USER_DATA_DIR는 샌드박스 호스트가 HOME을 리매핑한 경우에만 설정합니다.
 # README "로그인 공유" 항목 참고. 인스턴스를 여러 개 돌릴 땐 설정하지 마세요;
 # 모든 인스턴스가 Chromium 프로필 하나에 묶입니다.
 ```

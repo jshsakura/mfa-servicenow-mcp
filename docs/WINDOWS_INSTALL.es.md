@@ -4,7 +4,7 @@
 
 - **Smart App Control bloquea `uvx`** → cambia a **pip** (Paso 1b). Es con diferencia el fallo más habitual en Windows, y suele aparecer de golpe justo después de una actualización de Windows.
 
-Si **PyPI es inaccesible** —una red corporativa que bloquea el índice de paquetes por completo—, ninguna de las dos vías podrá descargar nada. Pide a tu departamento de IT que ponga `pypi.org` y `files.pythonhosted.org` en la lista de permitidos, o que replique el paquete en un índice interno al que puedas apuntar con `pip install --index-url`.
+Si **PyPI es inaccesible** (una red corporativa que bloquea el índice de paquetes por completo), ninguna de las dos vías podrá descargar nada. Pide a tu departamento de IT que ponga `pypi.org` y `files.pythonhosted.org` en la lista de permitidos, o que replique el paquete en un índice interno al que puedas apuntar con `pip install --index-url`.
 
 ---
 
@@ -46,7 +46,7 @@ uvx --with playwright playwright install chromium
 
 ---
 
-## Paso 1b: Smart App Control bloquea uvx — instala con pip
+## Paso 1b: si Smart App Control bloquea uvx, instala con pip
 
 ### Qué vas a ver
 
@@ -376,7 +376,7 @@ Clientes JSON (Claude Desktop, AntiGravity):
 }
 ```
 
-Clientes TOML (Codex) — añádelo dentro del array `args`:
+Clientes TOML (Codex): añádelo dentro del array `args`:
 ```toml
 "--tool-package", "standard",
 ```
@@ -392,7 +392,7 @@ $env:Path += ";$env:USERPROFILE\.local\bin"
 ```
 
 ### uvx se encuentra, pero no se ejecuta nada / «bloqueado por tu administrador» / dejó de funcionar tras una actualización de Windows
-→ Esto es **Smart App Control**, no una instalación rota. uvx descomprime un ejecutable temporal sin firmar en cada ejecución y SAC se niega a ejecutarlo. Cambia a la vía de pip del [Paso 1b](#paso-1b-smart-app-control-bloquea-uvx--instala-con-pip). No desactives SAC: es un cambio sin retorno que solo puedes deshacer reinstalando Windows.
+→ Esto es **Smart App Control**, no una instalación rota. uvx descomprime un ejecutable temporal sin firmar en cada ejecución y SAC se niega a ejecutarlo. Cambia a la vía de pip del [Paso 1b](#paso-1b-si-smart-app-control-bloquea-uvx-instala-con-pip). No desactives SAC: es un cambio sin retorno que solo puedes deshacer reinstalando Windows.
 
 ### La instalación con pip funcionó, pero `servicenow-mcp` sigue sin arrancar
 → Estás topándote con el shim `servicenow-mcp.exe` generado por pip, que no está firmado y SAC bloquea igual que hacía con uvx. Llama al módulo en su lugar: `python -m servicenow_mcp`. Actualiza también la configuración de tu cliente MCP a `"command": "python"`, `"args": ["-m", "servicenow_mcp"]`.

@@ -6,8 +6,8 @@ slug: workflow_management
 
 This document covers two workflow engines exposed by the MCP server:
 
-1. **Legacy Workflow** (`wf_workflow`) — driven by the `manage_workflow` action router below.
-2. **Flow Designer** (`sys_hub_flow`) — unified `manage_flow_designer` tool with action dispatch. Read-only in every package (`list` / `get_detail` / `get_executions` / `compare`, plus the action-source reads); the write actions were withdrawn. Action/SubFlow/Playbook tables are documented in the [Flow Designer table map](#flow-designer-table-map).
+1. **Legacy Workflow** (`wf_workflow`): driven by the `manage_workflow` action router below.
+2. **Flow Designer** (`sys_hub_flow`): unified `manage_flow_designer` tool with action dispatch. Read-only in every package (`list` / `get_detail` / `get_executions` / `compare`, plus the action-source reads); the write actions were withdrawn. Action/SubFlow/Playbook tables are documented in the [Flow Designer table map](#flow-designer-table-map).
 
 If you are not sure which engine a process uses, start with `manage_flow_designer(action="list")` (modern instances) and fall back to `manage_workflow(action="list")` for legacy `wf_workflow` records.
 
@@ -220,17 +220,17 @@ result = manage_workflow({"action": "reorder_activities",
 Flow Designer (`sys_hub_flow`) is the modern successor to legacy workflows. The MCP server exposes a screen-fidelity read plus a verified edit surface (conditions, action inputs, properties, copy, activate) via the processflow API, gated by tool package. The one thing it will **not** fake is publish: snapshot recompile is editor-gated, so the tool returns a manual-publish instruction instead of a false success. Raw Table-API writes to `sys_hub_*` are blocked (guard G6) because they corrupt flow snapshots.
 
 ### `manage_flow_designer` (unified)
-Single composite tool with action dispatch. Replaces the previous 6 standalone flow tools (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`). Action enum is read-only in every package — write actions were removed; edit flows in the Flow Designer UI.
+Single composite tool with action dispatch. Replaces the previous 6 standalone flow tools (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`). Action enum is read-only in every package. Write actions were removed; edit flows in the Flow Designer UI.
 
 Read actions (available in `standard`):
-- `action="read"` (v1.18.6) — the **screen-fidelity** read: one ordered, If/Else-nested step tree (actions + logic + subflows merged by execution order), conditions **decoded to human-readable text**, data pills resolved to their producing-step labels, and custom Action types with their Script bodies. Cycle/missing-uid guarded. ~18K tokens for a 142-node flow (vs ~130K before) — start here to understand a flow.
-- `action="read_action"` — read a single custom Action definition's Script body. Key params: `flow_id` or `action_ref` (sys_id or exact name/internal_name).
-- `action="list"` — search flows/subflows. Key params: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
-- `action="get_detail"` — flow metadata + optional heavy sections. Key params: `flow_id` (required), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
-- `action="get_executions"` — runtime history (filters) or single execution detail. Key params: `context_id` (single mode), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id or record number), `source_table` (default `task`; needed for custom tables outside task), `errors_only`, `limit`/`offset`. Any one filter is enough; `flow_id` is not required.
-- `action="compare"` — diff two flows by `flow_id_a`/`flow_id_b` or `name_a`/`name_b`. Reports structural diff, subflow bindings, trigger differences. Preferred over calling `get_detail` twice.
+- `action="read"` (v1.18.6): the **screen-fidelity** read: one ordered, If/Else-nested step tree (actions + logic + subflows merged by execution order), conditions **decoded to human-readable text**, data pills resolved to their producing-step labels, and custom Action types with their Script bodies. Cycle/missing-uid guarded. ~18K tokens for a 142-node flow (vs ~130K before). Start here to understand a flow.
+- `action="read_action"`: read a single custom Action definition's Script body. Key params: `flow_id` or `action_ref` (sys_id or exact name/internal_name).
+- `action="list"`: search flows/subflows. Key params: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
+- `action="get_detail"`: flow metadata + optional heavy sections. Key params: `flow_id` (required), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
+- `action="get_executions"`: runtime history (filters) or single execution detail. Key params: `context_id` (single mode), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id or record number), `source_table` (default `task`; needed for custom tables outside task), `errors_only`, `limit`/`offset`. Any one filter is enough; `flow_id` is not required.
+- `action="compare"`: diff two flows by `flow_id_a`/`flow_id_b` or `name_a`/`name_b`. Reports structural diff, subflow bindings, trigger differences. Preferred over calling `get_detail` twice.
 
-Write actions are withdrawn. `manage_flow_designer` reads and analyses flows; it does not change them — edit in the Flow Designer UI. A flow edit PUTs the whole processflow payload back, and this tool models that internal format only partially: a pill missing from `label_cache` gave a condition that read correctly over the API and was **empty on screen**, and every save becomes an update-set entry that ships. The handlers were removed with them; `git log` on `flow_tools.py` carries the reasoning.
+Write actions are withdrawn. `manage_flow_designer` reads and analyses flows; it does not change them. Edit in the Flow Designer UI. A flow edit PUTs the whole processflow payload back, and this tool models that internal format only partially: a pill missing from `label_cache` gave a condition that read correctly over the API and was **empty on screen**, and every save becomes an update-set entry that ships. The handlers were removed with them; `git log` on `flow_tools.py` carries the reasoning.
 
 **Who edits in the UI: the agent.** "Edit in the Flow Designer UI" does not mean handing the work back to the user. The agent builds and edits the flow itself by driving Workflow Studio in the debug browser (`act_in_debug_window`); Workflow Studio writes its own payload, so the `label_cache` gap above cannot occur. After every save it reads the result back with `get_detail` and checks on `sys_update_xml` which update set captured it. See the `flow-designer-build` skill.
 
@@ -245,7 +245,7 @@ Write actions are withdrawn. `manage_flow_designer` reads and analyses flows; it
 
 ### Read-only Bias
 
-Flow modifications carry the highest risk in this codebase — corrupting a published flow can break automation across the instance. Default to read actions, gate writes behind explicit user confirmation, and prefer `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` to verify behavior before any change.
+Flow modifications carry the highest risk in this codebase: corrupting a published flow can break automation across the instance. Default to read actions, gate writes behind explicit user confirmation, and prefer `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` to verify behavior before any change.
 
 ## Common Activity Types
 

@@ -12,7 +12,7 @@ MFA を最優先する ServiceNow MCP サーバー。実際のブラウザ（Pla
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-live-blue?logo=github)](https://jshsakura.github.io/mfa-servicenow-mcp/)
 
 > [!WARNING]
-> **個人利用を目的に構築されています — 自己責任でご利用ください。** 本プロジェクトは主に作者自身のワークフローのために作成されました。リスクは積極的に最小化されています（読み取り専用のデフォルト、書き込みガード、ドライラン・プレビュー、すべての書き込みに対する `confirm='approve'` ゲート）が、それでも **稼働中の ServiceNow インスタンス** に対して動作します。あなたのインスタンス上での挙動については、あなた自身が全責任を負います。**いかなる種類の保証もなく「現状のまま」** 提供されます（Apache-2.0、[LICENSE](LICENSE) を参照）。ツールを承認する前に、それが何をするのかを確認してください。
+> **個人利用を目的に構築されています。自己責任でご利用ください。** 本プロジェクトは主に作者自身のワークフローのために作成されました。リスクは積極的に最小化されています（読み取り専用のデフォルト、書き込みガード、ドライラン・プレビュー、すべての書き込みに対する `confirm='approve'` ゲート）が、それでも **稼働中の ServiceNow インスタンス** に対して動作します。あなたのインスタンス上での挙動については、あなた自身が全責任を負います。**いかなる種類の保証もなく「現状のまま」** 提供されます（Apache-2.0、[LICENSE](LICENSE) を参照）。ツールを承認する前に、それが何をするのかを確認してください。
 
 ---
 
@@ -55,14 +55,14 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
-**更新するとき** — uvx は最後にダウンロードしたバージョンをキャッシュして再利用し続けるため、新しいリリースは `--refresh` で明示的に引き寄せる必要があります:
+**更新するとき**：uvx は最後にダウンロードしたバージョンをキャッシュして再利用し続けるため、新しいリリースは `--refresh` で明示的に引き寄せる必要があります:
 
 ```bash
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium     # Playwright が上がると新しい Chromium ビルドが必要になります
 ```
 
-#### uvx がブロックされる場合 — `pip`
+#### uvx がブロックされる場合：`pip`
 
 Windows の Smart App Control が有効だと、uvx はそもそも起動できません。uvx は実行のたびに署名のない一時実行ファイルを展開するため、SAC がそれをブロックします。Windows Update の直後に突然 uvx が動かなくなった場合、原因はほぼこれです。そのときは pip を使ってください:
 
@@ -78,13 +78,13 @@ pip install --upgrade mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-[python.org のインストーラー](https://www.python.org/downloads/)（署名済み、3.10 以上）で入れた Python なら、そのまま SAC を通過します。起動には `servicenow-mcp` コンソールスクリプトではなく `python -m servicenow_mcp` を使ってください — コンソールスクリプトは pip が生成する署名のない `.exe` ラッパーで、これも SAC にブロックされます。
+[python.org のインストーラー](https://www.python.org/downloads/)（署名済み、3.10 以上）で入れた Python なら、そのまま SAC を通過します。起動には `servicenow-mcp` コンソールスクリプトではなく `python -m servicenow_mcp` を使ってください。コンソールスクリプトは pip が生成する署名のない `.exe` ラッパーで、これも SAC にブロックされます。
 
 > mac/Linux で pip を使う場合の唯一の注意点は、Homebrew やディストリビューション付属の Python が [PEP 668](https://peps.python.org/pep-0668/) によりグローバルインストールを拒否すること（`externally-managed-environment`）です。python.org のインストーラーを使うか、素直に uvx にとどまってください。
 
 どちらの経路でも、Chromium を **先に** インストールしておくことが重要です。最初のツール呼び出しまで先送りすると、約 150 MB のダウンロードが MCP ホストのハンドシェイク期限と競合し、`connection closed` として表面化します。
 
-> **ガイド付きセットアップ。** フラグなしで `servicenow-mcp setup`（pip の場合は `python -m servicenow_mcp setup`）を実行すると、番号付きメニューでガイドされます（クライアントと認証タイプを番号または名前で選択 — 自由入力の推測は不要）。英語または韓国語に対応します（ロケールから自動検出。`SERVICENOW_MCP_LANG=ko|en` で強制可能）。
+> **ガイド付きセットアップ。** フラグなしで `servicenow-mcp setup`（pip の場合は `python -m servicenow_mcp setup`）を実行すると、番号付きメニューでガイドされます（クライアントと認証タイプを番号または名前で選択するので、自由入力の推測は不要）。英語または韓国語に対応します（ロケールから自動検出。`SERVICENOW_MCP_LANG=ko|en` で強制可能）。
 
 ### 2. MCP クライアントの設定
 
@@ -101,7 +101,7 @@ python -m playwright install chromium
 
 インスタンスが 1 つだけなら、これで完了です。
 
-**Claude Code** — `.mcp.json`（プロジェクトルート）/ `~/.claude.json`（グローバル）:
+**Claude Code**：`.mcp.json`（プロジェクトルート）/ `~/.claude.json`（グローバル）:
 
 ```json
 {
@@ -118,14 +118,14 @@ python -m playwright install chromium
 }
 ```
 
-pip でインストールした場合は `command` / `args` をこう差し替えるだけです — 残りはそのままです:
+pip でインストールした場合は `command` / `args` をこう差し替えるだけです。残りはそのままです:
 
 ```json
       "command": "python",
       "args": ["-m", "servicenow_mcp"],
 ```
 
-**Codex** — `.codex/config.toml`（プロジェクト）/ `~/.codex/config.toml`（グローバル）:
+**Codex**：`.codex/config.toml`（プロジェクト）/ `~/.codex/config.toml`（グローバル）:
 
 ```toml
 [mcp_servers.servicenow]
@@ -138,7 +138,7 @@ SERVICENOW_INSTANCE_URL = "https://your-instance.service-now.com"
 SERVICENOW_AUTH_TYPE = "browser"
 ```
 
-**OpenCode** — `opencode.json`（プロジェクトルート）:
+**OpenCode**：`opencode.json`（プロジェクトルート）:
 
 ```json
 {
@@ -159,7 +159,7 @@ SERVICENOW_AUTH_TYPE = "browser"
 
 その他のクライアント（Cursor、VS Code、Antigravity、Zed など）と完全な環境変数オプション（認証タイプ、ツールパッケージ）は [MCP Client Configuration](https://github.com/jshsakura/mfa-servicenow-mcp#mcp-client-configuration) にあります。
 
-その後、クライアントを再起動してください。最初のブラウザツール呼び出しで、Okta/Entra ID/SAML/MFA ログイン用のウィンドウが開きます。セッションは永続化されます — 毎回再ログインする必要はありません。
+その後、クライアントを再起動してください。最初のブラウザツール呼び出しで、Okta/Entra ID/SAML/MFA ログイン用のウィンドウが開きます。セッションは永続化されるので、毎回再ログインする必要はありません。
 
 #### マルチインスタンス（dev / test / prod）
 
@@ -174,19 +174,19 @@ dev / test / prod をまとめて扱うなら、**サーバーを複数立ち上
 
 `SERVICENOW_INSTANCE_URL` の位置に alias のリストが入るだけで、`command` / `args` はそのままです。これにより:
 
-- **本番の保護がデフォルト** — `allow_writes` を与えていない alias は読み取り専用です。上の例の `prod` には一切書き込めません。
-- **再起動なしで別インスタンスを参照** — `sn_query(instance="prod", ...)` のように、読み取り系ツールに `instance` を渡すだけです。
-- **インスタンス間の比較** — `compare_instances` で dev と prod の同じコンポーネントを直接突き合わせられます。
-- **ログインは 1 回** — ブラウザセッションを alias 間で共有します。
+- **本番の保護がデフォルト**：`allow_writes` を与えていない alias は読み取り専用です。上の例の `prod` には一切書き込めません。
+- **再起動なしで別インスタンスを参照**：`sn_query(instance="prod", ...)` のように、読み取り系ツールに `instance` を渡すだけです。
+- **インスタンス間の比較**：`compare_instances` で dev と prod の同じコンポーネントを直接突き合わせられます。
+- **ログインは 1 回**：ブラウザセッションを alias 間で共有します。
 
-完全なルール（書き込みルーティング、ゲート、`${ENV}` 参照）は [複数のインスタンス（dev / test / prod）— 2 つのアプローチ](#プロファイル-vs-マルチプロセス) にあります。クライアントの画面上で接続を見た目から分けたい場合にだけ、そこの **B. マルチプロセス** を参照してください。
+完全なルール（書き込みルーティング、ゲート、`${ENV}` 参照）は [複数のインスタンス（dev / test / prod）：2 つのアプローチ](#プロファイル-vs-マルチプロセス) にあります。クライアントの画面上で接続を見た目から分けたい場合にだけ、そこの **B. マルチプロセス** を参照してください。
 
 > AI に任せたいですか？ Claude Code / Cursor / Codex などに以下を貼り付けてください:
 > `Install and configure mfa-servicenow-mcp following https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs/llm-setup.md`
 
 ### 企業ネットワークにインストールを阻まれる場合
 
-TLS インスペクションを行うプロキシ（Zscaler など）や PyPI 自体がブロックされている環境には別の経路があります — [Install (offline / corporate)](#install-offline--corporate) を参照してください。
+TLS インスペクションを行うプロキシ（Zscaler など）や PyPI 自体がブロックされている環境には別の経路があります。[Install (offline / corporate)](#install-offline--corporate) を参照してください。
 
 ---
 
@@ -194,20 +194,20 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 
 - MFA/SSO 環境向けの **ブラウザ認証**（Okta、Entra ID、SAML、MFA）
 - **4 つの認証モード**: Browser、Basic、OAuth、API Key
-- **82 個の登録済みツール** と **6 つのアクティブなパッケージプロファイル**、加えて無効化用の `none` — 最小限の読み取り専用から幅広いバンドル CRUD まで
+- **82 個の登録済みツール** と **6 つのアクティブなパッケージプロファイル**、加えて無効化用の `none`（最小限の読み取り専用から幅広いバンドル CRUD まで）
 - 安全ゲート、サブエージェント委譲、検証済みパイプラインを備えた **4 個のワークフロースキル**
-- **Streamable HTTP トランスポート** — デフォルトとして stdio を維持しつつ、HTTP 対応クライアントやブリッジ向けに `/mcp` を公開可能
+- **Streamable HTTP トランスポート**：デフォルトとして stdio を維持しつつ、HTTP 対応クライアントやブリッジ向けに `/mcp` を公開可能
 - HTML レポート、相互参照グラフ、デッドコード検出、自動生成されるドメイン知識を備えた **ローカルソース監査**
-- **ディスク上の信頼できる関係グラフ** — `_graph.json`（widget→Angular Provider、ライブ M2M 由来）と `_page_graph.json`（page→widget、`sp_instance` 由来）により、LLM はインスタンスへ再クエリすることなくオフラインで依存関係の質問に答えられます
-- **増分同期**（`incremental=True`）— 前回の同期以降に変更されたレコードのみを再ダウンロード（`sys_updated_on` ウォーターマーク）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
-- `download_app_sources` における **スコープ横断の依存関係自動解決** — アプリが参照する global スコープの Script Include、Widget、Angular Provider、UI Macro を取得し、ローカルバンドルを分析用に自己完結させます
-- **添付ファイルのダウンロード**（`download_attachment`）— 添付ファイルをローカルに保存して `saved_path` を返します。小さなファイルには短期間有効な MCP `ResourceLink` も付くため、分離されたクライアントは初回の LLM コンテキストへ base64 を入れず、必要な時だけ binary resource として取得できます
-- **定型コードなしの Excel**（`manage_workbook`）— シート一覧・行読み取り・正規表現検索で管理台帳を照会し、データ仕様を渡すだけで書式（ヘッダー・罫線・折り返し）はサーバー側が適用してシートを生成、会社の様式は**コピーに**値とスクリーンショットを差し込みます。検収確認書や引き継ぎ資料のための機能で、元の様式は入力として扱われ上書きされません
-- すべての書き込みツールでの **ドライラン・プレビュー**（`dry_run=True`）— 副作用が発生する前に、フィールド単位の差分、依存関係の数、精度に関する注記を返します。読み取り専用 API を使用し、すべての認証モードで動作します。
+- **ディスク上の信頼できる関係グラフ**：`_graph.json`（widget→Angular Provider、ライブ M2M 由来）と `_page_graph.json`（page→widget、`sp_instance` 由来）により、LLM はインスタンスへ再クエリすることなくオフラインで依存関係の質問に答えられます
+- **増分同期**（`incremental=True`）：前回の同期以降に変更されたレコードのみを再ダウンロード（`sys_updated_on` ウォーターマーク）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
+- `download_app_sources` における **スコープ横断の依存関係自動解決**：アプリが参照する global スコープの Script Include、Widget、Angular Provider、UI Macro を取得し、ローカルバンドルを分析用に自己完結させます
+- **添付ファイルのダウンロード**（`download_attachment`）：添付ファイルをローカルに保存して `saved_path` を返します。小さなファイルには短期間有効な MCP `ResourceLink` も付くため、分離されたクライアントは初回の LLM コンテキストへ base64 を入れず、必要な時だけ binary resource として取得できます
+- **定型コードなしの Excel**（`manage_workbook`）：シート一覧・行読み取り・正規表現検索で管理台帳を照会し、データ仕様を渡すだけで書式（ヘッダー・罫線・折り返し）はサーバー側が適用してシートを生成、会社の様式は**コピーに**値とスクリーンショットを差し込みます。検収確認書や引き継ぎ資料のための機能で、元の様式は入力として扱われ上書きされません
+- すべての書き込みツールでの **ドライラン・プレビュー**（`dry_run=True`）：副作用が発生する前に、フィールド単位の差分、依存関係の数、精度に関する注記を返します。読み取り専用 API を使用し、すべての認証モードで動作します。
 - `confirm='approve'` による安全な書き込み確認
 - ペイロードの安全上限、フィールド単位の切り詰め、レスポンス全体の予算（200K 文字）
 - 一時的なネットワークエラーに対するバックオフ付きリトライ
-- core、standard、service desk、portal developer、platform developer 向けのツールパッケージ — 上級ユーザー向けに `full` も利用可能（[warning](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md) を参照）
+- core、standard、service desk、portal developer、platform developer 向けのツールパッケージ。上級ユーザー向けに `full` も利用可能（[warning](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md) を参照）
 - 開発者の生産性ツール: アクティビティ追跡、未コミットの変更、依存関係マッピング、日次サマリー
 - ServiceNow のコアなアーティファクトテーブルの完全なカバレッジ（[Supported Tables](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables) を参照）
 - 自動タグ付け、PyPI への公開、Docker マルチプラットフォームビルドを備えた CI/CD
@@ -252,11 +252,11 @@ PyPI 自体が完全にブロックされている場合、uvx も pip もパッ
 
 ### TLS インスペクションを行うプロキシ配下でのインストール（Zscaler など）
 
-PyPI には **到達できる** ものの、TLS インスペクションを行うプロキシが HTTPS を再署名するためインストールやランタイム呼び出しが `SSL: CERTIFICATE_VERIFY_FAILED` で失敗する場合に、これを使用します。プロキシのルート CA を **OS のトラストストアに登録するだけでは不十分** です — Python（`pip`、`requests`、`httpx`）、`curl_cffi`、Playwright はそれぞれ独自の CA バンドル（certifi / libcurl / node）を同梱しており、環境変数で証明書を指し示さない限り OS ストアを無視します。
+PyPI には **到達できる** ものの、TLS インスペクションを行うプロキシが HTTPS を再署名するためインストールやランタイム呼び出しが `SSL: CERTIFICATE_VERIFY_FAILED` で失敗する場合に、これを使用します。プロキシのルート CA を **OS のトラストストアに登録するだけでは不十分** です。Python（`pip`、`requests`、`httpx`）、`curl_cffi`、Playwright はそれぞれ独自の CA バンドル（certifi / libcurl / node）を同梱しており、環境変数で証明書を指し示さない限り OS ストアを無視します。
 
 **1. プロキシのルート CA を PEM ファイルとして入手** します（IT に依頼するか、OS のキーチェーンからエクスポート）。`/etc/ssl/zscaler-root.pem`（Windows: `C:\certs\zscaler-root.pem`）に配置されると仮定します。
 
-**2. インストール** — インストーラーに証明書を指定します:
+**2. インストール**：インストーラーに証明書を指定します:
 
 ```bash
 pip install --cert /etc/ssl/zscaler-root.pem mfa-servicenow-mcp
@@ -269,7 +269,7 @@ uvx を好みますか？ `uv` は OS のトラストストア（プロキシ CA
 UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 ```
 
-**3. ランタイム — MCP クライアントの `env` に CA パスを設定します。** わかりにくい点: 稼働中の ServiceNow 呼び出しは **curl_cffi（libcurl）** を経由し、これは `REQUESTS_CA_BUNDLE` *ではなく* `CURL_CA_BUNDLE` を読み取ります。すべてのレイヤーがプロキシを信頼するよう、これらをすべて設定してください:
+**3. ランタイム：MCP クライアントの `env` に CA パスを設定します。** わかりにくい点: 稼働中の ServiceNow 呼び出しは **curl_cffi（libcurl）** を経由し、これは `REQUESTS_CA_BUNDLE` *ではなく* `CURL_CA_BUNDLE` を読み取ります。すべてのレイヤーがプロキシを信頼するよう、これらをすべて設定してください:
 
 ```json
 {
@@ -292,7 +292,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 | Env var | Layer it fixes |
 |---------|----------------|
-| `CURL_CA_BUNDLE` | **curl_cffi / libcurl — 実際の ServiceNow API + ブラウザログインのプローブ呼び出し** |
+| `CURL_CA_BUNDLE` | **curl_cffi / libcurl：実際の ServiceNow API + ブラウザログインのプローブ呼び出し** |
 | `REQUESTS_CA_BUNDLE` | `requests`（OAuth / API キーのトークン呼び出し、フォールバック HTTP パス） |
 | `SSL_CERT_FILE` | Python 標準ライブラリの `ssl` / `httpx` / `uv` |
 | `NODE_EXTRA_CA_CERTS` | Playwright の Chromium ダウンロード |
@@ -300,7 +300,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 完全にインスペクションされたネットワークでは、プロキシがすべてのホストを再署名するため、単一のプロキシルート PEM ですべての HTTPS をカバーできます。一部のホストがプロキシを **バイパス** する場合は、プロキシルートと certifi のバンドル（`python -m certifi` がパスを表示します）を 1 つの PEM に連結し、環境変数をそれに向けてください。
 
-> どうしても PEM を入手できない場合の最終手段: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` は **インストールのみ** で検証をスキップします — ランタイムの ServiceNow 呼び出しには何の効果もなく、それらは依然として `CURL_CA_BUNDLE` を必要とします。証明書パスを優先してください。`--trusted-host` はセキュリティ制御を無効化します。
+> どうしても PEM を入手できない場合の最終手段: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` は **インストールのみ** で検証をスキップします。ランタイムの ServiceNow 呼び出しには何の効果もなく、それらは依然として `CURL_CA_BUNDLE` を必要とします。証明書パスを優先してください。`--trusted-host` はセキュリティ制御を無効化します。
 
 ## MCP Client Configuration
 
@@ -323,22 +323,22 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 各クライアントのコピー＆ペースト設定: **[Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md)**
 
-> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` は任意です — MFA ログインフォームを事前入力します。Windows では、これらをシステム環境変数として設定してください。
+> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` は任意です。MFA ログインフォームを事前入力します。Windows では、これらをシステム環境変数として設定してください。
 
 #### プロファイル vs マルチプロセス
 
-上記の例は単一インスタンスです — それがデフォルトのままです。インスタンスが 2 つ以上ある場合は進め方が 2 通りあり、**設定を書き始める前にどちらかを決めておく価値があります:**
+上記の例は単一インスタンスです。それがデフォルトのままです。インスタンスが 2 つ以上ある場合は進め方が 2 通りあり、**設定を書き始める前にどちらかを決めておく価値があります:**
 
 | | **A. プロファイル**（推奨） | **B. マルチプロセス** |
 |---|---|---|
 | サーバープロセス | 1 つ | インスタンスごとに 1 つ |
 | クライアントから見える接続 | 1 つ | 3 つ |
 | インスタンスの選択 | 呼び出しごとに `instance="test"` | プロセスに固定 |
-| インスタンス間の比較 | **可能**（`compare_instances`） | 不可 — プロセス同士は互いを知りません |
+| インスタンス間の比較 | **可能**（`compare_instances`） | 不可（プロセス同士は互いを知りません） |
 | ブラウザログイン | 1 つのセッションを共有 | プロセスごとに 1 回ログイン |
 | 書き込みの制御 | エイリアスごとの `allow_writes` | プロセスごとの設定 |
 
-**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです — prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較とログイン 1 回で済むのは A だけです。
+**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです。prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較とログイン 1 回で済むのは A だけです。
 
 **B を選ぶのは、クライアントの UI 上で接続が目に見えて分かれている必要がある場合だけです。** ツール名が `mcp_snow-prd_*` として現れるため、人間が一目で見分けられます。その代償はログイン 3 回、比較不可、設定 3 つ分です。詳細: [複数の接続を見分ける](#複数の接続を見分ける--server-name)。
 
@@ -392,11 +392,11 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 }
 ```
 
-これでツール名が `mcp_snow-dev_*` / `mcp_snow-prd_*` に固定されます。`--server-name` を外すと双方が `ServiceNow` として名乗るため、クライアントはロード順で番号を振ります（`mcp_servicenow`、`mcp_servicenow2`）— そしてこの番号は再起動のたびに入れ替わりうるので、どちらが本番なのかを決して信用できません。
+これでツール名が `mcp_snow-dev_*` / `mcp_snow-prd_*` に固定されます。`--server-name` を外すと双方が `ServiceNow` として名乗るため、クライアントはロード順で番号を振ります（`mcp_servicenow`、`mcp_servicenow2`）。そしてこの番号は再起動のたびに入れ替わりうるので、どちらが本番なのかを決して信用できません。
 
-本番の接続を読み取り専用に保つには、読み取り専用の `MCP_TOOL_PACKAGE` を与えてください。A とは違い、ここには `allow_writes` によるエイリアスのゲートがありません — **書き込みを止めているのはツールパッケージだけです。**
+本番の接続を読み取り専用に保つには、読み取り専用の `MCP_TOOL_PACKAGE` を与えてください。A とは違い、ここには `allow_writes` によるエイリアスのゲートがありません。**書き込みを止めているのはツールパッケージだけです。**
 
-> ログインのプロンプトはプロセスごとに立ち上がり、`compare_instances` のようなインスタンス横断ツールは使えません — 各プロセスは自分のインスタンスしか知らないためです。それが問題になるなら A を選んでください。
+> ログインのプロンプトはプロセスごとに立ち上がり、`compare_instances` のようなインスタンス横断ツールは使えません。各プロセスは自分のインスタンスしか知らないためです。それが問題になるなら A を選んでください。
 
 ---
 
@@ -404,31 +404,31 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 ServiceNow 環境に応じて認証モードを選択してください。
 
-### Browser Auth (MFA/SSO) — Default
+### Browser Auth (MFA/SSO)：Default
 
 [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) コマンドはデフォルトでブラウザ認証を使用します。任意のフラグ:
 
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
-| `--browser-username` | `SERVICENOW_USERNAME` | — | ログインフォームのユーザー名を事前入力 |
-| `--browser-password` | `SERVICENOW_PASSWORD` | — | ログインフォームのパスワードを事前入力 |
+| `--browser-username` | `SERVICENOW_USERNAME` | - | ログインフォームのユーザー名を事前入力 |
+| `--browser-password` | `SERVICENOW_PASSWORD` | - | ログインフォームのパスワードを事前入力 |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | GUI なしでブラウザを実行 |
 | `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | ログインのタイムアウト（秒） |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | セッションの TTL（分） |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | — | Chromium プロファイルのパスを上書きします。ほとんど不要 — 設定する前に下記のサンドボックスに関する注記を参照してください。 |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Chromium プロファイルのパスを上書きします。ほとんど不要です。設定する前に下記のサンドボックスに関する注記を参照してください。 |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | ユーザー名が判明している場合はユーザー固有の `sys_user` ルックアップ、そうでない場合は `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
-| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | — | カスタムログインページの URL |
+| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | カスタムログインページの URL |
 
-#### ホストとインスタンスをまたいだログイン共有 — 実際の仕組み
+#### ホストとインスタンスをまたいだログイン共有の実際の仕組み
 
 サーバーは `~/.mfa_servicenow_mcp/` 配下に 2 つのものをキャッシュします: Playwright プロファイル（Chromium の SSO クッキー）と、セッション JSON（次回起動時に再利用される解析済みクッキー）です。どちらも **インスタンス + ユーザー名ごとにスコープ** されており、ファイルは `profile_<host>_<user>` および `session_<host>_<user>.json` という名前になります。
 
 このスコープ付けにより、**設定なしで** 自動的に 2 つのことが実現されます:
 
-- **複数のホストが 1 つのログインを共有する。** 同じマシン上の Claude Code と Codex はどちらも `~/.mfa_servicenow_mcp/` を解決するため、先にログインした方がセッションを書き込み、もう一方がそれを再利用します — 2 度目の MFA プロンプトはありません。
-- **異なるインスタンス / 異なる認証情報は分離されたまま。** 各インスタンス + ユーザーは独自のプロファイルとセッションファイルを持つため、dev と test（または 2 つのアカウント）が衝突することはありません。複数のインスタンスの場合は `SERVICENOW_INSTANCE_CONFIG`（JSON）で設定してください — 各エイリアスが独自のスコープ付きキャッシュを持ち、プロファイルパスで管理する必要は **ありません**。
+- **複数のホストが 1 つのログインを共有する。** 同じマシン上の Claude Code と Codex はどちらも `~/.mfa_servicenow_mcp/` を解決するため、先にログインした方がセッションを書き込み、もう一方がそれを再利用します。2 度目の MFA プロンプトはありません。
+- **異なるインスタンス / 異なる認証情報は分離されたまま。** 各インスタンス + ユーザーは独自のプロファイルとセッションファイルを持つため、dev と test（または 2 つのアカウント）が衝突することはありません。複数のインスタンスの場合は `SERVICENOW_INSTANCE_CONFIG`（JSON）で設定してください。各エイリアスが独自のスコープ付きキャッシュを持ち、プロファイルパスで管理する必要は **ありません**。
 
-**ログインを「共有」するために `SERVICENOW_BROWSER_USER_DATA_DIR` を設定しないでください。** これはプロファイルパスをそのまま上書きします — インスタンスごとのスコープ付けがバイパスされ、実行するすべてのインスタンスが 1 つの Chromium プロファイルに強制され、それらのクッキーが衝突します。唯一の正当な用途は限定的なものです: `HOME` をコンテナパスに再マップする **サンドボックス化された** ホスト（例: macOS の Claude Desktop）で、その `~/.mfa_servicenow_mcp/` がターミナルのものと一致しなくなる場合です。その単一インスタンスのケースでは、サンドボックス化されたホストを実際のホームパスに向けてください:
+**ログインを「共有」するために `SERVICENOW_BROWSER_USER_DATA_DIR` を設定しないでください。** これはプロファイルパスをそのまま上書きします。インスタンスごとのスコープ付けがバイパスされ、実行するすべてのインスタンスが 1 つの Chromium プロファイルに強制され、それらのクッキーが衝突します。唯一の正当な用途は限定的なものです: `HOME` をコンテナパスに再マップする **サンドボックス化された** ホスト（例: macOS の Claude Desktop）で、その `~/.mfa_servicenow_mcp/` がターミナルのものと一致しなくなる場合です。その単一インスタンスのケースでは、サンドボックス化されたホストを実際のホームパスに向けてください:
 
 ```bash
 # Only when a sandbox remapped HOME, and only for a single-instance host
@@ -480,10 +480,10 @@ python -m servicenow_mcp \
 
 ## Tool Packages
 
-`MCP_TOOL_PACKAGE` は、サーバーが公開するツールを制御します。**デフォルト: `standard`** — ほとんどのユーザーは設定不要です。
+`MCP_TOOL_PACKAGE` は、サーバーが公開するツールを制御します。**デフォルト: `standard`**。ほとんどのユーザーは設定不要です。
 
 > [!WARNING]
-> **`standard` より上のパッケージはいずれも書き込みアクセスを付与する上級者向けオプションです。** `service_desk`、`portal_developer`、`platform_developer`、`full` はすべて、AI エージェントがレコードを作成・更新・削除できるようにします — `full` はすべてのドメインに対して一度にそれを行います。ほとんどのユーザーは読み取り専用のデフォルト `standard` にとどまり、タスクが実際に必要とする最も狭い書き込みパッケージにのみ引き上げるべきです。
+> **`standard` より上のパッケージはいずれも書き込みアクセスを付与する上級者向けオプションです。** `service_desk`、`portal_developer`、`platform_developer`、`full` はすべて、AI エージェントがレコードを作成・更新・削除できるようにします。`full` はすべてのドメインに対して一度にそれを行います。ほとんどのユーザーは読み取り専用のデフォルト `standard` にとどまり、タスクが実際に必要とする最も狭い書き込みパッケージにのみ引き上げるべきです。
 
 読み取り専用（安全なデフォルト）:
 
@@ -493,20 +493,20 @@ python -m servicenow_mcp \
 | `core` | 12 | ~2.2K | ~2.7K | ヘルス、スキーマ、ディスカバリ、主要アーティファクトのルックアップ向けの最小限の読み取り専用エッセンシャル |
 | `standard` | 31 | ~7.4K | ~8.3K | **（デフォルト）** インシデント、変更、ポータル、ログ、ソース分析にまたがる読み取り専用 |
 
-⚠️ 書き込み可能（上級者向け — 作成/更新/削除を付与）:
+⚠️ 書き込み可能（上級者向け：作成/更新/削除を付与）:
 
 | Package | Tools | 最大トークン | 最大（インスタンス3件） | Description |
 | :--- | :---: | :---: | :---: | :--- |
 | `service_desk` | 34 | ~8.3K | ~9.3K | ⚠️ standard + インシデントと変更の運用書き込み |
 | `portal_developer` | 54 | ~16.8K | ~18.6K | ⚠️ standard + ポータル、changeset、script include、ローカル同期配信の書き込み |
 | `platform_developer` | 48 | ~13.7K | ~15.3K | ⚠️ standard + ワークフロー、Flow Designer、UI policy、インシデント/変更、スクリプトの書き込み |
-| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **最も高度** — すべてのドメインにまたがるすべての書き込みツールを一度に |
+| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **最も高度**：すべてのドメインにまたがるすべての書き込みツールを一度に |
 | `itsm_developer` | 38 | ~11.3K | ~12.7K | ⚠️ 単体で完結する ITSM：レコードの診断、テーブル自動化の把握、カタログ・ポリシー・通知の設定、承認とテスト発注、割り当て・承認ルールと選択肢リスト、ポータルテーマ、更新セットまたは XML で出荷。 |
 | `asset_manager` | 9 | ~1.2K | ~1.6K | ⚠️ 資材・資産・ITOM 業務向けの最小構成：クエリと、インスタンスで事前に検証する資産の書き込み（`manage_asset`）。アドオンはカンマで追加: `scripting`, `office_files`, `debug_window`, `source_sync`（`MCP_TOOL_PACKAGE=asset_manager,office_files`） |
 
-> **最大トークン** = リクエストごとに各パッケージのツールスキーマがモデルのコンテキストに追加する概算トークン数（tiktoken cl100k_base 基準、実際の Claude のトークン数は多少異なる）。狭いパッケージほどコンテキストとコストを節約。 **これは最大値**であり、通常のコストではありません。全ツールスキーマを最初に読み込むクライアントだけがこの全量を払います。ツールの遅延読み込みに対応したクライアント（例: Claude Code のツール検索）は、使うツールのスキーマだけを読み込むため、実際のリクエストあたりのコストははるかに小さくなります。 ツール数はパッケージのメンバー数です。全パッケージに `list_tool_packages` が加わり、複数インスタンス構成では `list_instances`・`compare_instances` と全ツールの `instance` パラメータが加わります — 2列目はインスタンス3件での実測値です。数値は推定ではなく tiktoken での実測です（`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <package>` で各ツールの内訳を表示）。
+> **最大トークン** = リクエストごとに各パッケージのツールスキーマがモデルのコンテキストに追加する概算トークン数（tiktoken cl100k_base 基準、実際の Claude のトークン数は多少異なる）。狭いパッケージほどコンテキストとコストを節約。 **これは最大値**であり、通常のコストではありません。全ツールスキーマを最初に読み込むクライアントだけがこの全量を払います。ツールの遅延読み込みに対応したクライアント（例: Claude Code のツール検索）は、使うツールのスキーマだけを読み込むため、実際のリクエストあたりのコストははるかに小さくなります。 ツール数はパッケージのメンバー数です。全パッケージに `list_tool_packages` が加わり、複数インスタンス構成では `list_instances`・`compare_instances` と全ツールの `instance` パラメータが加わります。2列目はインスタンス3件での実測値です。数値は推定ではなく tiktoken での実測です（`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <package>` で各ツールの内訳を表示）。
 
-各サーバープロセスは、通常のツールに対しては 1 つのアクティブな ServiceNow インスタンスにバインドされます。*別の* 設定済みインスタンスへの書き込みは呼び出しごとに可能ですが、明示的でガード付きの承認（下記）を通じてのみ行われます — 決して黙って切り替わることはありません。
+各サーバープロセスは、通常のツールに対しては 1 つのアクティブな ServiceNow インスタンスにバインドされます。*別の* 設定済みインスタンスへの書き込みは呼び出しごとに可能ですが、明示的でガード付きの承認（下記）を通じてのみ行われ、決して黙って切り替わることはありません。
 
 ### マルチインスタンスモード（比較 + ガード付き単一呼び出し書き込み）
 
@@ -514,18 +514,18 @@ dev/test/prod を比較したり、選んだインスタンスにデプロイし
 
 2 つはグローバル、1 つはインスタンスごとです:
 
-- **ツールの面はグローバル** — `MCP_TOOL_PACKAGE` で一度設定します。サーバープロセスごとにアクティブなインスタンスは常に 1 つだけなので、インスタンスごとのツールパッケージはありません。
-- **書き込み権限はインスタンスごと** — 各エイリアスが `allow_writes` を持ちます。これは呼び出し時にアクティブなインスタンスに対して強制されます: 書き込みツールはロードできても、アクティブなインスタンスが `allow_writes: false` であれば拒否されます。書き込みはオプトインです: `allow_writes` を省略するとインスタンスは読み取り専用になります。
-- **認証情報はインスタンスごと、グローバルフォールバックあり** — エイリアスに `username` / `password` / `api_key`（および `auth_type`）を付けて上書きします。省略すると、エイリアスはグローバルな `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` などを継承します。したがって、すべてのインスタンスが 1 つのログインを共有する場合は、グローバルに一度設定し、エイリアスのエントリは認証情報なしのままにしてください。
+- **ツールの面はグローバル**：`MCP_TOOL_PACKAGE` で一度設定します。サーバープロセスごとにアクティブなインスタンスは常に 1 つだけなので、インスタンスごとのツールパッケージはありません。
+- **書き込み権限はインスタンスごと**：各エイリアスが `allow_writes` を持ちます。これは呼び出し時にアクティブなインスタンスに対して強制されます: 書き込みツールはロードできても、アクティブなインスタンスが `allow_writes: false` であれば拒否されます。書き込みはオプトインです: `allow_writes` を省略するとインスタンスは読み取り専用になります。
+- **認証情報はインスタンスごと、グローバルフォールバックあり**：エイリアスに `username` / `password` / `api_key`（および `auth_type`）を付けて上書きします。省略すると、エイリアスはグローバルな `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` などを継承します。したがって、すべてのインスタンスが 1 つのログインを共有する場合は、グローバルに一度設定し、エイリアスのエントリは認証情報なしのままにしてください。
 
 その他のルール:
 
-- **読み取りツールは `instance` 引数を受け付け**、非アクティブなインスタンスに対して 1 回の読み取りを実行します — 例: `dev` がアクティブなまま `sn_query(instance="test", table="incident", ...)` や `sn_health(instance="test")`。パッケージ内のすべての読み取りツールがそのスキーマでこれを公開します（設定済みエイリアスの列挙）。これが、再起動せずに別のインスタンスのデータを覗く方法です。
-- **単一の書き込みも非アクティブなインスタンスにルーティングできます**が、決して黙ってではありません。`instance="test" confirm_instance="test" confirm="approve"`（意図と承認としてターゲットを 2 回指定）を渡し、ターゲットが `allow_writes=true` である必要があります。その 1 回の書き込みだけがそこへ向かい、直後にアクティブなインスタンスが復元されます。ターゲット/confirm の不一致や読み取り専用ターゲットは明示的なメッセージで拒否されるため、dev/test/prod が入り混じっても誤ったインスタンスに書き込まれることはありません。その後、ターゲット上で書き込みを再読み取りし、`landed`（または `WRITE_NOT_LANDED`）として報告し、`target_instance` をエコーします — 「成功」とは 200 が返ったことではなく、**意図したインスタンスに内容が実在することが確認された**という意味です。
+- **読み取りツールは `instance` 引数を受け付け**、非アクティブなインスタンスに対して 1 回の読み取りを実行します。例: `dev` がアクティブなまま `sn_query(instance="test", table="incident", ...)` や `sn_health(instance="test")`。パッケージ内のすべての読み取りツールがそのスキーマでこれを公開します（設定済みエイリアスの列挙）。これが、再起動せずに別のインスタンスのデータを覗く方法です。
+- **単一の書き込みも非アクティブなインスタンスにルーティングできます**が、決して黙ってではありません。`instance="test" confirm_instance="test" confirm="approve"`（意図と承認としてターゲットを 2 回指定）を渡し、ターゲットが `allow_writes=true` である必要があります。その 1 回の書き込みだけがそこへ向かい、直後にアクティブなインスタンスが復元されます。ターゲット/confirm の不一致や読み取り専用ターゲットは明示的なメッセージで拒否されるため、dev/test/prod が入り混じっても誤ったインスタンスに書き込まれることはありません。その後、ターゲット上で書き込みを再読み取りし、`landed`（または `WRITE_NOT_LANDED`）として報告し、`target_instance` をエコーします。「成功」とは 200 が返ったことではなく、**意図したインスタンスに内容が実在することが確認された**という意味です。
 - `list_instances` は設定済みエイリアスとアクティブなもの、そして各インスタンスの書き込みフラグを報告します。`compare_instances` はエイリアスをまたいだ読み取り専用のテーブル比較を実行します。
-- *デフォルトの* アクティブなインスタンスの切り替えには MCP クライアントの再起動が必要です — サーバー起動時に一度読み込まれ、ライブでは更新されません。（上記の呼び出しごとの `instance=` ルーティングには再起動は不要です。）
+- *デフォルトの* アクティブなインスタンスの切り替えには MCP クライアントの再起動が必要です。サーバー起動時に一度読み込まれ、ライブでは更新されません。（上記の呼び出しごとの `instance=` ルーティングには再起動は不要です。）
 
-例 — 共有グローバルログイン、インスタンスごとの書き込みゲーティング:
+例：共有グローバルログイン、インスタンスごとの書き込みゲーティング:
 
 ```bash
 export MCP_TOOL_PACKAGE=standard
@@ -545,7 +545,7 @@ export SERVICENOW_INSTANCE_CONFIG='{
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
-dev/test のドリフトチェックには `compare_instances` を使用してください。**多数の** レコードを昇格させる場合（特に Service Portal / scoped テーブル）は、レコードごとのインスタンス横断書き込みよりも Update Set（ソースで commit → ターゲットの UI で retrieve + commit）を推奨します — 単一の Table-API 書き込みが引っかかる per-table/SP ACL を回避できます。
+dev/test のドリフトチェックには `compare_instances` を使用してください。**多数の** レコードを昇格させる場合（特に Service Portal / scoped テーブル）は、レコードごとのインスタンス横断書き込みよりも Update Set（ソースで commit → ターゲットの UI で retrieve + commit）を推奨します。単一の Table-API 書き込みが引っかかる per-table/SP ACL を回避できます。
 
 現在のパッケージでツールが利用できない場合、サーバーはどのパッケージにそれが含まれているかを教えてくれます。
 
@@ -583,7 +583,7 @@ MCP エンドポイントは `http://127.0.0.1:8000/mcp` です。`/health` は�
 
 #### 複数の接続を見分ける（`--server-name`）
 
-1 つのクライアントに **複数のサーバーエントリ** を登録する場合（dev / stg / prd を別々のプロセスとして）、すべてがデフォルトで `ServiceNow` という名前になるため、クライアントはロード順で区別します — `mcp_servicenow`、`mcp_servicenow2`、`mcp_servicenow3`。この番号は再起動のたびに変わりうるので、**どれが本番かを判断する材料としては信用できません。** 接続ごとに名前を付けてください:
+1 つのクライアントに **複数のサーバーエントリ** を登録する場合（dev / stg / prd を別々のプロセスとして）、すべてがデフォルトで `ServiceNow` という名前になるため、クライアントはロード順で区別します：`mcp_servicenow`、`mcp_servicenow2`、`mcp_servicenow3`。この番号は再起動のたびに変わりうるので、**どれが本番かを判断する材料としては信用できません。** 接続ごとに名前を付けてください:
 
 ```bash
 servicenow-mcp --server-name snow-prd          # uvx / コンソールスクリプト
@@ -592,7 +592,7 @@ python -m servicenow_mcp --server-name snow-prd # pip
 
 これでツールの名前空間が `mcp_snow-prd_*` に固定されます。環境変数 `SERVICENOW_MCP_SERVER_NAME` でも同じことができ、両方指定した場合はフラグが優先します。未設定なら `ServiceNow` のままなので、既存の設定はそのまま動作します。
 
-> **1 つの** サーバーの中でインスタンスを切り替えたい場合は、これではなく [マルチインスタンスモード](#マルチインスタンスモード比較--ガード付き単一呼び出し書き込み) です。両者は無関係です — `--server-name` はクライアントから見える名前であり、マルチインスタンスのエイリアスは 1 つのプロセス内でインスタンスを指す名前です。
+> **1 つの** サーバーの中でインスタンスを切り替えたい場合は、これではなく [マルチインスタンスモード](#マルチインスタンスモード比較--ガード付き単一呼び出し書き込み) です。両者は無関係です。`--server-name` はクライアントから見える名前であり、マルチインスタンスのエイリアスは 1 つのプロセス内でインスタンスを指す名前です。
 
 ### Basic Auth
 
@@ -615,7 +615,7 @@ python -m servicenow_mcp --server-name snow-prd # pip
 
 | Flag | Env Variable | Default |
 |------|-------------|---------|
-| `--api-key` | `SERVICENOW_API_KEY` | — |
+| `--api-key` | `SERVICENOW_API_KEY` | - |
 | `--api-key-header` | `SERVICENOW_API_KEY_HEADER` | `X-ServiceNow-API-Key` |
 
 ### Script Execution
@@ -631,7 +631,7 @@ python -m servicenow_mcp --server-name snow-prd # pip
 インストールした方法に合うものを選んでください（同じコマンドは [インストールのセクション](#1-インストール) にもあります）:
 
 ```bash
-# uvx — 最後にダウンロードしたバージョンをキャッシュするため、新しいものは --refresh で引き寄せます
+# uvx: 最後にダウンロードしたバージョンをキャッシュするため、新しいものは --refresh で引き寄せます
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium
 ```
@@ -663,7 +663,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 上記のアップグレードコマンドが毎回 `playwright install chromium` を実行しているのはそのためです。
 
-> **なぜ MCP サーバー内で Chromium を自動インストールしなくなったのか:** そのダウンロードは以前、最初のツール呼び出し中に実行されていました。低速な回線ではサブプロセスがホストのハンドシェイク期限を超え、クライアントが「connection closed」と報告していました。v1.13.1 でこれが変更されました — MCP サーバーは Chromium がない場合に *警告するだけ* になりました。事前にインストールしてください（帯域外、ハンドシェイクタイマーなし）。
+> **なぜ MCP サーバー内で Chromium を自動インストールしなくなったのか:** そのダウンロードは以前、最初のツール呼び出し中に実行されていました。低速な回線ではサブプロセスがホストのハンドシェイク期限を超え、クライアントが「connection closed」と報告していました。v1.13.1 でこれが変更されました。MCP サーバーは Chromium がない場合に *警告するだけ* になりました。事前にインストールしてください（帯域外、ハンドシェイクタイマーなし）。
 
 ---
 
@@ -680,16 +680,16 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 ### Write Guards
 
-confirm ゲートに加えて、すべての書き込みは決定論的なガードを通過し、安全でない書き込みが ServiceNow に到達する *前* にブロックします。同時編集と重複作成のチェックは confirm ゲートの **後** に実行されるため、未確認の書き込みがネットワークに触れることは決してありません。各ガードは、拒否/失敗した事前読み取りに対して **フェイルオープン** します — 先に確認できなかったというだけで正当な書き込みをブロックすることはありません。意図はシンプルです: **チームメイトの変更を黙って上書きできてはならない** — 他の誰かがレコードに触れていた場合、書き込みは停止してそれを通知し、上書きして進むことはありません。
+confirm ゲートに加えて、すべての書き込みは決定論的なガードを通過し、安全でない書き込みが ServiceNow に到達する *前* にブロックします。同時編集と重複作成のチェックは confirm ゲートの **後** に実行されるため、未確認の書き込みがネットワークに触れることは決してありません。各ガードは、拒否/失敗した事前読み取りに対して **フェイルオープン** します。先に確認できなかったというだけで正当な書き込みをブロックすることはありません。意図はシンプルです: **チームメイトの変更を黙って上書きできてはならない**。他の誰かがレコードに触れていた場合、書き込みは停止してそれを通知し、上書きして進むことはありません。
 
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール — `manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む — をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定されます — ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
+| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
 | ソースプッシュのドリフト（ライブアンカー + update-set HOLD） | 編集したソースを `update_remote_from_local` で書き戻す際、時間ウィンドウでは捕捉できない 2 つのチェックを追加します: リモートの現在の `sys_updated_on` を、ダウンロード時に記録された値と **時間に依存せず** 比較すること（数時間後、あるいは数 **日** 後の上書きを捕捉）、およびそのレコードが **別ユーザーの未コミット update set に保持されている** かのライブチェック。 | 検出されたドリフトを押し通すには `force=true` |
 | 重複作成 (G9) | ServiceNow が一意性を保証しないテーブル（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）で、既に存在する名前の 2 つ目のレコードを黙って作成すること。 | それでも作成するには `allow_duplicate='true'` を渡す |
 | 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。 | `confirm_update_set='<セット名>'`（セッション中セットごとに記憶、`Default` は記憶しない） |
-| Flow Designer の生書き込み (G6) | フロースナップショットを破損させる `sys_hub_*` テーブルへの生の `sn_write` — `manage_flow_designer` を強制します。 | — |
-| Publish 系 (G7) | 偶発的な publish/commit/push — 2 つ目の `confirm_publish='approve'` が必要です。 | — |
+| Flow Designer の生書き込み (G6) | フロースナップショットを破損させる `sys_hub_*` テーブルへの生の `sn_write`。代わりに `manage_flow_designer` を強制します。 | - |
+| Publish 系 (G7) | 偶発的な publish/commit/push。2 つ目の `confirm_publish='approve'` が必要です。 | - |
 | インスタンス横断プッシュ | インスタンス A からダウンロードしたローカルソースをインスタンス B にプッシュすること（origin は `_settings.json` / `_manifest.json` から読み取り）。 | 正しいインスタンスから再ダウンロードする |
 
 レイヤー全体を無効化するには `SERVICENOW_WRITE_GUARDS=off` を使用します。マルチインスタンスモードでは、すべての書き込みレスポンスに `instance_target` フィールドも付属し（他所にルーティングされた読み取りには `instance_source`）、呼び出しが当たったインスタンスが常に可視になります。
@@ -725,13 +725,13 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 
 ### Caching
 
-- **OrderedDict LRU キャッシュ**: クエリ結果は `OrderedDict.popitem()` を使った O(1) のエビクションでキャッシュされます。最大 256 エントリ、30 秒 TTL（安定したメタデータ — schema/scope/choice テーブル — は 600 秒）、スレッドセーフ。
+- **OrderedDict LRU キャッシュ**: クエリ結果は `OrderedDict.popitem()` を使った O(1) のエビクションでキャッシュされます。最大 256 エントリ、30 秒 TTL（安定したメタデータである schema/scope/choice テーブルは 600 秒）、スレッドセーフ。
 - **ツールスキーマキャッシュ**: Pydantic の `model_json_schema()` 出力はモデルタイプごとにキャッシュされ、スキーマ生成の繰り返しを回避します。
 - **遅延ツールディスカバリ**: アクティブな `MCP_TOOL_PACKAGE` が必要とするツールモジュールのみが起動時にインポートされます。未使用のモジュールは完全にスキップされます。
 
 ### Network
 
-- **デフォルトでブラウザ相当の TLS**: HTTP レイヤーは Chrome のインパーソネーションプロファイル（デフォルト `chrome120`）を備えた `curl_cffi` を経由するため、TLS ハンドシェイクは実際のブラウザとバイト単位で同一になります — Cloudflare/Akamai や JA3 ボット検出の背後にあり、標準の Python `requests` を拒否するインスタンスでも追加設定なしで動作します。`SERVICENOW_TLS_IMPERSONATE=off` でオプトアウトします。
+- **デフォルトでブラウザ相当の TLS**: HTTP レイヤーは Chrome のインパーソネーションプロファイル（デフォルト `chrome120`）を備えた `curl_cffi` を経由するため、TLS ハンドシェイクは実際のブラウザとバイト単位で同一になります。Cloudflare/Akamai や JA3 ボット検出の背後にあり、標準の Python `requests` を拒否するインスタンスでも追加設定なしで動作します。`SERVICENOW_TLS_IMPERSONATE=off` でオプトアウトします。
 - **HTTP セッションプーリング**: TCP keep-alive と gzip/deflate 圧縮を備えた永続セッション（大きな JSON でペイロードを 60〜80% 削減）。標準 `requests` のオプトアウトパスは 20 接続の `HTTPAdapter` をマウントします。
 - **並列ページネーション**: `sn_query_all` は合計件数のために最初のページを逐次的に取得し、残りのページを `ThreadPoolExecutor`（最大 4 ワーカー）で並行取得します。
 - **デバッグブラウザーの常時接続**: 共有デバッグウィンドウは、ツール呼び出しごとにドライバーのサブプロセスと新しい WebSocket を作るのではなく、Playwright ドライバーとエンドポイント別 CDP 接続を保持する 1 本の長寿命ワーカースレッドで駆動されます。実際の Chromium での実測で、ウォーム呼び出しは約 2ms（従来方式は約 750ms）。キャッシュされた接続は再利用のたびにウィンドウ自身の DevTools エンドポイントで検証されるため、閉じられたウィンドウは古いハンドルで応答せず再接続します。
@@ -748,7 +748,7 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 
 ## Local Source Audit
 
-ServiceNow アプリケーション全体をローカルにダウンロードして分析します — API 呼び出しの繰り返しなし、コンテキストの浪費なし。
+ServiceNow アプリケーション全体をローカルにダウンロードして分析します。API 呼び出しの繰り返しなし、コンテキストの浪費なし。
 
 ```
 Step 1: download_app_sources(scope="x_company_app")    → All server-side code + cross-scope deps to disk
@@ -762,7 +762,7 @@ Step 1 はデフォルトで `auto_resolve_deps=True` を実行します: スコ
 Step 2 の監査は完全なコールグラフを把握できます。スコープ内のレコードのみが欲しい場合は
 `auto_resolve_deps=False` を設定してください。
 
-> **ヒント — `global` を含むスコープ全体を取得する:** すべての global スコープのレコードをダンプするには
+> **ヒント：`global` を含むスコープ全体を取得する:** すべての global スコープのレコードをダンプするには
 > `scope="global"` を渡すか、アプリのスコープを維持しつつ `auto_resolve_deps` に、実際に参照している
 > レコードのために `global` へ手を伸ばさせてください。いずれの方法でもローカルバンドルは自己完結するため、
 > 分析は完全にオフラインでディスクに対して実行されます。
@@ -770,7 +770,7 @@ Step 2 の監査は完全なコールグラフを把握できます。スコー�
 ### Incremental Sync
 
 実行のたびに大きなアプリを再ダウンロードするのは遅く、タイムアウトのリスクがあります。`incremental=True` を渡すと、
-**前回のダウンロード以降に変更されたものだけ** を取得します — 新規 `clone` ではなく `git pull` のようにです。
+**前回のダウンロード以降に変更されたものだけ** を取得します。新規 `clone` ではなく `git pull` のようにです。
 `download_app_sources` と `download_portal_sources` の両方で動作します。
 
 ```
@@ -782,7 +782,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
   すべてのソースファミリーが `sys_updated_on >= <latest seen>`（サーバー側タイムスタンプ、クロックスキューなし）を
   クエリし、それらのレコードだけを再ダウンロードし、変更されていないローカルファイルはそのままにします。
 - **削除:** タイムスタンプの差分では削除されたレコードを認識できません。`reconcile_deletions=True` を追加すると、
-  ローカルには存在するがインスタンス上では消えているレコードを列挙します — `deletion_candidates` の下に警告として
+  ローカルには存在するがインスタンス上では消えているレコードを列挙します。これは `deletion_candidates` の下に警告として
   報告され、**自動的に削除されることはありません**。
 - **初回実行 / 過去データなし:** 自動的に完全ダウンロードにフォールバックします。
 - 完全に同期した状態を保つため、定期的に完全（非増分）ダウンロードを実行してください。
@@ -791,26 +791,26 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 ダウンロードはオフライン分析の信頼できる情報源であるため、決定論的であり、完全でないのに完全に *見える* ことが決してないように構築されています:
 
-- **スコープの自動解決。** アプリの **ネームスペース**（`x_company_app`）、その **表示名**（"My App"）、または `sys_scope` の sys_id を渡してください — すべて正規のネームスペースに解決されるため、ローカルフォルダ（`temp/<instance>/<namespace>/`）とすべてのクエリは毎回同一になります。解決された値は `scope_resolution` としてエコーされます。
+- **スコープの自動解決。** アプリの **ネームスペース**（`x_company_app`）、その **表示名**（"My App"）、または `sys_scope` の sys_id を渡してください。すべて正規のネームスペースに解決されるため、ローカルフォルダ（`temp/<instance>/<namespace>/`）とすべてのクエリは毎回同一になります。解決された値は `scope_resolution` としてエコーされます。
 - **黙ったキャップなし。** ソースファミリーが `max_records_per_type` に達した場合、それは目立つようにフラグ付けされます: `source_types` 内のファミリーごとの `capped: true`、`incomplete_types` 内のそのファミリー、トップレベルの `complete: false`。切り詰められたダウンロードが完全なものになりすますことは決してありません。
 - **インスタンス横断 / 古さに対するガード。** 書き戻し（`update_remote_from_local`）は、ローカルツリーに記録された origin を接続中のインスタンスと照合します。古いローカルコピーを保持する再開ダウンロードは、実際の同期ウォーターマークを保持し、ドリフトを隠すのではなく警告します。
-- **ダウンロード時の関係メタデータ。** Widget→Angular-Provider エッジ（`_graph.json`）と widget→CSS/JS-dependency エッジ（`_dependency_graph.json`）は、ポータルダウンロード中にライブ M2M テーブルから取得されます — 分析はコードから推測する代わりに実際のグラフを読みます。
+- **ダウンロード時の関係メタデータ。** Widget→Angular-Provider エッジ（`_graph.json`）と widget→CSS/JS-dependency エッジ（`_dependency_graph.json`）は、ポータルダウンロード中にライブ M2M テーブルから取得されます。分析はコードから推測する代わりに実際のグラフを読みます。
 - **推移的依存関係の深さ。** スコープ横断の依存関係はデフォルトで `2` パスの深さまで解決します（保守的）。`SERVICENOW_DEP_MAX_DEPTH`（`1–6` にクランプ）で引き上げて、より長い A→B→C→D チェーンを追えます。
-- **ワンコールでのグラフ構築。** `download_app_sources` に `build_graph=True` を渡すと、ダウンロード直後にオフラインの関係監査を実行します — 追加の API コストなし。
+- **ワンコールでのグラフ構築。** `download_app_sources` に `build_graph=True` を渡すと、ダウンロード直後にオフラインの関係監査を実行します（追加の API コストなし）。
 - **作成 → ローカル同期のうながし。** インスタンス上で widget/page を作成 *かつ* そのスコープのローカルツリーが存在する場合、作成レスポンスに `local_out_of_sync` メッセージが追加され、新しいレコードをローカルに取得するための正確な `download_portal_sources(...)` コマンドが示されます。ローカルファイルを勝手に書き込むことはありません。
 
 ### What Gets Generated
 
 | File | Purpose |
 |------|---------|
-| `_audit_report.html` | 自己完結型のダークテーマ HTML レポート — ブラウザで開く |
-| `_cross_references.json` | 誰が誰を呼ぶか — Script Include チェーン、GlideRecord のテーブル参照 |
+| `_audit_report.html` | 自己完結型のダークテーマ HTML レポート（ブラウザで開く） |
+| `_cross_references.json` | 誰が誰を呼ぶか：Script Include チェーン、GlideRecord のテーブル参照 |
 | `_graph.json` | ライブ M2M 由来の信頼できる widget→Angular Provider エッジ（テキスト推測ではない） |
 | `_dependency_graph.json` | `m2m_sp_widget_dependency` 由来の信頼できる widget→CSS/JS 依存エッジ |
 | `_page_graph.json` | `sp_instance` からローカルに導出した Page→widget 配置（API 呼び出しなし） |
-| `_orphans.json` | デッドコード候補 — 参照されない SI、未使用の widget |
+| `_orphans.json` | デッドコード候補：参照されない SI、未使用の widget |
 | `_execution_order.json` | テーブルごとの BR/CS/ACL 実行シーケンス（順序番号付き） |
-| `_domain_knowledge.md` | 自動生成されたアプリプロファイル — テーブルマップ、ハブスクリプト、警告 |
+| `_domain_knowledge.md` | 自動生成されたアプリプロファイル：テーブルマップ、ハブスクリプト、警告 |
 | `_schema/*.json` | 参照されるすべてのテーブルのフィールド定義 |
 | `_sync_meta.json` | 増分同期を支えるファミリーごとの `sys_updated_on` ウォーターマーク |
 
@@ -822,7 +822,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 |------|---------|
 | `download_app_sources` | アプリの完全ダンプ（すべてのファミリー + portal + schema + スコープ横断の依存関係） |
 | `download_portal_sources` | Widget、Angular Provider、リンクされた Script Include |
-| `download_server_sources` (`families=`) | 対象を絞ったリフレッシュ — `script_includes`、`server_scripts`（BR/Client/Catalog Client）、`ui`（Actions/Scripts/Pages/Macros）、`api`（Scripted REST/Processors）、`security`（ACL、デフォルトでスクリプトのみ）、`admin`（Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms） |
+| `download_server_sources` (`families=`) | 対象を絞ったリフレッシュ：`script_includes`、`server_scripts`（BR/Client/Catalog Client）、`ui`（Actions/Scripts/Pages/Macros）、`api`（Scripted REST/Processors）、`security`（ACL、デフォルトでスクリプトのみ）、`admin`（Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms） |
 | `download_table_schema` | sys_dictionary のフィールド定義 |
 
 すべてのダウンロードは完全なソースを切り詰めなしでディスクに書き込みます。LLM のコンテキストにはサマリーのみが返されます。
@@ -831,7 +831,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 ## Skills
 
-ツールは生の API 呼び出しです。スキルこそが、あなたの LLM を実際に役立つものにします — 安全ゲート、ロールバック、コンテキスト認識のサブエージェント委譲を備えた検証済みパイプラインです。**MCP サーバー + スキルが、** LLM 駆動の ServiceNow 自動化のための **完全なセットアップ** です。
+ツールは生の API 呼び出しです。スキルこそが、あなたの LLM を実際に役立つものにします。安全ゲート、ロールバック、コンテキスト認識のサブエージェント委譲を備えた検証済みパイプラインです。**MCP サーバー + スキルが、** LLM 駆動の ServiceNow 自動化のための **完全なセットアップ** です。
 
 現在 4 スキル、リリースごとに増えていきます。
 
@@ -860,7 +860,7 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 インストーラーはこのリポジトリの `skills/` ディレクトリからスキルファイルをダウンロードし、プロジェクトローカルの LLM ディレクトリに配置します。認証や設定は不要です。
 
-> Windows で `servicenow-mcp-skills` がセキュリティポリシーにブロックされる場合は、モジュールとして呼び出してください — 動作は同じです:
+> Windows で `servicenow-mcp-skills` がセキュリティポリシーにブロックされる場合は、モジュールとして呼び出してください。動作は同じです:
 >
 > ```bash
 > python -m servicenow_mcp.setup_skills claude
@@ -875,7 +875,7 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 **仕組み:** 各スキルは、YAML フロントマター（メタデータ）とパイプライン手順を持つ独立した Markdown ファイルです。LLM クライアントはこれらのファイルをインストールパスから読み取り、呼び出し可能なコマンドまたはスキルトリガーとして公開します。
 
-**更新:** 同じインストールコマンドを再実行してください — 既存のスキルファイルをすべて置き換えます（クリーンインストール、マージなし）。
+**更新:** 同じインストールコマンドを再実行してください。既存のスキルファイルをすべて置き換えます（クリーンインストール、マージなし）。
 
 **スキルのみ削除:** スキルのインストールディレクトリを手動で削除してください（例: `rm -rf .claude/commands/servicenow/`）。
 
@@ -883,8 +883,8 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **ローカルソース監査** — 相互参照、デッドコード、実行順序、HTML レポート |
-| `explore/` | 1 | **フロートリガートレース** — テーブル変更時にどのワークフロー/フローが発火するか |
+| `analyze/` | 1 | **ローカルソース監査**：相互参照、デッドコード、実行順序、HTML レポート |
+| `explore/` | 1 | **フロートリガートレース**：テーブル変更時にどのワークフロー/フローが発火するか |
 | `manage/` | 2 | **アプリソースダウンロード**、**ローカル同期**（diff → 競合検出付きプッシュ） |
 
 ### Skill Metadata
@@ -902,7 +902,7 @@ triggers: ["위젯 분석", "analyze widget"]  # → LLM trigger matching
 
 ### MCP Resources (Built-in Skill Guides)
 
-スキルはサーバーから直接 **MCP リソース** としても公開されます — クライアント側のインストールは不要です。MCP 準拠の任意のクライアントが、オンデマンドでそれらを発見して読み取れます。
+スキルはサーバーから直接 **MCP リソース** としても公開されます。クライアント側のインストールは不要です。MCP 準拠の任意のクライアントが、オンデマンドでそれらを発見して読み取れます。
 
 ```
 # List available skill guides
@@ -912,7 +912,7 @@ list_resources → skill://manage/local-sync, skill://manage/app-source-download
 read_resource("skill://manage/local-sync") → full pipeline with safety gates
 ```
 
-対応するスキルガイドを持つツールは、その説明に `→ skill://...` のヒントを表示します。ガイドの内容は **プルベース** です — クライアントが実際に読み取るまでトークンコストはゼロです。
+対応するスキルガイドを持つツールは、その説明に `→ skill://...` のヒントを表示します。ガイドの内容は **プルベース** です。クライアントが実際に読み取るまでトークンコストはゼロです。
 
 | Feature | Client-side Skills | MCP Resources |
 |---------|-------------------|---------------|
@@ -975,13 +975,13 @@ uv build
 
 ## Documentation
 
-- [LLM Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md) — AI ガイド付きのワンライン・インストールフロー
-- [Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md) — インストーラー優先のセットアップとフォールバックのクライアント設定
-- [Tool Inventory](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md) — カテゴリとパッケージ別の完全なツールリスト
+- [LLM Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md)：AI ガイド付きのワンライン・インストールフロー
+- [Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md)：インストーラー優先のセットアップとフォールバックのクライアント設定
+- [Tool Inventory](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md)：カテゴリとパッケージ別の完全なツールリスト
 - [Windows Installation Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/WINDOWS_INSTALL.md)
-- [Catalog Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.ja.md) — サービスカタログのカテゴリ・アイテム・変数
-- [Change Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md) — 変更要求のライフサイクルと承認
-- [Workflow Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md) — Workflow（wf_workflow エンジン）と Flow Designer のツール
+- [Catalog Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.ja.md)：サービスカタログのカテゴリ・アイテム・変数
+- [Change Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md)：変更要求のライフサイクルと承認
+- [Workflow Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md)：Workflow（wf_workflow エンジン）と Flow Designer のツール
 - [Korean README](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.ko.md)
 
 ---

@@ -12,7 +12,7 @@ Servidor MCP de ServiceNow centrado en MFA. Se autentica mediante un navegador r
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-live-blue?logo=github)](https://jshsakura.github.io/mfa-servicenow-mcp/)
 
 > [!WARNING]
-> **Creado para uso personal — úsalo bajo tu propia responsabilidad.** Este proyecto se creó principalmente para los flujos de trabajo del propio autor. El riesgo se minimiza activamente (valores por defecto de solo lectura, guardas de escritura, vistas previas en dry-run y compuertas `confirm='approve'` en cada escritura), pero opera contra **instancias de ServiceNow en producción**. Eres el único responsable de lo que haga en tus instancias. Se proporciona **"tal cual", sin garantía de ningún tipo** (Apache-2.0, ver [LICENSE](LICENSE)). Revisa lo que hará una herramienta antes de aprobarla.
+> **Creado para uso personal: úsalo bajo tu propia responsabilidad.** Este proyecto se creó principalmente para los flujos de trabajo del propio autor. El riesgo se minimiza activamente (valores por defecto de solo lectura, guardas de escritura, vistas previas en dry-run y compuertas `confirm='approve'` en cada escritura), pero opera contra **instancias de ServiceNow en producción**. Eres el único responsable de lo que haga en tus instancias. Se proporciona **"tal cual", sin garantía de ningún tipo** (Apache-2.0, ver [LICENSE](LICENSE)). Revisa lo que hará una herramienta antes de aprobarla.
 
 ---
 
@@ -43,7 +43,7 @@ Dos pasos: **instalar** y luego **añadir el servidor a la configuración de tu 
 
 ### 1. Instalar
 
-Lo predeterminado es **`uvx`** — no hay paso de instalación aparte, simplemente se ejecuta. Para la mayoría de la gente esto es todo.
+Lo predeterminado es **`uvx`**: no hay paso de instalación aparte, simplemente se ejecuta. Para la mayoría de la gente esto es todo.
 
 ```bash
 # macOS/Linux
@@ -55,14 +55,14 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
-**Para actualizar** — uvx guarda en caché la última versión que descargó y la sigue reutilizando, así que una release nueva hay que traerla explícitamente con `--refresh`:
+**Para actualizar**: uvx guarda en caché la última versión que descargó y la sigue reutilizando, así que una release nueva hay que traerla explícitamente con `--refresh`:
 
 ```bash
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium     # un Playwright más nuevo pide un build de Chromium más nuevo
 ```
 
-#### Si uvx está bloqueado — `pip`
+#### Si uvx está bloqueado: `pip`
 
 El Smart App Control de Windows impide directamente que uvx se ejecute: uvx descomprime un ejecutable temporal sin firmar en cada ejecución, y SAC lo bloquea. Si uvx dejó de funcionar de golpe justo después de una actualización de Windows, casi con seguridad es por esto. Usa pip en su lugar:
 
@@ -84,11 +84,11 @@ Un Python del [instalador de python.org](https://www.python.org/downloads/) (fir
 
 Instalar Chromium **por adelantado** importa en ambos casos. Dejarlo para la primera llamada a una herramienta significa una descarga de ~150 MB compitiendo con el plazo del handshake del host MCP, lo que se manifiesta como `connection closed`.
 
-> **Configuración guiada.** Ejecutar `servicenow-mcp setup` sin flags (con pip: `python -m servicenow_mcp setup`) te guía a través de menús numerados (elige clientes y tipo de autenticación por número o nombre — sin adivinar texto libre), en inglés o coreano (autodetectado a partir de tu configuración regional; fuérzalo con `SERVICENOW_MCP_LANG=ko|en`).
+> **Configuración guiada.** Ejecutar `servicenow-mcp setup` sin flags (con pip: `python -m servicenow_mcp setup`) te guía a través de menús numerados (elige clientes y tipo de autenticación por número o nombre, sin adivinar texto libre), en inglés o coreano (autodetectado a partir de tu configuración regional; fuérzalo con `SERVICENOW_MCP_LANG=ko|en`).
 
 ### 2. Configura tu cliente MCP
 
-Añade el servidor al archivo de configuración de tu cliente. **El bloque `env` es idéntico sin importar cómo hayas instalado** — solo `command`/`args` siguen la ruta que elegiste arriba:
+Añade el servidor al archivo de configuración de tu cliente. **El bloque `env` es idéntico sin importar cómo hayas instalado**; solo `command`/`args` siguen la ruta que elegiste arriba:
 
 | Instalación | `command` | `args` |
 |---|---|---|
@@ -101,7 +101,7 @@ Solo se requieren dos variables de entorno; `MCP_TOOL_PACKAGE` tiene el valor po
 
 Si solo usas una instancia, con esto ya está todo.
 
-**Claude Code** — `.mcp.json` (raíz del proyecto) / `~/.claude.json` (global):
+**Claude Code**: `.mcp.json` (raíz del proyecto) / `~/.claude.json` (global):
 
 ```json
 {
@@ -118,14 +118,14 @@ Si solo usas una instancia, con esto ya está todo.
 }
 ```
 
-Si instalaste con pip, cambia `command`/`args` por esto — todo lo demás se queda igual:
+Si instalaste con pip, cambia `command`/`args` por esto; todo lo demás se queda igual:
 
 ```json
       "command": "python",
       "args": ["-m", "servicenow_mcp"],
 ```
 
-**Codex** — `.codex/config.toml` (proyecto) / `~/.codex/config.toml` (global):
+**Codex**: `.codex/config.toml` (proyecto) / `~/.codex/config.toml` (global):
 
 ```toml
 [mcp_servers.servicenow]
@@ -138,7 +138,7 @@ SERVICENOW_INSTANCE_URL = "https://your-instance.service-now.com"
 SERVICENOW_AUTH_TYPE = "browser"
 ```
 
-**OpenCode** — `opencode.json` (raíz del proyecto):
+**OpenCode**: `opencode.json` (raíz del proyecto):
 
 ```json
 {
@@ -159,7 +159,7 @@ SERVICENOW_AUTH_TYPE = "browser"
 
 Otros clientes (Cursor, VS Code, Antigravity, Zed, …) y las opciones completas de entorno (tipos de autenticación, paquetes de herramientas) están en [Configuración del cliente MCP](https://github.com/jshsakura/mfa-servicenow-mcp#mcp-client-configuration).
 
-Luego reinicia el cliente. La primera llamada a una herramienta de navegador abre una ventana para el inicio de sesión con Okta/Entra ID/SAML/MFA. Las sesiones persisten — sin tener que volver a iniciar sesión cada vez.
+Luego reinicia el cliente. La primera llamada a una herramienta de navegador abre una ventana para el inicio de sesión con Okta/Entra ID/SAML/MFA. Las sesiones persisten, sin tener que volver a iniciar sesión cada vez.
 
 #### Múltiples instancias (dev / test / prod)
 
@@ -174,19 +174,19 @@ Si trabajas con dev / test / prod, **no levantes varios servidores.** Cambiando 
 
 Lo único que cambia es que una lista de alias ocupa el lugar de `SERVICENOW_INSTANCE_URL`; `command`/`args` siguen igual. Con esto:
 
-- **Producción queda protegida por defecto** — un alias sin `allow_writes` es de solo lectura. En el ejemplo de arriba, en `prod` no se puede escribir en absoluto.
-- **Consulta otra instancia sin reiniciar** — pasa `instance` a una herramienta de lectura, como en `sn_query(instance="prod", ...)`.
-- **Compara entre instancias** — `compare_instances` enfrenta el mismo componente de dev y de prod.
-- **Un solo inicio de sesión** — la sesión del navegador se comparte entre alias.
+- **Producción queda protegida por defecto**: un alias sin `allow_writes` es de solo lectura. En el ejemplo de arriba, en `prod` no se puede escribir en absoluto.
+- **Consulta otra instancia sin reiniciar**: pasa `instance` a una herramienta de lectura, como en `sn_query(instance="prod", ...)`.
+- **Compara entre instancias**: `compare_instances` enfrenta el mismo componente de dev y de prod.
+- **Un solo inicio de sesión**: la sesión del navegador se comparte entre alias.
 
-Las reglas completas (enrutado de escrituras, guardas, referencias `${ENV}`) están en [Múltiples instancias — dos enfoques](#perfiles-vs-multiproceso). Solo recurre allí a **B. Multiproceso** si necesitas que las conexiones se vean separadas en la interfaz de tu cliente.
+Las reglas completas (enrutado de escrituras, guardas, referencias `${ENV}`) están en [Múltiples instancias: dos enfoques](#perfiles-vs-multiproceso). Solo recurre allí a **B. Multiproceso** si necesitas que las conexiones se vean separadas en la interfaz de tu cliente.
 
 > ¿Prefieres que lo haga una IA? Pega esto en Claude Code / Cursor / Codex / etc.:
 > `Install and configure mfa-servicenow-mcp following https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs/llm-setup.md`
 
 ### Si tu red corporativa bloquea la instalación
 
-Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a PyPI tienen su propia ruta — consulta [Instalación (sin conexión / corporativa)](#instalación-sin-conexión--corporativa).
+Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a PyPI tienen su propia ruta: consulta [Instalación (sin conexión / corporativa)](#instalación-sin-conexión--corporativa).
 
 ---
 
@@ -194,20 +194,20 @@ Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a P
 
 - **Autenticación por navegador** para entornos MFA/SSO (Okta, Entra ID, SAML, MFA)
 - **4 modos de autenticación**: Browser, Basic, OAuth, API Key
-- **82 herramientas registradas** con **6 perfiles de paquete activos** más el `none` deshabilitado — desde el mínimo de solo lectura hasta CRUD agrupado de amplio alcance
+- **82 herramientas registradas** con **6 perfiles de paquete activos** más el `none` deshabilitado, desde el mínimo de solo lectura hasta CRUD agrupado de amplio alcance
 - **5 skills de flujo de trabajo** con compuertas de seguridad, delegación a sub-agentes y pipelines verificados
-- **Transporte Streamable HTTP** — mantén stdio como predeterminado, o expón `/mcp` para clientes y puentes con capacidad HTTP
+- **Transporte Streamable HTTP**: mantén stdio como predeterminado, o expón `/mcp` para clientes y puentes con capacidad HTTP
 - **Auditoría de fuentes locales** con informe HTML, grafo de referencias cruzadas, detección de código muerto y conocimiento de dominio autogenerado
-- **Grafos de relaciones autoritativos en disco** — `_graph.json` (widget→Angular Provider, desde el M2M en vivo) y `_page_graph.json` (página→widget, desde `sp_instance`) permiten al LLM responder preguntas de dependencia sin conexión en lugar de volver a consultar la instancia
-- **Sincronización incremental** (`incremental=True`) — vuelve a descargar solo los registros cambiados desde la última sincronización (marca de agua `sys_updated_on`), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
-- **Resolución automática de dependencias entre ámbitos (cross-scope)** en `download_app_sources` — extrae Script Includes, Widgets, Angular Providers y UI Macros del ámbito global que la aplicación referencia, de modo que el paquete local sea autocontenido para el análisis
-- **Descarga de adjuntos** (`download_attachment`) — guarda localmente los adjuntos y devuelve `saved_path`; las descargas pequeñas correctas también incluyen un `ResourceLink` MCP temporal para que clientes aislados obtengan el archivo sólo cuando lo necesiten, sin incluir base64 en el contexto LLM inicial
-- **Excel sin código repetitivo** (`manage_workbook`) — lista hojas, lee filas y busca por regex en un libro de seguimiento; escribe hojas con estilo a partir de una simple especificación de datos (cabecera, bordes y ajuste de texto los aplica el servidor); o rellena una COPIA de un formulario corporativo con capturas incrustadas. Pensado para actas de aceptación y documentos de entrega; el formulario original es una entrada y nunca se sobrescribe
-- **Vista previa en dry-run** en cada herramienta de escritura (`dry_run=True`) — devuelve el diff a nivel de campo, recuentos de dependencias y notas de precisión antes de cualquier efecto secundario. Usa APIs de solo lectura, funciona en todos los modos de autenticación.
+- **Grafos de relaciones autoritativos en disco**: `_graph.json` (widget→Angular Provider, desde el M2M en vivo) y `_page_graph.json` (página→widget, desde `sp_instance`) permiten al LLM responder preguntas de dependencia sin conexión en lugar de volver a consultar la instancia
+- **Sincronización incremental** (`incremental=True`): vuelve a descargar solo los registros cambiados desde la última sincronización (marca de agua `sys_updated_on`), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
+- **Resolución automática de dependencias entre ámbitos (cross-scope)** en `download_app_sources`: extrae Script Includes, Widgets, Angular Providers y UI Macros del ámbito global que la aplicación referencia, de modo que el paquete local sea autocontenido para el análisis
+- **Descarga de adjuntos** (`download_attachment`): guarda localmente los adjuntos y devuelve `saved_path`; las descargas pequeñas correctas también incluyen un `ResourceLink` MCP temporal para que clientes aislados obtengan el archivo sólo cuando lo necesiten, sin incluir base64 en el contexto LLM inicial
+- **Excel sin código repetitivo** (`manage_workbook`): lista hojas, lee filas y busca por regex en un libro de seguimiento; escribe hojas con estilo a partir de una simple especificación de datos (cabecera, bordes y ajuste de texto los aplica el servidor); o rellena una COPIA de un formulario corporativo con capturas incrustadas. Pensado para actas de aceptación y documentos de entrega; el formulario original es una entrada y nunca se sobrescribe
+- **Vista previa en dry-run** en cada herramienta de escritura (`dry_run=True`): devuelve el diff a nivel de campo, recuentos de dependencias y notas de precisión antes de cualquier efecto secundario. Usa APIs de solo lectura, funciona en todos los modos de autenticación.
 - Confirmación segura de escritura con `confirm='approve'`
 - Límites de seguridad de payload, truncado por campo y presupuesto total de respuesta (200K caracteres)
 - Reintento con backoff ante errores de red transitorios
-- Paquetes de herramientas para core, standard, service desk, desarrolladores de portal y desarrolladores de plataforma — `full` disponible para usuarios avanzados (ver [advertencia](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md))
+- Paquetes de herramientas para core, standard, service desk, desarrolladores de portal y desarrolladores de plataforma; `full` disponible para usuarios avanzados (ver [advertencia](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md))
 - Herramientas de productividad para desarrolladores: seguimiento de actividad, cambios no confirmados, mapeo de dependencias, resumen diario
 - Cobertura completa de las tablas de artefactos centrales de ServiceNow (ver [Tablas compatibles](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables))
 - CI/CD con etiquetado automático, publicación en PyPI y builds multiplataforma de Docker
@@ -252,11 +252,11 @@ Si PyPI está bloqueado por completo, ni uvx ni pip pueden llegar al paquete. Pi
 
 ### Instalar detrás de un proxy con inspección TLS (Zscaler, etc.)
 
-Usa esto cuando PyPI **sí** sea accesible pero un proxy con inspección TLS vuelve a firmar HTTPS, de modo que las instalaciones y las llamadas en runtime fallan con `SSL: CERTIFICATE_VERIFY_FAILED`. Registrar la CA raíz del proxy en el **almacén de confianza del SO no es suficiente** — Python (`pip`, `requests`, `httpx`), `curl_cffi` y Playwright incluyen cada uno su propio bundle de CA (certifi / libcurl / node) e ignoran el almacén del SO a menos que los apuntes al certificado mediante variables de entorno.
+Usa esto cuando PyPI **sí** sea accesible pero un proxy con inspección TLS vuelve a firmar HTTPS, de modo que las instalaciones y las llamadas en runtime fallan con `SSL: CERTIFICATE_VERIFY_FAILED`. Registrar la CA raíz del proxy en el **almacén de confianza del SO no es suficiente**: Python (`pip`, `requests`, `httpx`), `curl_cffi` y Playwright incluyen cada uno su propio bundle de CA (certifi / libcurl / node) e ignoran el almacén del SO a menos que los apuntes al certificado mediante variables de entorno.
 
 **1. Obtén la CA raíz del proxy** como archivo PEM (pídela a TI, o expórtala desde el llavero del SO). Supongamos que queda en `/etc/ssl/zscaler-root.pem` (Windows: `C:\certs\zscaler-root.pem`).
 
-**2. Instala** — apunta el instalador al certificado:
+**2. Instala**: apunta el instalador al certificado:
 
 ```bash
 pip install --cert /etc/ssl/zscaler-root.pem mfa-servicenow-mcp
@@ -269,7 +269,7 @@ python -m playwright install chromium     # NODE_EXTRA_CA_CERTS (step 3) covers 
 UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 ```
 
-**3. Runtime — establece la ruta de la CA en el `env` de tu cliente MCP.** La parte no obvia: las llamadas en vivo a ServiceNow pasan por **curl_cffi (libcurl)**, que lee `CURL_CA_BUNDLE` — *no* `REQUESTS_CA_BUNDLE`. Establécelas todas para que cada capa confíe en el proxy:
+**3. Runtime: establece la ruta de la CA en el `env` de tu cliente MCP.** La parte no obvia: las llamadas en vivo a ServiceNow pasan por **curl_cffi (libcurl)**, que lee `CURL_CA_BUNDLE`, *no* `REQUESTS_CA_BUNDLE`. Establécelas todas para que cada capa confíe en el proxy:
 
 ```json
 {
@@ -292,7 +292,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 | Variable de entorno | Capa que corrige |
 |---------|----------------|
-| `CURL_CA_BUNDLE` | **curl_cffi / libcurl — las llamadas reales a la API de ServiceNow + la sonda de inicio de sesión por navegador** |
+| `CURL_CA_BUNDLE` | **curl_cffi / libcurl: las llamadas reales a la API de ServiceNow + la sonda de inicio de sesión por navegador** |
 | `REQUESTS_CA_BUNDLE` | `requests` (llamadas de token OAuth / API-key, ruta HTTP de respaldo) |
 | `SSL_CERT_FILE` | `ssl` de la stdlib de Python / `httpx` / `uv` |
 | `NODE_EXTRA_CA_CERTS` | descarga de Chromium de Playwright |
@@ -300,7 +300,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 En una red totalmente inspeccionada, el proxy vuelve a firmar cada host, por lo que el único PEM de la raíz del proxy cubre todo HTTPS. Si algunos hosts **omiten** el proxy, concatena la raíz del proxy con el bundle de certifi (`python -m certifi` imprime su ruta) en un solo PEM y apunta las variables de entorno a ese.
 
-> Último recurso si realmente no puedes obtener el PEM: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` omite la verificación **solo para la instalación** — no hace nada para las llamadas en runtime a ServiceNow, que siguen necesitando `CURL_CA_BUNDLE`. Prefiere la ruta del certificado; `--trusted-host` deshabilita un control de seguridad.
+> Último recurso si realmente no puedes obtener el PEM: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` omite la verificación **solo para la instalación**; no hace nada para las llamadas en runtime a ServiceNow, que siguen necesitando `CURL_CA_BUNDLE`. Prefiere la ruta del certificado; `--trusted-host` deshabilita un control de seguridad.
 
 ## Configuración del cliente MCP
 
@@ -323,18 +323,18 @@ Cada proyecto puede conectarse a una instancia de ServiceNow diferente. Establec
 
 Configuraciones de copiar y pegar para cada cliente: **[Guía de configuración de clientes](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md)**
 
-> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` son opcionales — pre-rellenan el formulario de inicio de sesión MFA. En Windows, establécelas como variables de entorno del sistema.
+> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` son opcionales: pre-rellenan el formulario de inicio de sesión MFA. En Windows, establécelas como variables de entorno del sistema.
 
 #### Perfiles vs. multiproceso
 
-Los ejemplos de arriba son de instancia única — eso sigue siendo el valor por defecto. Con más de una instancia hay dos caminos posibles, y conviene **elegir uno antes de configurar nada:**
+Los ejemplos de arriba son de instancia única, y eso sigue siendo el valor por defecto. Con más de una instancia hay dos caminos posibles, y conviene **elegir uno antes de configurar nada:**
 
 | | **A. Perfiles** (recomendado) | **B. Multiproceso** |
 |---|---|---|
 | Procesos del servidor | 1 | uno por instancia |
 | Conexiones que ve el cliente | 1 | 3 |
 | Elegir instancia | `instance="test"` en cada llamada | fijada al proceso |
-| Comparación entre instancias | **funciona** (`compare_instances`) | imposible — los procesos no se conocen entre sí |
+| Comparación entre instancias | **funciona** (`compare_instances`) | imposible: los procesos no se conocen entre sí |
 | Inicio de sesión del navegador | una sesión compartida | un inicio de sesión por proceso |
 | Control de escritura | `allow_writes` por alias | configuración por proceso |
 
@@ -392,9 +392,9 @@ Solo merece la pena cuando quieres las conexiones separadas en la interfaz del c
 }
 ```
 
-Los nombres de las herramientas quedan entonces fijados a `mcp_snow-dev_*` / `mcp_snow-prd_*`. Sin `--server-name`, ambos se anuncian como `ServiceNow`, así que el cliente los numera por orden de carga (`mcp_servicenow`, `mcp_servicenow2`) — y esa numeración puede cambiar entre reinicios, con lo que nunca puedes fiarte de cuál es producción.
+Los nombres de las herramientas quedan entonces fijados a `mcp_snow-dev_*` / `mcp_snow-prd_*`. Sin `--server-name`, ambos se anuncian como `ServiceNow`, así que el cliente los numera por orden de carga (`mcp_servicenow`, `mcp_servicenow2`), y esa numeración puede cambiar entre reinicios, con lo que nunca puedes fiarte de cuál es producción.
 
-Para mantener la conexión de producción en solo lectura, dale un `MCP_TOOL_PACKAGE` de solo lectura. A diferencia de A, aquí no hay compuerta `allow_writes` por alias — **el paquete de herramientas es lo único que bloquea las escrituras.**
+Para mantener la conexión de producción en solo lectura, dale un `MCP_TOOL_PACKAGE` de solo lectura. A diferencia de A, aquí no hay compuerta `allow_writes` por alias: **el paquete de herramientas es lo único que bloquea las escrituras.**
 
 > Los avisos de inicio de sesión salen por proceso, y las herramientas entre instancias como `compare_instances` no están disponibles: cada proceso solo conoce su propia instancia. Si eso te estorba, usa A.
 
@@ -404,31 +404,31 @@ Para mantener la conexión de producción en solo lectura, dale un `MCP_TOOL_PAC
 
 Elige el modo de autenticación según tu entorno de ServiceNow.
 
-### Autenticación por navegador (MFA/SSO) — Predeterminado
+### Autenticación por navegador (MFA/SSO): predeterminada
 
 El comando de [Configuración](https://github.com/jshsakura/mfa-servicenow-mcp#setup) usa la autenticación por navegador por defecto. Flags opcionales:
 
 | Flag | Variable de entorno | Predeterminado | Descripción |
 |------|-------------|---------|-------------|
-| `--browser-username` | `SERVICENOW_USERNAME` | — | Pre-rellena el nombre de usuario del formulario de inicio de sesión |
-| `--browser-password` | `SERVICENOW_PASSWORD` | — | Pre-rellena la contraseña del formulario de inicio de sesión |
+| `--browser-username` | `SERVICENOW_USERNAME` | - | Pre-rellena el nombre de usuario del formulario de inicio de sesión |
+| `--browser-password` | `SERVICENOW_PASSWORD` | - | Pre-rellena la contraseña del formulario de inicio de sesión |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | Ejecuta el navegador sin GUI |
 | `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | Tiempo de espera de inicio de sesión en segundos |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | TTL de sesión en minutos |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | — | Sobrescribe la ruta del perfil de Chromium. Rara vez es necesario — consulta la nota sobre el sandbox de abajo antes de establecerlo. |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Sobrescribe la ruta del perfil de Chromium. Rara vez es necesario; consulta la nota sobre el sandbox de abajo antes de establecerlo. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | búsqueda de `sys_user` específica del usuario cuando se conoce un nombre de usuario, de lo contrario `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
-| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | — | URL de página de inicio de sesión personalizada |
+| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | URL de página de inicio de sesión personalizada |
 
-#### Compartir el inicio de sesión entre hosts e instancias — cómo funciona realmente
+#### Compartir el inicio de sesión entre hosts e instancias: cómo funciona realmente
 
-El servidor almacena en caché dos cosas en `~/.mfa_servicenow_mcp/`: el perfil de Playwright (cookies SSO de Chromium) y un JSON de sesión (cookies analizadas reutilizadas en el siguiente arranque). Ambos están **delimitados por instancia + nombre de usuario** — los archivos se nombran `profile_<host>_<user>` y `session_<host>_<user>.json`.
+El servidor almacena en caché dos cosas en `~/.mfa_servicenow_mcp/`: el perfil de Playwright (cookies SSO de Chromium) y un JSON de sesión (cookies analizadas reutilizadas en el siguiente arranque). Ambos están **delimitados por instancia + nombre de usuario**: los archivos se nombran `profile_<host>_<user>` y `session_<host>_<user>.json`.
 
 Esa delimitación hace dos cosas por ti automáticamente, **sin configuración**:
 
-- **Múltiples hosts comparten un inicio de sesión.** Claude Code y Codex en la misma máquina resuelven ambos a `~/.mfa_servicenow_mcp/`, así que el primero que inicie sesión escribe la sesión y el otro la reutiliza — sin un segundo aviso de MFA.
-- **Diferentes instancias / diferentes credenciales permanecen aisladas.** Cada instancia+usuario obtiene su propio archivo de perfil y de sesión, de modo que dev y test (o dos cuentas) nunca colisionan. Para múltiples instancias, configúralas en `SERVICENOW_INSTANCE_CONFIG` (JSON) — cada alias obtiene su propia caché delimitada; **no** gestionas esto con una ruta de perfil.
+- **Múltiples hosts comparten un inicio de sesión.** Claude Code y Codex en la misma máquina resuelven ambos a `~/.mfa_servicenow_mcp/`, así que el primero que inicie sesión escribe la sesión y el otro la reutiliza, sin un segundo aviso de MFA.
+- **Diferentes instancias / diferentes credenciales permanecen aisladas.** Cada instancia+usuario obtiene su propio archivo de perfil y de sesión, de modo que dev y test (o dos cuentas) nunca colisionan. Para múltiples instancias, configúralas en `SERVICENOW_INSTANCE_CONFIG` (JSON): cada alias obtiene su propia caché delimitada; **no** gestionas esto con una ruta de perfil.
 
-**No establezcas `SERVICENOW_BROWSER_USER_DATA_DIR` para "compartir" inicios de sesión.** Sobrescribe la ruta del perfil tal cual — la delimitación por instancia se omite, por lo que cada instancia que ejecutes se ve forzada a un único perfil de Chromium y sus cookies colisionan. El único uso legítimo es uno muy concreto: un host **en sandbox** (p. ej. Claude Desktop en macOS) que reasigna `HOME` a una ruta de contenedor, de modo que su `~/.mfa_servicenow_mcp/` ya no coincide con el del terminal. En ese caso de instancia única, apunta el host en sandbox a la ruta real del home:
+**No establezcas `SERVICENOW_BROWSER_USER_DATA_DIR` para "compartir" inicios de sesión.** Sobrescribe la ruta del perfil tal cual: la delimitación por instancia se omite, por lo que cada instancia que ejecutes se ve forzada a un único perfil de Chromium y sus cookies colisionan. El único uso legítimo es uno muy concreto: un host **en sandbox** (p. ej. Claude Desktop en macOS) que reasigna `HOME` a una ruta de contenedor, de modo que su `~/.mfa_servicenow_mcp/` ya no coincide con el del terminal. En ese caso de instancia única, apunta el host en sandbox a la ruta real del home:
 
 ```bash
 # Only when a sandbox remapped HOME, and only for a single-instance host
@@ -480,10 +480,10 @@ Encabezado predeterminado: `X-ServiceNow-API-Key` (personalizable con `--api-key
 
 ## Paquetes de herramientas
 
-`MCP_TOOL_PACKAGE` controla qué herramientas expone el servidor. **Predeterminado: `standard`** — sin configuración necesaria para la mayoría de los usuarios.
+`MCP_TOOL_PACKAGE` controla qué herramientas expone el servidor. **Predeterminado: `standard`**, sin configuración necesaria para la mayoría de los usuarios.
 
 > [!WARNING]
-> **Cualquier paquete superior a `standard` otorga acceso de escritura y es una opción avanzada.** `service_desk`, `portal_developer`, `platform_developer` y `full` permiten todos que un agente de IA cree, actualice y elimine registros — `full` lo hace en todos los dominios a la vez. La mayoría de los usuarios deberían quedarse en el predeterminado de solo lectura `standard` y solo subir al paquete de escritura más reducido que su tarea realmente requiera.
+> **Cualquier paquete superior a `standard` otorga acceso de escritura y es una opción avanzada.** `service_desk`, `portal_developer`, `platform_developer` y `full` permiten todos que un agente de IA cree, actualice y elimine registros, y `full` lo hace en todos los dominios a la vez. La mayoría de los usuarios deberían quedarse en el predeterminado de solo lectura `standard` y solo subir al paquete de escritura más reducido que su tarea realmente requiera.
 
 Solo lectura (valores predeterminados seguros):
 
@@ -493,20 +493,20 @@ Solo lectura (valores predeterminados seguros):
 | `core` | 12 | ~2.2K | ~2.7K | Mínimo de solo lectura para salud, esquema, descubrimiento y búsquedas clave de artefactos |
 | `standard` | 31 | ~7.4K | ~8.3K | **(Predeterminado)** Solo lectura en incidentes, cambios, portal, registros y análisis de fuentes |
 
-⚠️ Con capacidad de escritura (avanzado — otorga create/update/delete):
+⚠️ Con capacidad de escritura (avanzado: otorga create/update/delete):
 
 | Paquete | Herramientas | Tokens máx. | Máx. (3 instancias) | Descripción |
 | :--- | :---: | :---: | :---: | :--- |
 | `service_desk` | 34 | ~8.3K | ~9.3K | ⚠️ standard + escrituras operativas de incidentes y cambios |
 | `portal_developer` | 54 | ~16.8K | ~18.6K | ⚠️ standard + escrituras de portal, changeset, script include y entrega de sincronización local |
 | `platform_developer` | 48 | ~13.7K | ~15.3K | ⚠️ standard + escrituras de workflow, Flow Designer, UI policy, incidentes/cambios y scripts |
-| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **El más avanzado** — todas las herramientas de escritura en todos los dominios a la vez |
+| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **El más avanzado**: todas las herramientas de escritura en todos los dominios a la vez |
 | `itsm_developer` | 38 | ~11.3K | ~12.7K | ⚠️ ITSM autónomo: diagnosticar un registro, mapear la automatización de una tabla, configurar catálogo/políticas/notificaciones, aprobaciones y pedidos de prueba, reglas de asignación/aprobación y listas de opciones, temas del portal, entregar por update set o XML. |
 | `asset_manager` | 9 | ~1.2K | ~1.6K | ⚠️ Materiales, activos e ITOM: consultas y escrituras de activos validadas contra la instancia (`manage_asset`). Complementos separados por coma: `scripting`, `office_files`, `debug_window`, `source_sync` (`MCP_TOOL_PACKAGE=asset_manager,office_files`) |
 
-> **Tokens máx.** = la huella aproximada que las tool schemas de cada paquete añaden al contexto del modelo por solicitud (medido con tiktoken `cl100k_base`; el conteo real de Claude varía ligeramente); usar el paquete más reducido ahorra contexto y costo. **Es el máximo**, no el costo típico: solo lo pagan completo los clientes que cargan todas las tool schemas al inicio. Los clientes con carga diferida de herramientas (p. ej. la búsqueda de herramientas de Claude Code) cargan un schema solo cuando se usa esa herramienta, así que su costo real por solicitud es mucho menor. El número de herramientas cuenta los miembros del paquete; todos los paquetes llevan además `list_tool_packages`, y una configuración multi-instancia añade `list_instances`, `compare_instances` y un parámetro `instance` en cada herramienta — la segunda columna lo mide con tres instancias. Las cifras se miden con tiktoken, no se estiman (`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <paquete>` lista la parte de cada herramienta).
+> **Tokens máx.** = la huella aproximada que las tool schemas de cada paquete añaden al contexto del modelo por solicitud (medido con tiktoken `cl100k_base`; el conteo real de Claude varía ligeramente); usar el paquete más reducido ahorra contexto y costo. **Es el máximo**, no el costo típico: solo lo pagan completo los clientes que cargan todas las tool schemas al inicio. Los clientes con carga diferida de herramientas (p. ej. la búsqueda de herramientas de Claude Code) cargan un schema solo cuando se usa esa herramienta, así que su costo real por solicitud es mucho menor. El número de herramientas cuenta los miembros del paquete; todos los paquetes llevan además `list_tool_packages`, y una configuración multi-instancia añade `list_instances`, `compare_instances` y un parámetro `instance` en cada herramienta; la segunda columna lo mide con tres instancias. Las cifras se miden con tiktoken, no se estiman (`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <paquete>` lista la parte de cada herramienta).
 
-Cada proceso de servidor se vincula a una instancia de ServiceNow activa para las herramientas ordinarias. Una escritura hacia una instancia configurada *distinta* es posible por llamada, pero solo mediante un reconocimiento explícito y guardado (abajo) — nunca un cambio silencioso.
+Cada proceso de servidor se vincula a una instancia de ServiceNow activa para las herramientas ordinarias. Una escritura hacia una instancia configurada *distinta* es posible por llamada, pero solo mediante un reconocimiento explícito y guardado (abajo), nunca un cambio silencioso.
 
 ### Modo Multi-Instancia (comparación + escrituras guardadas de una sola llamada)
 
@@ -514,18 +514,18 @@ Cuando necesites comparar dev/test/prod o desplegar en una de ellas, opta por in
 
 Dos cosas son globales, una es por instancia:
 
-- **La superficie de herramientas es global** — se establece una vez con `MCP_TOOL_PACKAGE`. Solo una instancia está activa por proceso de servidor, por lo que no hay paquete de herramientas por instancia.
-- **El permiso de escritura es por instancia** — cada alias lleva `allow_writes`. Se aplica en el momento de la llamada contra la instancia activa: una herramienta de escritura puede cargarse pero aun así rechazarse si la instancia activa tiene `allow_writes: false`. Las escrituras son opt-in: omite `allow_writes` y la instancia será de solo lectura.
-- **Las credenciales son por instancia con respaldo global** — pon `username` / `password` / `api_key` (y `auth_type`) en un alias para sobrescribir; omítelas y el alias hereda los `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. globales. Así que si todas las instancias comparten un inicio de sesión, establécelo una vez globalmente y deja las entradas de alias sin credenciales.
+- **La superficie de herramientas es global**: se establece una vez con `MCP_TOOL_PACKAGE`. Solo una instancia está activa por proceso de servidor, por lo que no hay paquete de herramientas por instancia.
+- **El permiso de escritura es por instancia**: cada alias lleva `allow_writes`. Se aplica en el momento de la llamada contra la instancia activa: una herramienta de escritura puede cargarse pero aun así rechazarse si la instancia activa tiene `allow_writes: false`. Las escrituras son opt-in: omite `allow_writes` y la instancia será de solo lectura.
+- **Las credenciales son por instancia con respaldo global**: pon `username` / `password` / `api_key` (y `auth_type`) en un alias para sobrescribir; omítelas y el alias hereda los `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. globales. Así que si todas las instancias comparten un inicio de sesión, establécelo una vez globalmente y deja las entradas de alias sin credenciales.
 
 Otras reglas:
 
-- **Las herramientas de lectura aceptan un argumento `instance`** para ejecutar una sola lectura contra una instancia no activa — p. ej. `sn_query(instance="test", table="incident", ...)` o `sn_health(instance="test")` mientras `dev` permanece activa. Cada herramienta de lectura de tu paquete lo expone en su esquema (enum de los alias configurados). Así es como echas un vistazo a los datos de otra instancia sin reiniciar.
-- **Una sola escritura puede enrutarse a una instancia no activa**, pero nunca de forma silenciosa. Pasa `instance="test" confirm_instance="test" confirm="approve"` (el destino nombrado dos veces — como intención y como reconocimiento) y el destino debe tener `allow_writes=true`. Solo esa escritura se enruta allí; la instancia activa se restaura inmediatamente después. Un desajuste entre destino/confirm o un destino de solo lectura se rechaza con un mensaje explícito, de modo que una confusión entre dev/test/prod no puede acabar en la instancia equivocada. Luego la escritura se vuelve a leer en el destino y se informa como `landed` (o `WRITE_NOT_LANDED`), con `target_instance` incluido — «éxito» significa que se ha confirmado que el contenido está presente en la instancia prevista, no solo un 200.
+- **Las herramientas de lectura aceptan un argumento `instance`** para ejecutar una sola lectura contra una instancia no activa, p. ej. `sn_query(instance="test", table="incident", ...)` o `sn_health(instance="test")` mientras `dev` permanece activa. Cada herramienta de lectura de tu paquete lo expone en su esquema (enum de los alias configurados). Así es como echas un vistazo a los datos de otra instancia sin reiniciar.
+- **Una sola escritura puede enrutarse a una instancia no activa**, pero nunca de forma silenciosa. Pasa `instance="test" confirm_instance="test" confirm="approve"` (el destino nombrado dos veces, como intención y como reconocimiento) y el destino debe tener `allow_writes=true`. Solo esa escritura se enruta allí; la instancia activa se restaura inmediatamente después. Un desajuste entre destino/confirm o un destino de solo lectura se rechaza con un mensaje explícito, de modo que una confusión entre dev/test/prod no puede acabar en la instancia equivocada. Luego la escritura se vuelve a leer en el destino y se informa como `landed` (o `WRITE_NOT_LANDED`), con `target_instance` incluido; «éxito» significa que se ha confirmado que el contenido está presente en la instancia prevista, no solo un 200.
 - `list_instances` informa de los alias configurados más el activo y el indicador de escritura de cada uno. `compare_instances` realiza comparaciones de tablas de solo lectura entre alias.
-- Cambiar la instancia activa *por defecto* requiere reiniciar el cliente MCP — se lee una vez al arrancar el servidor, no se refresca en vivo. (El enrutamiento por llamada con `instance=` de arriba no necesita reinicio.)
+- Cambiar la instancia activa *por defecto* requiere reiniciar el cliente MCP: se lee una vez al arrancar el servidor, no se refresca en vivo. (El enrutamiento por llamada con `instance=` de arriba no necesita reinicio.)
 
-Ejemplo — inicio de sesión global compartido, control de escritura por instancia:
+Ejemplo: inicio de sesión global compartido, control de escritura por instancia:
 
 ```bash
 export MCP_TOOL_PACKAGE=standard
@@ -545,7 +545,7 @@ Para darle a una instancia su propio inicio de sesión en su lugar, añade los c
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
-Usa `compare_instances` para comprobaciones de drift entre dev/test. Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set (commit en el origen, retrieve + commit en el destino desde la UI) antes que escrituras cross-instance registro por registro — así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
+Usa `compare_instances` para comprobaciones de drift entre dev/test. Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set (commit en el origen, retrieve + commit en el destino desde la UI) antes que escrituras cross-instance registro por registro; así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
 
 Si una herramienta no está disponible en tu paquete actual, el servidor te indica qué paquete la incluye.
 
@@ -583,7 +583,7 @@ El endpoint MCP es `http://127.0.0.1:8000/mcp`; `/health` devuelve una respuesta
 
 #### Distinguir varias conexiones (`--server-name`)
 
-Si registras **varias entradas de servidor** en un mismo cliente (dev / stg / prd como procesos separados), todas usan por defecto el nombre `ServiceNow`, así que el cliente las desambigua por orden de carga — `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. Esa numeración puede cambiar entre reinicios, lo que la vuelve **poco fiable para saber cuál es producción.** Mejor dale nombre a cada conexión:
+Si registras **varias entradas de servidor** en un mismo cliente (dev / stg / prd como procesos separados), todas usan por defecto el nombre `ServiceNow`, así que el cliente las desambigua por orden de carga: `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. Esa numeración puede cambiar entre reinicios, lo que la vuelve **poco fiable para saber cuál es producción.** Mejor dale nombre a cada conexión:
 
 ```bash
 servicenow-mcp --server-name snow-prd          # uvx / script de consola
@@ -592,7 +592,7 @@ python -m servicenow_mcp --server-name snow-prd # pip
 
 El espacio de nombres de las herramientas queda entonces fijado a `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` hace lo mismo como variable de entorno, y el flag gana si se establecen ambos. Sin establecer, se queda en `ServiceNow`, así que las configuraciones existentes siguen funcionando.
 
-> ¿Lo que buscas es cambiar de instancia dentro de **un solo** servidor? Eso es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada), no esto. Son cosas distintas — `--server-name` es el nombre que ve el cliente, mientras que un alias multi-instancia nombra una instancia dentro de un mismo proceso.
+> ¿Lo que buscas es cambiar de instancia dentro de **un solo** servidor? Eso es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada), no esto. Son cosas distintas: `--server-name` es el nombre que ve el cliente, mientras que un alias multi-instancia nombra una instancia dentro de un mismo proceso.
 
 ### Autenticación Basic
 
@@ -615,7 +615,7 @@ El espacio de nombres de las herramientas queda entonces fijado a `mcp_snow-prd_
 
 | Flag | Variable de entorno | Predeterminado |
 |------|-------------|---------|
-| `--api-key` | `SERVICENOW_API_KEY` | — |
+| `--api-key` | `SERVICENOW_API_KEY` | - |
 | `--api-key-header` | `SERVICENOW_API_KEY_HEADER` | `X-ServiceNow-API-Key` |
 
 ### Ejecución de scripts
@@ -631,7 +631,7 @@ El espacio de nombres de las herramientas queda entonces fijado a `mcp_snow-prd_
 Elige el que corresponda a cómo instalaste (los mismos comandos están en la [sección de instalación](#1-instalar)):
 
 ```bash
-# uvx — guarda en caché la última versión que descargó, así que --refresh es la forma de traer una nueva
+# uvx: guarda en caché la última versión que descargó, así que --refresh es la forma de traer una nueva
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium
 ```
@@ -655,7 +655,7 @@ python -m servicenow_mcp --version                       # pip
 
 ### Por qué hay que instalar Chromium por adelantado
 
-Una nueva release de Playwright quiere un build de Chromium distinto. Si lo dejas estar, la *primera* llamada a una herramienta de navegador tiene que descargar ~150 MB de binarios del navegador — lo que en una conexión lenta supera el tiempo de espera del handshake del host MCP y se manifiesta como:
+Una nueva release de Playwright quiere un build de Chromium distinto. Si lo dejas estar, la *primera* llamada a una herramienta de navegador tiene que descargar ~150 MB de binarios del navegador, lo que en una conexión lenta supera el tiempo de espera del handshake del host MCP y se manifiesta como:
 
 ```text
 MCP startup failed: handshaking with MCP server failed: connection closed: initialize response
@@ -663,7 +663,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 Por eso los comandos de actualización de arriba ejecutan `playwright install chromium` cada vez.
 
-> **Por qué ya no auto-instalamos Chromium dentro del servidor MCP:** esa descarga solía ejecutarse durante la primera llamada a una herramienta. En una conexión lenta, el subproceso sobrevivía al plazo del handshake del host y el cliente reportaba "connection closed". v1.13.1 cambió esto — el servidor MCP ahora solo *avisa* si falta Chromium. Instálalo por adelantado (fuera de banda, sin temporizador de handshake).
+> **Por qué ya no auto-instalamos Chromium dentro del servidor MCP:** esa descarga solía ejecutarse durante la primera llamada a una herramienta. En una conexión lenta, el subproceso sobrevivía al plazo del handshake del host y el cliente reportaba "connection closed". v1.13.1 cambió esto: el servidor MCP ahora solo *avisa* si falta Chromium. Instálalo por adelantado (fuera de banda, sin temporizador de handshake).
 
 ---
 
@@ -680,16 +680,16 @@ Esta política se aplica independientemente del paquete de herramientas seleccio
 
 ### Guardas de escritura
 
-Más allá de la compuerta de confirmación, cada escritura pasa por guardas deterministas que bloquean escrituras inseguras *antes* de que lleguen a ServiceNow. Las comprobaciones de edición concurrente y de creación duplicada se ejecutan **después** de la compuerta de confirmación, por lo que una escritura no confirmada nunca toca la red. Cada guarda falla **en abierto** ante una pre-lectura denegada/fallida — nunca bloquea una escritura legítima solo porque no pudo mirar primero. La intención es simple: **nunca deberías poder pisar silenciosamente el cambio de un compañero** — si otra persona tocó el registro, la escritura se detiene y te lo dice, en lugar de sobrescribir y seguir adelante.
+Más allá de la compuerta de confirmación, cada escritura pasa por guardas deterministas que bloquean escrituras inseguras *antes* de que lleguen a ServiceNow. Las comprobaciones de edición concurrente y de creación duplicada se ejecutan **después** de la compuerta de confirmación, por lo que una escritura no confirmada nunca toca la red. Cada guarda falla **en abierto** ante una pre-lectura denegada/fallida; nunca bloquea una escritura legítima solo porque no pudo mirar primero. La intención es simple: **nunca deberías poder pisar silenciosamente el cambio de un compañero**: si otra persona tocó el registro, la escritura se detiene y te lo dice, en lugar de sobrescribir y seguir adelante.
 
 | Guarda | Protege contra | Anulación / interruptor |
 |---|---|---|
-| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*` — incluyendo `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on` — nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
+| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
 | Drift de push de fuente (ancla en vivo + HOLD de update-set) | Volver a empujar la fuente editada con `update_remote_from_local` añade dos comprobaciones que la ventana de tiempo no puede captar: una comparación **independiente del tiempo** del `sys_updated_on` actual del remoto contra el valor registrado en la descarga (capta una sobrescritura horas o **días** después), y una comprobación en vivo de que el registro esté **retenido en el update set sin confirmar de otro usuario**. | `force=true` para empujar más allá de un drift detectado |
 | Creación duplicada (G9) | Crear silenciosamente un segundo registro con un nombre que ya existe, en tablas que ServiceNow no hace únicas (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pasa `allow_duplicate='true'` para crear de todos modos |
 | Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante la sesión; nunca para `Default`) |
-| Escritura cruda de Flow Designer (G6) | `sn_write` cruda a tablas `sys_hub_*` que corrompen los snapshots de flujo — fuerza `manage_flow_designer`. | — |
-| Clase de publicación (G7) | Publicación/commit/push accidental — necesita un segundo `confirm_publish='approve'`. | — |
+| Escritura cruda de Flow Designer (G6) | `sn_write` cruda a tablas `sys_hub_*` que corrompen los snapshots de flujo; fuerza `manage_flow_designer`. | - |
+| Clase de publicación (G7) | Publicación/commit/push accidental; necesita un segundo `confirm_publish='approve'`. | - |
 | Push entre instancias | Empujar fuente local descargada de la instancia A hacia la instancia B (origen leído de `_settings.json` / `_manifest.json`). | vuelve a descargar desde la instancia correcta |
 
 Deshabilita toda la capa con `SERVICENOW_WRITE_GUARDS=off`. En modo multi-instancia, cada respuesta de escritura también lleva un campo `instance_target` (y las lecturas enrutadas a otro lugar un `instance_source`) para que la instancia que recibió una llamada sea siempre visible.
@@ -731,7 +731,7 @@ El servidor incluye varias capas de optimización de rendimiento para minimizar 
 
 ### Red
 
-- **TLS de nivel navegador por defecto**: La capa HTTP se enruta a través de `curl_cffi` con un perfil de impersonación de Chrome (`chrome120` por defecto), por lo que el handshake TLS es byte a byte como el de un navegador real — las instancias detrás de Cloudflare/Akamai o detección de bots JA3 que rechazan el `requests` estándar de Python funcionan sin configuración adicional. Desactívalo con `SERVICENOW_TLS_IMPERSONATE=off`.
+- **TLS de nivel navegador por defecto**: La capa HTTP se enruta a través de `curl_cffi` con un perfil de impersonación de Chrome (`chrome120` por defecto), por lo que el handshake TLS es byte a byte como el de un navegador real, así que las instancias detrás de Cloudflare/Akamai o detección de bots JA3 que rechazan el `requests` estándar de Python funcionan sin configuración adicional. Desactívalo con `SERVICENOW_TLS_IMPERSONATE=off`.
 - **Pooling de sesión HTTP**: Sesión persistente con keep-alive de TCP y compresión gzip/deflate (60-80% de reducción de payload en JSON grandes). La ruta de opt-out con `requests` estándar monta un `HTTPAdapter` de 20 conexiones.
 - **Paginación paralela**: `sn_query_all` obtiene la primera página secuencialmente para el recuento total, luego recupera las páginas restantes de forma concurrente vía `ThreadPoolExecutor` (hasta 4 workers).
 - **Conexión persistente del navegador de depuración**: la ventana compartida se controla desde un único hilo de trabajo de larga vida que posee el driver de Playwright y una conexión CDP por endpoint, en lugar de lanzar un subproceso del driver y un websocket nuevo en cada llamada. Medido contra un Chromium real: ~2 ms por llamada en caliente frente a ~750 ms del modelo anterior. La conexión en caché se revalida contra el propio endpoint DevTools de la ventana antes de cada reutilización: una ventana cerrada se reconecta en vez de responder desde un handle obsoleto.
@@ -748,7 +748,7 @@ El servidor incluye varias capas de optimización de rendimiento para minimizar 
 
 ## Auditoría de fuentes locales
 
-Descarga y analiza toda tu aplicación de ServiceNow localmente — sin llamadas repetidas a la API, sin desperdicio de contexto.
+Descarga y analiza toda tu aplicación de ServiceNow localmente, sin llamadas repetidas a la API, sin desperdicio de contexto.
 
 ```
 Step 1: download_app_sources(scope="x_company_app")    → All server-side code + cross-scope deps to disk
@@ -757,12 +757,12 @@ Step 2: audit_local_sources(source_root="temp/...")     → Analysis + HTML repo
 
 El paso 1 ejecuta `auto_resolve_deps=True` por defecto: tras la descarga dentro del ámbito, escanea cada
 archivo `.js/.html/.xml` y obtiene cualquier registro `sys_script_include`, `sp_widget`,
-`sp_angular_provider` o `sys_ui_macro` referenciado que no esté ya en el paquete — sin importar
+`sp_angular_provider` o `sys_ui_macro` referenciado que no esté ya en el paquete, sin importar
 en qué ámbito se encuentre. Las dependencias extraídas se guardan en el mismo árbol con
 `"is_dependency": true` en su `_metadata.json`, de modo que la auditoría del paso 2 vea el
 grafo de llamadas completo. Establece `auto_resolve_deps=False` si solo quieres registros dentro del ámbito.
 
-> **Consejo — extrae un ámbito completo, incluido `global`:** pasa `scope="global"` para volcar cada
+> **Consejo: extrae un ámbito completo, incluido `global`:** pasa `scope="global"` para volcar cada
 > registro del ámbito global, o mantén el ámbito de tu app y deja que `auto_resolve_deps` alcance
 > `global` para los registros que realmente referencias. De cualquier forma, el paquete local es
 > autocontenido, por lo que el análisis se ejecuta completamente sin conexión contra el disco.
@@ -770,7 +770,7 @@ grafo de llamadas completo. Establece `auto_resolve_deps=False` si solo quieres 
 ### Sincronización incremental
 
 Volver a descargar una app grande en cada ejecución es lento y arriesga timeouts. Pasa `incremental=True`
-para obtener **solo lo que cambió desde la última descarga** — como `git pull` en lugar de un `clone`
+para obtener **solo lo que cambió desde la última descarga**, como `git pull` en lugar de un `clone`
 nuevo. Funciona tanto en `download_app_sources` como en `download_portal_sources`.
 
 ```
@@ -783,7 +783,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
   `sys_updated_on >= <latest seen>` (marcas de tiempo del lado del servidor, sin desfase de reloj), vuelve a descargar
   solo esos registros y deja intactos los archivos locales sin cambios.
 - **Eliminaciones:** los deltas de marca de tiempo no pueden ver registros eliminados. Añade `reconcile_deletions=True`
-  para listar los registros presentes localmente pero ausentes en la instancia — reportados como advertencias bajo
+  para listar los registros presentes localmente pero ausentes en la instancia, reportados como advertencias bajo
   `deletion_candidates`, **nunca eliminados automáticamente**.
 - **Primera ejecución / sin datos previos:** recurre automáticamente a una descarga completa.
 - Ejecuta una descarga completa (no incremental) periódicamente para mantenerte plenamente sincronizado.
@@ -792,26 +792,26 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 La descarga es la fuente de verdad para el análisis sin conexión, así que está construida para ser determinista y para nunca *parecer* completa cuando no lo está:
 
-- **Resolución automática del ámbito.** Pasa el **namespace** de la app (`x_company_app`), su **nombre para mostrar** ("My App"), o un sys_id de `sys_scope` — todos resuelven al namespace canónico, de modo que la carpeta local (`temp/<instance>/<namespace>/`) y cada consulta son idénticas en cada ejecución. El valor resuelto se devuelve como `scope_resolution`.
+- **Resolución automática del ámbito.** Pasa el **namespace** de la app (`x_company_app`), su **nombre para mostrar** ("My App"), o un sys_id de `sys_scope`: todos resuelven al namespace canónico, de modo que la carpeta local (`temp/<instance>/<namespace>/`) y cada consulta son idénticas en cada ejecución. El valor resuelto se devuelve como `scope_resolution`.
 - **Sin límites silenciosos.** Si una familia de fuentes alcanza `max_records_per_type`, se señala claramente: un `capped: true` por familia en `source_types`, la familia en `incomplete_types`, y un `complete: false` de nivel superior. Una descarga truncada nunca puede hacerse pasar por una completa.
 - **Guardas de cross-instance / obsolescencia.** Al volver a empujar (`update_remote_from_local`) se comprueba el origen registrado del árbol local contra la instancia conectada; una re-descarga reanudada que mantiene una copia local obsoleta preserva la verdadera marca de agua de sincronización y advierte en lugar de ocultar el drift.
-- **Metadatos de relaciones en el momento de la descarga.** Las aristas widget→Angular-Provider (`_graph.json`) y widget→dependencia CSS/JS (`_dependency_graph.json`) se capturan de las tablas M2M en vivo durante la descarga del portal — el análisis lee el grafo real en lugar de adivinar a partir del código.
+- **Metadatos de relaciones en el momento de la descarga.** Las aristas widget→Angular-Provider (`_graph.json`) y widget→dependencia CSS/JS (`_dependency_graph.json`) se capturan de las tablas M2M en vivo durante la descarga del portal; el análisis lee el grafo real en lugar de adivinar a partir del código.
 - **Profundidad de dependencias transitivas.** Las dependencias cross-scope se resuelven `2` pasadas de profundidad por defecto (conservador). Auméntalo con `SERVICENOW_DEP_MAX_DEPTH` (acotado a `1–6`) para perseguir cadenas más largas A→B→C→D.
-- **Construcción del grafo en una sola llamada.** Pasa `build_graph=True` a `download_app_sources` para ejecutar la auditoría de relaciones sin conexión justo después de la descarga — sin coste extra de API.
+- **Construcción del grafo en una sola llamada.** Pasa `build_graph=True` a `download_app_sources` para ejecutar la auditoría de relaciones sin conexión justo después de la descarga, sin coste extra de API.
 - **Aviso de sincronización local tras crear.** Cuando creas un widget/página en la instancia *y* existe un árbol local para ese ámbito, la respuesta de creación añade un mensaje `local_out_of_sync` con el comando exacto `download_portal_sources(...)` para incorporar el nuevo registro a local. Nunca escribe archivos locales por ti.
 
 ### Qué se genera
 
 | Archivo | Propósito |
 |------|---------|
-| `_audit_report.html` | Informe HTML autocontenido con tema oscuro — ábrelo en el navegador |
-| `_cross_references.json` | Quién llama a quién — cadenas de Script Include, referencias a tablas de GlideRecord |
+| `_audit_report.html` | Informe HTML autocontenido con tema oscuro: ábrelo en el navegador |
+| `_cross_references.json` | Quién llama a quién: cadenas de Script Include, referencias a tablas de GlideRecord |
 | `_graph.json` | Aristas autoritativas widget→Angular Provider desde el M2M en vivo (no adivinadas por texto) |
 | `_dependency_graph.json` | Aristas autoritativas de dependencia widget→CSS/JS desde `m2m_sp_widget_dependency` |
 | `_page_graph.json` | Colocaciones página→widget derivadas localmente de `sp_instance` (sin llamada a la API) |
-| `_orphans.json` | Candidatos de código muerto — SIs sin referencias, widgets sin uso |
+| `_orphans.json` | Candidatos de código muerto: SIs sin referencias, widgets sin uso |
 | `_execution_order.json` | Secuencia de ejecución de BR/CS/ACL por tabla con números de orden |
-| `_domain_knowledge.md` | Perfil de app autogenerado — mapas de tablas, scripts hub, advertencias |
+| `_domain_knowledge.md` | Perfil de app autogenerado: mapas de tablas, scripts hub, advertencias |
 | `_schema/*.json` | Definiciones de campos para cada tabla referenciada |
 | `_sync_meta.json` | Marca de agua de `sys_updated_on` por familia que impulsa la sincronización incremental |
 
@@ -823,7 +823,7 @@ Usa el orquestador para un volcado completo, o `download_server_sources` para un
 |------|---------|
 | `download_app_sources` | Volcado completo de la app (todas las familias + portal + esquema + deps cross-scope) |
 | `download_portal_sources` | Widgets, Angular Providers, Script Includes enlazados |
-| `download_server_sources` (`families=`) | Refresco dirigido — `script_includes`, `server_scripts` (BR/Client/Catalog Client), `ui` (Actions/Scripts/Pages/Macros), `api` (Scripted REST/Processors), `security` (ACLs, solo script por defecto), `admin` (Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms) |
+| `download_server_sources` (`families=`) | Refresco dirigido: `script_includes`, `server_scripts` (BR/Client/Catalog Client), `ui` (Actions/Scripts/Pages/Macros), `api` (Scripted REST/Processors), `security` (ACLs, solo script por defecto), `admin` (Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms) |
 | `download_table_schema` | Definiciones de campos de sys_dictionary |
 
 Todas las descargas escriben la fuente completa en disco sin ningún truncado. Solo se devuelve un resumen al contexto del LLM.
@@ -832,7 +832,7 @@ Todas las descargas escriben la fuente completa en disco sin ningún truncado. S
 
 ## Skills
 
-Las herramientas son llamadas API en crudo. Las skills son lo que hace que tu LLM sea realmente útil — pipelines verificados con compuertas de seguridad, rollback y delegación a sub-agentes consciente del contexto. **El servidor MCP + skills es la configuración completa** para la automatización de ServiceNow impulsada por LLM.
+Las herramientas son llamadas API en crudo. Las skills son lo que hace que tu LLM sea realmente útil: pipelines verificados con compuertas de seguridad, rollback y delegación a sub-agentes consciente del contexto. **El servidor MCP + skills es la configuración completa** para la automatización de ServiceNow impulsada por LLM.
 
 5 skills hoy, más en camino con cada release.
 
@@ -861,7 +861,7 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 El instalador descarga los archivos de skill del directorio `skills/` de este repositorio y los coloca en un directorio LLM local del proyecto. Sin necesidad de autenticación ni configuración.
 
-> Si la política de seguridad de Windows bloquea `servicenow-mcp-skills`, invócalo como módulo — mismo comportamiento:
+> Si la política de seguridad de Windows bloquea `servicenow-mcp-skills`, invócalo como módulo, con el mismo comportamiento:
 >
 > ```bash
 > python -m servicenow_mcp.setup_skills claude
@@ -876,7 +876,7 @@ El instalador descarga los archivos de skill del directorio `skills/` de este re
 
 **Cómo funciona:** Cada skill es un archivo Markdown autónomo con frontmatter YAML (metadatos) e instrucciones de pipeline. El cliente LLM lee estos archivos desde la ruta de instalación y los expone como comandos invocables o disparadores de skill.
 
-**Actualizar:** Vuelve a ejecutar el mismo comando de instalación — reemplaza todos los archivos de skill existentes (instalación limpia, sin merge).
+**Actualizar:** Vuelve a ejecutar el mismo comando de instalación: reemplaza todos los archivos de skill existentes (instalación limpia, sin merge).
 
 **Eliminar solo skills:** elimina manualmente el directorio de instalación de skills (por ejemplo `rm -rf .claude/commands/servicenow/`).
 
@@ -884,8 +884,8 @@ El instalador descarga los archivos de skill del directorio `skills/` de este re
 
 | Categoría | Skills | Propósito |
 |----------|--------|---------|
-| `analyze/` | 1 | **auditoría de fuentes locales** — referencias cruzadas, código muerto, orden de ejecución, informe HTML |
-| `explore/` | 1 | **trazado de disparadores de flujo** — qué workflows/flujos se activan cuando cambia una tabla |
+| `analyze/` | 1 | **auditoría de fuentes locales**: referencias cruzadas, código muerto, orden de ejecución, informe HTML |
+| `explore/` | 1 | **trazado de disparadores de flujo**: qué workflows/flujos se activan cuando cambia una tabla |
 | `manage/` | 2 | **descarga de fuentes de app**, **sincronización local** (diff → push con detección de conflictos) |
 
 ### Metadatos de skill
@@ -903,7 +903,7 @@ Para la referencia completa de skills, consulta [skills/SKILL.md](https://github
 
 ### Recursos MCP (guías de skill integradas)
 
-Las skills también se exponen como **recursos MCP** directamente desde el servidor — sin necesidad de instalación del lado del cliente. Cualquier cliente compatible con MCP puede descubrirlas y leerlas bajo demanda.
+Las skills también se exponen como **recursos MCP** directamente desde el servidor, sin necesidad de instalación del lado del cliente. Cualquier cliente compatible con MCP puede descubrirlas y leerlas bajo demanda.
 
 ```
 # List available skill guides
@@ -913,7 +913,7 @@ list_resources → skill://manage/local-sync, skill://manage/app-source-download
 read_resource("skill://manage/local-sync") → full pipeline with safety gates
 ```
 
-Las herramientas que tienen una guía de skill correspondiente muestran una pista `→ skill://...` en su descripción. El contenido de la guía es **basado en pull** — coste de token cero hasta que el cliente la lea realmente.
+Las herramientas que tienen una guía de skill correspondiente muestran una pista `→ skill://...` en su descripción. El contenido de la guía es **basado en pull**: coste de token cero hasta que el cliente la lea realmente.
 
 | Característica | Skills del lado del cliente | Recursos MCP |
 |---------|-------------------|---------------|
@@ -976,13 +976,13 @@ uv build
 
 ## Documentación
 
-- [Guía de configuración para LLM](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md) — Flujo de instalación de una línea guiado por IA
-- [Guía de configuración de clientes](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md) — Configuración con instalador primero más configuraciones de cliente de respaldo
-- [Inventario de herramientas](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md) — Lista completa de herramientas por categoría y paquete
+- [Guía de configuración para LLM](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md): Flujo de instalación de una línea guiado por IA
+- [Guía de configuración de clientes](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md): Configuración con instalador primero más configuraciones de cliente de respaldo
+- [Inventario de herramientas](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md): Lista completa de herramientas por categoría y paquete
 - [Guía de instalación en Windows](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/WINDOWS_INSTALL.md)
-- [Guía del catálogo](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.es.md) — categorías, artículos y variables del catálogo de servicios
-- [Gestión de cambios](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md) — Ciclo de vida y aprobación de change requests
-- [Gestión de workflow](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md) — Herramientas de Workflow (motor wf_workflow) y Flow Designer
+- [Guía del catálogo](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.es.md): categorías, artículos y variables del catálogo de servicios
+- [Gestión de cambios](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md): Ciclo de vida y aprobación de change requests
+- [Gestión de workflow](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md): Herramientas de Workflow (motor wf_workflow) y Flow Designer
 - [README en coreano](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.ko.md)
 
 ---

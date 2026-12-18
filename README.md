@@ -12,7 +12,7 @@ MFA-first ServiceNow MCP server. Authenticates via real browser (Playwright) so 
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-live-blue?logo=github)](https://jshsakura.github.io/mfa-servicenow-mcp/)
 
 > [!WARNING]
-> **Built for personal use — use at your own risk.** This project was created primarily for the author's own workflows. Risk is actively minimized (read-only defaults, write guards, dry-run previews, and `confirm='approve'` gates on every write), but it operates against **live ServiceNow instances**. You are solely responsible for what it does on your instances. Provided **"as is", without warranty of any kind** (Apache-2.0, see [LICENSE](LICENSE)). Review what a tool will do before approving it.
+> **Built for personal use. Use at your own risk.** This project was created primarily for the author's own workflows. Risk is actively minimized (read-only defaults, write guards, dry-run previews, and `confirm='approve'` gates on every write), but it operates against **live ServiceNow instances**. You are solely responsible for what it does on your instances. Provided **"as is", without warranty of any kind** (Apache-2.0, see [LICENSE](LICENSE)). Review what a tool will do before approving it.
 
 ---
 
@@ -43,7 +43,7 @@ Two steps: **install**, then **add the server to your MCP client config**. No in
 
 ### 1. Install
 
-The default is **`uvx`** — no separate install step, it just runs. For most people this is the whole story.
+The default is **`uvx`**: no separate install step, it just runs. For most people this is the whole story.
 
 ```bash
 # macOS/Linux
@@ -55,14 +55,14 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
-**To update** — uvx caches the last version it downloaded and keeps reusing it, so a new release has to be pulled in explicitly with `--refresh`:
+**To update**: uvx caches the last version it downloaded and keeps reusing it, so a new release has to be pulled in explicitly with `--refresh`:
 
 ```bash
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium     # a newer Playwright needs a newer Chromium build
 ```
 
-#### If uvx is blocked — `pip`
+#### If uvx is blocked: `pip`
 
 Windows Smart App Control stops uvx from running at all: uvx unpacks an unsigned temporary executable on every run, and SAC blocks it. If uvx suddenly stopped working right after a Windows update, this is almost certainly why. Use pip instead:
 
@@ -78,17 +78,17 @@ pip install --upgrade mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-A Python from the [python.org installer](https://www.python.org/downloads/) (signed, 3.10+) passes SAC as-is. Launch it with `python -m servicenow_mcp` rather than the `servicenow-mcp` console script — that script is an unsigned `.exe` shim pip generates, and SAC blocks it too.
+A Python from the [python.org installer](https://www.python.org/downloads/) (signed, 3.10+) passes SAC as-is. Launch it with `python -m servicenow_mcp` rather than the `servicenow-mcp` console script, because that script is an unsigned `.exe` shim pip generates, and SAC blocks it too.
 
 > On mac/Linux the one pip caveat is that Homebrew and distro Pythons refuse global installs under [PEP 668](https://peps.python.org/pep-0668/) (`externally-managed-environment`). Use the python.org installer, or just stay on uvx.
 
 Installing Chromium **up front** matters either way. Deferring it to the first tool call means a ~150 MB download racing the MCP host's handshake deadline, which surfaces as `connection closed`.
 
-> **Guided setup.** Running `servicenow-mcp setup` with no flags (pip: `python -m servicenow_mcp setup`) walks you through numbered menus (pick clients and auth type by number or name — no free-text guessing), in English or Korean (auto-detected from your locale; force with `SERVICENOW_MCP_LANG=ko|en`).
+> **Guided setup.** Running `servicenow-mcp setup` with no flags (pip: `python -m servicenow_mcp setup`) walks you through numbered menus (pick clients and auth type by number or name, no free-text guessing), in English or Korean (auto-detected from your locale; force with `SERVICENOW_MCP_LANG=ko|en`).
 
 ### 2. Configure your MCP client
 
-Add the server to your client's config file. **The `env` block is identical no matter how you installed** — only `command`/`args` follow the path you picked above:
+Add the server to your client's config file. **The `env` block is identical no matter how you installed**; only `command`/`args` follow the path you picked above:
 
 | Install | `command` | `args` |
 |---|---|---|
@@ -101,7 +101,7 @@ Only two env vars are required; `MCP_TOOL_PACKAGE` defaults to `standard`, so le
 
 If you only use one instance, this is all you need.
 
-**Claude Code** — `.mcp.json` (project root) / `~/.claude.json` (global):
+**Claude Code**: `.mcp.json` (project root) / `~/.claude.json` (global):
 
 ```json
 {
@@ -118,14 +118,14 @@ If you only use one instance, this is all you need.
 }
 ```
 
-If you installed via pip, swap `command`/`args` to this — everything else stays the same:
+If you installed via pip, swap `command`/`args` to this; everything else stays the same:
 
 ```json
       "command": "python",
       "args": ["-m", "servicenow_mcp"],
 ```
 
-**Codex** — `.codex/config.toml` (project) / `~/.codex/config.toml` (global):
+**Codex**: `.codex/config.toml` (project) / `~/.codex/config.toml` (global):
 
 ```toml
 [mcp_servers.servicenow]
@@ -138,7 +138,7 @@ SERVICENOW_INSTANCE_URL = "https://your-instance.service-now.com"
 SERVICENOW_AUTH_TYPE = "browser"
 ```
 
-**OpenCode** — `opencode.json` (project root):
+**OpenCode**: `opencode.json` (project root):
 
 ```json
 {
@@ -159,7 +159,7 @@ SERVICENOW_AUTH_TYPE = "browser"
 
 Other clients (Cursor, VS Code, Antigravity, Zed, …) and full env options (auth types, tool packages) are in [MCP Client Configuration](https://github.com/jshsakura/mfa-servicenow-mcp#mcp-client-configuration).
 
-Then restart the client. The first browser tool call opens a window for Okta/Entra ID/SAML/MFA login. Sessions persist — no re-login every time.
+Then restart the client. The first browser tool call opens a window for Okta/Entra ID/SAML/MFA login. Sessions persist (no re-login every time).
 
 #### Multiple instances (dev / test / prod)
 
@@ -174,19 +174,19 @@ If you work across dev / test / prod, **don't stand up several servers.** Changi
 
 All that changes is an alias list taking the place of `SERVICENOW_INSTANCE_URL`; `command`/`args` stay the same. What you get:
 
-- **Production is protected by default** — an alias without `allow_writes` is read-only. In the example above, `prod` cannot be written to at all.
-- **Query another instance without restarting** — pass `instance` to a read tool, as in `sn_query(instance="prod", ...)`.
-- **Compare across instances** — `compare_instances` puts the same component from dev and prod side by side.
-- **One login** — the browser session is shared across aliases.
+- **Production is protected by default**: an alias without `allow_writes` is read-only. In the example above, `prod` cannot be written to at all.
+- **Query another instance without restarting**: pass `instance` to a read tool, as in `sn_query(instance="prod", ...)`.
+- **Compare across instances**: `compare_instances` puts the same component from dev and prod side by side.
+- **One login**: the browser session is shared across aliases.
 
-The full rules (write routing, gates, `${ENV}` references) live in [Multiple instances — two approaches](#profiles-vs-multi-process). Only reach for **B. Multi-process** there if the connections have to look separate in your client's UI.
+The full rules (write routing, gates, `${ENV}` references) live in [Multiple instances: two approaches](#profiles-vs-multi-process). Only reach for **B. Multi-process** there if the connections have to look separate in your client's UI.
 
 > Prefer an AI to do it? Paste into Claude Code / Cursor / Codex / etc.:
 > `Install and configure mfa-servicenow-mcp following https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs/llm-setup.md`
 
 ### If your corporate network blocks the install
 
-TLS-inspecting proxies (Zscaler and friends) and blocked PyPI access have their own path — see [Install (offline / corporate)](#install-offline--corporate).
+TLS-inspecting proxies (Zscaler and friends) and blocked PyPI access have their own path. See [Install (offline / corporate)](#install-offline--corporate).
 
 ---
 
@@ -194,20 +194,20 @@ TLS-inspecting proxies (Zscaler and friends) and blocked PyPI access have their 
 
 - **Browser authentication** for MFA/SSO environments (Okta, Entra ID, SAML, MFA)
 - **4 auth modes**: Browser, Basic, OAuth, API Key
-- **82 registered tools** with **6 active package profiles** plus disabled `none` — from minimal read-only to broad bundled CRUD
+- **82 registered tools** with **6 active package profiles** plus disabled `none`: from minimal read-only to broad bundled CRUD
 - **4 workflow skills** with safety gates, sub-agent delegation, and verified pipelines
-- **Streamable HTTP transport** — keep stdio as the default, or expose `/mcp` for HTTP-capable clients and bridges
+- **Streamable HTTP transport**: keep stdio as the default, or expose `/mcp` for HTTP-capable clients and bridges
 - **Local source audit** with HTML report, cross-reference graph, dead code detection, and auto-generated domain knowledge
-- **Authoritative relationship graphs on disk** — `_graph.json` (widget→Angular Provider, from the live M2M) and `_page_graph.json` (page→widget, from `sp_instance`) let the LLM answer dependency questions offline instead of re-querying the instance
-- **Incremental sync** (`incremental=True`) — re-download only records changed since last sync (`sys_updated_on` watermark), like `git pull`; `reconcile_deletions=True` flags records deleted on the instance
-- **Cross-scope dep auto-resolve** in `download_app_sources` — pulls global-scope Script Includes, Widgets, Angular Providers, and UI Macros that the app references, so the local bundle is self-contained for analysis
-- **Attachment download** (`download_attachment`) — save a record's attachment file(s) locally and return `saved_path`; successful small downloads also carry a short-lived MCP `ResourceLink`, so isolated clients can explicitly fetch the file as a binary resource without putting base64 in the initial LLM context
-- **Excel without boilerplate** (`manage_workbook`) — list sheets, read rows, regex-find across a tracking workbook; write styled sheets from a plain data spec (house header/border/wrap applied server-side); or fill a COPY of a company form, screenshots embedded. Built for test sign-off and hand-over documents; the form itself is an input and is never written to
-- **Dry-run preview** on every write tool (`dry_run=True`) — returns field-level diff, dependency counts, and precision notes before any side effect. Uses read-only APIs, works under all auth modes.
-- Write intent gate: every mutation requires an explicit `confirm='approve'` (accidental-write guardrail, not an adversarial boundary — see [Safety Policy](#safety-policy))
+- **Authoritative relationship graphs on disk**: `_graph.json` (widget→Angular Provider, from the live M2M) and `_page_graph.json` (page→widget, from `sp_instance`) let the LLM answer dependency questions offline instead of re-querying the instance
+- **Incremental sync** (`incremental=True`): re-download only records changed since last sync (`sys_updated_on` watermark), like `git pull`; `reconcile_deletions=True` flags records deleted on the instance
+- **Cross-scope dep auto-resolve** in `download_app_sources`: pulls global-scope Script Includes, Widgets, Angular Providers, and UI Macros that the app references, so the local bundle is self-contained for analysis
+- **Attachment download** (`download_attachment`): save a record's attachment file(s) locally and return `saved_path`; successful small downloads also carry a short-lived MCP `ResourceLink`, so isolated clients can explicitly fetch the file as a binary resource without putting base64 in the initial LLM context
+- **Excel without boilerplate** (`manage_workbook`): list sheets, read rows, regex-find across a tracking workbook; write styled sheets from a plain data spec (house header/border/wrap applied server-side); or fill a COPY of a company form, screenshots embedded. Built for test sign-off and hand-over documents; the form itself is an input and is never written to
+- **Dry-run preview** on every write tool (`dry_run=True`): returns field-level diff, dependency counts, and precision notes before any side effect. Uses read-only APIs, works under all auth modes.
+- Write intent gate: every mutation requires an explicit `confirm='approve'` (accidental-write guardrail, not an adversarial boundary; see [Safety Policy](#safety-policy))
 - Payload safety limits, per-field truncation, and total response budget (200K chars)
 - Transient network error retry with backoff
-- Tool packages for core, standard, service desk, portal developers, and platform developers — `full` available for advanced users (see [warning](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md))
+- Tool packages for core, standard, service desk, portal developers, and platform developers; `full` available for advanced users (see [warning](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_PACKAGES.md))
 - Developer productivity tools: activity tracking, uncommitted changes, dependency mapping, daily summary
 - Full coverage of core ServiceNow artifact tables (see [Supported Tables](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables))
 - CI/CD with auto-tagging, PyPI publishing, and Docker multi-platform builds
@@ -250,17 +250,17 @@ TLS-inspecting proxies (Zscaler and friends) and blocked PyPI access have their 
 
 For most users the [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) above (uvx) is all you need. Two corporate-network cases are worth calling out.
 
-The common case is **PyPI reachable, but HTTPS is TLS-inspected** (Zscaler / Netskope / corporate MITM) — that is what the section below covers.
+The common case is **PyPI reachable, but HTTPS is TLS-inspected** (Zscaler / Netskope / corporate MITM). That is what the section below covers.
 
 If PyPI itself is blocked outright, neither uvx nor pip can reach the package. Ask your IT team to allowlist `pypi.org` and `files.pythonhosted.org`, or to mirror the package on an internal index you can point `pip install --index-url` at.
 
 ### Installing behind a TLS-inspecting proxy (Zscaler etc.)
 
-Use this when PyPI **is** reachable but a TLS-inspecting proxy re-signs HTTPS, so installs and runtime calls fail with `SSL: CERTIFICATE_VERIFY_FAILED`. Registering the proxy's root CA in the **OS trust store is not enough** — Python (`pip`, `requests`, `httpx`), `curl_cffi`, and Playwright each ship their own CA bundle (certifi / libcurl / node) and ignore the OS store unless you point them at the cert via env.
+Use this when PyPI **is** reachable but a TLS-inspecting proxy re-signs HTTPS, so installs and runtime calls fail with `SSL: CERTIFICATE_VERIFY_FAILED`. Registering the proxy's root CA in the **OS trust store is not enough**: Python (`pip`, `requests`, `httpx`), `curl_cffi`, and Playwright each ship their own CA bundle (certifi / libcurl / node) and ignore the OS store unless you point them at the cert via env.
 
 **1. Get the proxy root CA** as a PEM file (ask IT, or export it from the OS keychain). Assume it lands at `/etc/ssl/zscaler-root.pem` (Windows: `C:\certs\zscaler-root.pem`).
 
-**2. Install** — point the installer at the cert:
+**2. Install**: point the installer at the cert:
 
 ```bash
 pip install --cert /etc/ssl/zscaler-root.pem mfa-servicenow-mcp
@@ -273,7 +273,7 @@ Prefer uvx? `uv` can use the OS trust store directly (where the proxy CA is alre
 UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 ```
 
-**3. Runtime — set the CA path in your MCP client `env`.** The non-obvious part: live ServiceNow calls go through **curl_cffi (libcurl)**, which reads `CURL_CA_BUNDLE` — *not* `REQUESTS_CA_BUNDLE`. Set all of them so every layer trusts the proxy:
+**3. Runtime: set the CA path in your MCP client `env`.** The non-obvious part: live ServiceNow calls go through **curl_cffi (libcurl)**, which reads `CURL_CA_BUNDLE`, *not* `REQUESTS_CA_BUNDLE`. Set all of them so every layer trusts the proxy:
 
 ```json
 {
@@ -296,7 +296,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 | Env var | Layer it fixes |
 |---------|----------------|
-| `CURL_CA_BUNDLE` | **curl_cffi / libcurl — the actual ServiceNow API + browser-login probe calls** |
+| `CURL_CA_BUNDLE` | **curl_cffi / libcurl: the actual ServiceNow API + browser-login probe calls** |
 | `REQUESTS_CA_BUNDLE` | `requests` (OAuth / API-key token calls, fallback HTTP path) |
 | `SSL_CERT_FILE` | Python stdlib `ssl` / `httpx` / `uv` |
 | `NODE_EXTRA_CA_CERTS` | Playwright's Chromium download |
@@ -304,7 +304,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 
 In a fully-inspected network the proxy re-signs every host, so the single proxy-root PEM covers all HTTPS. If some hosts **bypass** the proxy, concatenate the proxy root with certifi's bundle (`python -m certifi` prints its path) into one PEM and point the env vars at that.
 
-> Last resort if you genuinely can't obtain the PEM: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` skips verification for the **install only** — it does nothing for runtime ServiceNow calls, which still need `CURL_CA_BUNDLE`. Prefer the cert path; `--trusted-host` disables a security control.
+> Last resort if you genuinely can't obtain the PEM: `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org mfa-servicenow-mcp` skips verification for the **install only**; it does nothing for runtime ServiceNow calls, which still need `CURL_CA_BUNDLE`. Prefer the cert path; `--trusted-host` disables a security control.
 
 ## MCP Client Configuration
 
@@ -327,22 +327,22 @@ Each project can connect to a different ServiceNow instance. Set the config in y
 
 Copy-paste configs for each client: **[Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md)**
 
-> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` are optional — they prefill the MFA login form. On Windows, set these as system environment variables.
+> `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` are optional; they prefill the MFA login form. On Windows, set these as system environment variables.
 
 #### Profiles vs. multi-process
 
-The examples above are single-instance — that stays the default. With more than one instance there are two ways to go, and it's worth **picking one before you configure anything:**
+The examples above are single-instance, and that stays the default. With more than one instance there are two ways to go, and it's worth **picking one before you configure anything:**
 
 | | **A. Profiles** (recommended) | **B. Multi-process** |
 |---|---|---|
 | Server processes | 1 | one per instance |
 | Connections the client sees | 1 | 3 |
 | Choosing an instance | `instance="test"` per call | pinned to the process |
-| Cross-instance comparison | **works** (`compare_instances`) | impossible — processes don't know each other |
+| Cross-instance comparison | **works** (`compare_instances`) | impossible: processes don't know each other |
 | Browser login | one shared session | one login per process |
 | Write control | `allow_writes` per alias | per-process config |
 
-**Most people want A.** Write safety is already solved there — leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison and a single login.
+**Most people want A.** Write safety is already solved there: leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison and a single login.
 
 **Pick B only when the connections need to be visibly separate in the client UI.** Tool names come through as `mcp_snow-prd_*`, so a human tells them apart at a glance. The cost is three logins, no comparison, and three copies of the config. Details: [Telling multiple connections apart](#telling-multiple-connections-apart---server-name).
 
@@ -396,11 +396,11 @@ Only worth it when you want the connections split apart in the client UI. Each e
 }
 ```
 
-Tool names are then pinned to `mcp_snow-dev_*` / `mcp_snow-prd_*`. Drop `--server-name` and both advertise themselves as `ServiceNow`, so the client numbers them by load order (`mcp_servicenow`, `mcp_servicenow2`) — and that numbering can shift between restarts, which means you can never trust which one is production.
+Tool names are then pinned to `mcp_snow-dev_*` / `mcp_snow-prd_*`. Drop `--server-name` and both advertise themselves as `ServiceNow`, so the client numbers them by load order (`mcp_servicenow`, `mcp_servicenow2`), and that numbering can shift between restarts, which means you can never trust which one is production.
 
-To keep the production connection read-only, give it a read-only `MCP_TOOL_PACKAGE`. Unlike A, there is no `allow_writes` alias gate here — **the tool package is the only thing blocking writes.**
+To keep the production connection read-only, give it a read-only `MCP_TOOL_PACKAGE`. Unlike A, there is no `allow_writes` alias gate here: **the tool package is the only thing blocking writes.**
 
-> Login prompts come up per process, and cross-instance tools like `compare_instances` are unavailable — each process only knows its own instance. If that bites, go with A.
+> Login prompts come up per process, and cross-instance tools like `compare_instances` are unavailable, because each process only knows its own instance. If that bites, go with A.
 
 ---
 
@@ -408,31 +408,31 @@ To keep the production connection read-only, give it a read-only `MCP_TOOL_PACKA
 
 Choose the auth mode based on your ServiceNow environment.
 
-### Browser Auth (MFA/SSO) — Default
+### Browser Auth (MFA/SSO): Default
 
 The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses browser auth by default. Optional flags:
 
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
-| `--browser-username` | `SERVICENOW_USERNAME` | — | Prefill login form username |
-| `--browser-password` | `SERVICENOW_PASSWORD` | — | Prefill login form password |
+| `--browser-username` | `SERVICENOW_USERNAME` | - | Prefill login form username |
+| `--browser-password` | `SERVICENOW_PASSWORD` | - | Prefill login form password |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | Run browser without GUI |
 | `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | Login timeout in seconds |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | Session TTL in minutes |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | — | Override the Chromium profile path. Rarely needed — see the sandbox note below before setting it. |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Override the Chromium profile path. Rarely needed; see the sandbox note below before setting it. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | user-specific `sys_user` lookup when a username is known, otherwise `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
-| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | — | Custom login page URL |
+| `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | Custom login page URL |
 
-#### Login sharing across hosts and instances — how it actually works
+#### Login sharing across hosts and instances: how it actually works
 
-The server caches two things under `~/.mfa_servicenow_mcp/`: the Playwright profile (Chromium SSO cookies) and a session JSON (parsed cookies reused on the next start). Both are **scoped per instance + username** — files are named `profile_<host>_<user>` and `session_<host>_<user>.json`.
+The server caches two things under `~/.mfa_servicenow_mcp/`: the Playwright profile (Chromium SSO cookies) and a session JSON (parsed cookies reused on the next start). Both are **scoped per instance + username**: files are named `profile_<host>_<user>` and `session_<host>_<user>.json`.
 
 That scoping does two things for you automatically, with **no configuration**:
 
-- **Multiple hosts share one login.** Claude Code and Codex on the same machine both resolve `~/.mfa_servicenow_mcp/`, so whichever logs in first writes the session and the other reuses it — no second MFA prompt.
-- **Different instances / different credentials stay isolated.** Each instance+user gets its own profile and session file, so dev and test (or two accounts) never collide. For multiple instances, configure them in `SERVICENOW_INSTANCE_CONFIG` (JSON) — each alias gets its own scoped cache; you do **not** manage this with a profile path.
+- **Multiple hosts share one login.** Claude Code and Codex on the same machine both resolve `~/.mfa_servicenow_mcp/`, so whichever logs in first writes the session and the other reuses it, so there is no second MFA prompt.
+- **Different instances / different credentials stay isolated.** Each instance+user gets its own profile and session file, so dev and test (or two accounts) never collide. For multiple instances, configure them in `SERVICENOW_INSTANCE_CONFIG` (JSON), and each alias gets its own scoped cache; you do **not** manage this with a profile path.
 
-**Do not set `SERVICENOW_BROWSER_USER_DATA_DIR` to "share" logins.** It overrides the profile path verbatim — the per-instance scoping is bypassed, so every instance you run is forced into one Chromium profile and their cookies collide. The only legitimate use is a narrow one: a **sandboxed** host (e.g. Claude Desktop on macOS) that remaps `HOME` to a container path, so its `~/.mfa_servicenow_mcp/` no longer matches the terminal's. In that single-instance case, point the sandboxed host at the real home path:
+**Do not set `SERVICENOW_BROWSER_USER_DATA_DIR` to "share" logins.** It overrides the profile path verbatim: the per-instance scoping is bypassed, so every instance you run is forced into one Chromium profile and their cookies collide. The only legitimate use is a narrow one: a **sandboxed** host (e.g. Claude Desktop on macOS) that remaps `HOME` to a container path, so its `~/.mfa_servicenow_mcp/` no longer matches the terminal's. In that single-instance case, point the sandboxed host at the real home path:
 
 ```bash
 # Only when a sandbox remapped HOME, and only for a single-instance host
@@ -484,10 +484,10 @@ Default header: `X-ServiceNow-API-Key` (customizable with `--api-key-header`).
 
 ## Tool Packages
 
-`MCP_TOOL_PACKAGE` controls which tools the server exposes. **Default: `standard`** — no config needed for most users.
+`MCP_TOOL_PACKAGE` controls which tools the server exposes. **Default: `standard`** (no config needed for most users).
 
 > [!WARNING]
-> **Any package above `standard` grants write access and is an advanced option.** `service_desk`, `portal_developer`, `platform_developer`, and `full` all let an AI agent create, update, and delete records — `full` does so across every domain at once. Most users should stay on the read-only default `standard` and only opt up to the narrowest write package their task actually requires.
+> **Any package above `standard` grants write access and is an advanced option.** `service_desk`, `portal_developer`, `platform_developer`, and `full` all let an AI agent create, update, and delete records, and `full` does so across every domain at once. Most users should stay on the read-only default `standard` and only opt up to the narrowest write package their task actually requires.
 
 Read-only (safe defaults):
 
@@ -497,20 +497,20 @@ Read-only (safe defaults):
 | `core` | 12 | ~2.2K | ~2.7K | Minimal read-only essentials for health, schema, discovery, and key artifact lookups |
 | `standard` | 31 | ~7.4K | ~8.3K | **(Default)** Read-only across incidents, changes, portal, logs, and source analysis |
 
-⚠️ Write-capable (advanced — grants create/update/delete):
+⚠️ Write-capable (advanced: grants create/update/delete):
 
 | Package | Tools | Max tokens | Max (3 instances) | Description |
 | :--- | :---: | :---: | :---: | :--- |
 | `service_desk` | 34 | ~8.3K | ~9.3K | ⚠️ standard + incident and change operational writes |
 | `portal_developer` | 54 | ~16.8K | ~18.6K | ⚠️ standard + portal, changeset, script include, and local-sync delivery writes |
 | `platform_developer` | 48 | ~13.7K | ~15.3K | ⚠️ standard + workflow, Flow Designer, UI policy, incident/change, and script writes |
-| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **Most advanced** — all write tools across all domains at once |
+| `full` | 78 | ~21.8K | ~24.2K | ⚠️ **Most advanced**: all write tools across all domains at once |
 | `itsm_developer` | 38 | ~11.3K | ~12.7K | ⚠️ Standalone ITSM: diagnose a record, map table automation, configure catalog/policies/notifications, approvals and test orders, assignment/approval rules and choice lists, portal themes, ship by update set or XML. |
 | `asset_manager` | 9 | ~1.2K | ~1.6K | ⚠️ Materials, asset and ITOM work: queries plus asset writes checked against the instance (`manage_asset`). Add-ons by comma: `scripting`, `office_files`, `debug_window`, `source_sync` (`MCP_TOOL_PACKAGE=asset_manager,office_files`) |
 
-> **Max tokens** is the approximate footprint each package's tool schemas add to the model's context per request (measured with tiktoken `cl100k_base` over the server's compacted schemas; actual Claude counts vary slightly). Staying on the narrowest package keeps the context budget — and cost — down. **This is the maximum**, not a typical cost: it is paid in full only by clients that load every tool schema up front. Clients with deferred tool loading (e.g. Claude Code's tool search) load a schema only when that tool is used, so their real per-request cost is far lower. Tool counts are package members; every package also carries `list_tool_packages`, and a multi-instance setup adds `list_instances`, `compare_instances` and an `instance` parameter on every tool — the second token column measures that with three instances. Figures are measured with tiktoken, not estimated (`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <package>` lists every tool's share).
+> **Max tokens** is the approximate footprint each package's tool schemas add to the model's context per request (measured with tiktoken `cl100k_base` over the server's compacted schemas; actual Claude counts vary slightly). Staying on the narrowest package keeps the context budget (and cost) down. **This is the maximum**, not a typical cost: it is paid in full only by clients that load every tool schema up front. Clients with deferred tool loading (e.g. Claude Code's tool search) load a schema only when that tool is used, so their real per-request cost is far lower. Tool counts are package members; every package also carries `list_tool_packages`, and a multi-instance setup adds `list_instances`, `compare_instances` and an `instance` parameter on every tool; the second token column measures that with three instances. Figures are measured with tiktoken, not estimated (`uv run --no-sync --with tiktoken python scripts/measure_tool_tokens.py <package>` lists every tool's share).
 
-Each server process binds to one active ServiceNow instance for ordinary tools. A write to a *different* configured instance is possible per call, but only through an explicit, guarded acknowledgement (below) — never a silent switch.
+Each server process binds to one active ServiceNow instance for ordinary tools. A write to a *different* configured instance is possible per call, but only through an explicit, guarded acknowledgement (below), never a silent switch.
 
 ### Multi-Instance Mode (comparison + guarded single-call writes)
 
@@ -518,19 +518,19 @@ When you need to compare dev/test/prod or deploy to a chosen one, opt into named
 
 Two things are global, one is per-instance:
 
-- **Tool surface is global** — set once with `MCP_TOOL_PACKAGE`. Only one instance is ever active per server process, so there is no per-instance tool package.
-- **Write permission is per-instance** — each alias carries `allow_writes`. It is enforced at call time against the active instance: a write tool can be loaded but still refused if the active instance has `allow_writes: false`. Writes are opt-in: omit `allow_writes` and the instance is read-only.
-- **Credentials are per-instance with global fallback** — put `username` / `password` / `api_key` (and `auth_type`) on an alias to override; omit them and the alias inherits the global `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. So if every instance shares one login, set it once globally and leave the alias entries credential-free.
-- **SSO-only instances: `auth_type: "sso"`** — for an instance whose users sign in through the multi-provider SSO page (`login_locate_sso.do`, "Login with SSO") rather than the local login form. Give it only a `username`: `{ "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`. It is browser auth whose login page defaults to that instance's `login_locate_sso.do` (`login_url` overrides); a `password` is ignored. The debug browser types the user ID into the SSO page and presses Submit, then the identity provider's own sign-in (password, MFA) is yours — nothing is ever typed into a password field. The session cookies carry it from there, as with any browser login.
+- **Tool surface is global**: set once with `MCP_TOOL_PACKAGE`. Only one instance is ever active per server process, so there is no per-instance tool package.
+- **Write permission is per-instance**: each alias carries `allow_writes`. It is enforced at call time against the active instance: a write tool can be loaded but still refused if the active instance has `allow_writes: false`. Writes are opt-in: omit `allow_writes` and the instance is read-only.
+- **Credentials are per-instance with global fallback**: put `username` / `password` / `api_key` (and `auth_type`) on an alias to override; omit them and the alias inherits the global `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. So if every instance shares one login, set it once globally and leave the alias entries credential-free.
+- **SSO-only instances: `auth_type: "sso"`**, for an instance whose users sign in through the multi-provider SSO page (`login_locate_sso.do`, "Login with SSO") rather than the local login form. Give it only a `username`: `{ "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`. It is browser auth whose login page defaults to that instance's `login_locate_sso.do` (`login_url` overrides); a `password` is ignored. The debug browser types the user ID into the SSO page and presses Submit, then the identity provider's own sign-in (password, MFA) is yours; nothing is ever typed into a password field. The session cookies carry it from there, as with any browser login.
 
 Other rules:
 
-- **Read tools accept an `instance` argument** to run a single read against a non-active instance — e.g. `sn_query(instance="test", table="incident", ...)` or `sn_health(instance="test")` while `dev` stays active. Every read tool in your package exposes it in its schema (enum of configured aliases). This is how you peek at another instance's data without restarting.
-- **A single write can be routed to a non-active instance**, but never silently. Pass `instance="test" confirm_instance="test" confirm="approve"` (target named twice — as intent and acknowledgement) and the target must have `allow_writes=true`. Only that one write goes there; the active instance is restored immediately after. A target/confirm mismatch or a read-only target is refused with an explicit message, so a dev/test/prod mix-up cannot land on the wrong instance. The write is then re-read on the target and reported as `landed` (or `WRITE_NOT_LANDED`), with `target_instance` echoed — "success" means the content is confirmed present on the intended instance, not just a 200.
+- **Read tools accept an `instance` argument** to run a single read against a non-active instance, e.g. `sn_query(instance="test", table="incident", ...)` or `sn_health(instance="test")` while `dev` stays active. Every read tool in your package exposes it in its schema (enum of configured aliases). This is how you peek at another instance's data without restarting.
+- **A single write can be routed to a non-active instance**, but never silently. Pass `instance="test" confirm_instance="test" confirm="approve"` (target named twice: as intent and acknowledgement) and the target must have `allow_writes=true`. Only that one write goes there; the active instance is restored immediately after. A target/confirm mismatch or a read-only target is refused with an explicit message, so a dev/test/prod mix-up cannot land on the wrong instance. The write is then re-read on the target and reported as `landed` (or `WRITE_NOT_LANDED`), with `target_instance` echoed; "success" means the content is confirmed present on the intended instance, not just a 200.
 - `list_instances` reports configured aliases plus the active one and each one's write flag. `compare_instances` performs read-only table comparisons across aliases.
-- Switching the *default* active instance requires restarting the MCP client — it is read once at server startup, not refreshed live. (Per-call `instance=` routing above does not need a restart.)
+- Switching the *default* active instance requires restarting the MCP client, because it is read once at server startup, not refreshed live. (Per-call `instance=` routing above does not need a restart.)
 
-Example — shared global login, per-instance write gating:
+Example: shared global login, per-instance write gating:
 
 ```bash
 export MCP_TOOL_PACKAGE=standard
@@ -550,9 +550,9 @@ To give an instance its own login instead, add the fields to that alias (a `${EN
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
-On a read-only instance (`allow_writes: false`) the debug window can still click and type, as a person at that screen would: `act_in_debug_window` / `inspect_debug_window` write there once the user has said yes three times (three separate calls naming it with `confirm_instance=<alias>`, each refused with the next question until the third) — a switch that stays on for that MCP session (until `/mcp` or the terminal ends), echoed as `browser_writes_on` on every call. API writes stay refused.
+On a read-only instance (`allow_writes: false`) the debug window can still click and type, as a person at that screen would: `act_in_debug_window` / `inspect_debug_window` write there once the user has said yes three times (three separate calls naming it with `confirm_instance=<alias>`, each refused with the next question until the third), a switch that stays on for that MCP session (until `/mcp` or the terminal ends), echoed as `browser_writes_on` on every call. API writes stay refused.
 
-Use `compare_instances` for dev/test drift checks. For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set (commit on source, retrieve + commit on target in the UI) over per-record cross-instance writes — it bypasses the per-table/SP ACLs that single Table-API writes hit.
+Use `compare_instances` for dev/test drift checks. For promoting MANY records (especially Service Portal / scoped tables), prefer an Update Set (commit on source, retrieve + commit on target in the UI) over per-record cross-instance writes; it bypasses the per-table/SP ACLs that single Table-API writes hit.
 
 If a tool is not available in your current package, the server tells you which package includes it.
 
@@ -590,7 +590,7 @@ The MCP endpoint is `http://127.0.0.1:8000/mcp`; `/health` returns a lightweight
 
 #### Telling multiple connections apart (`--server-name`)
 
-If you register **several server entries** in one client (dev / stg / prd as separate processes), they all default to the name `ServiceNow`, so the client disambiguates them by load order — `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. That numbering can change between restarts, which makes it **untrustworthy for telling which one is production.** Name each connection instead:
+If you register **several server entries** in one client (dev / stg / prd as separate processes), they all default to the name `ServiceNow`, so the client disambiguates them by load order: `mcp_servicenow`, `mcp_servicenow2`, `mcp_servicenow3`. That numbering can change between restarts, which makes it **untrustworthy for telling which one is production.** Name each connection instead:
 
 ```bash
 servicenow-mcp --server-name snow-prd          # uvx / console script
@@ -599,7 +599,7 @@ python -m servicenow_mcp --server-name snow-prd # pip
 
 The tool namespace is then pinned to `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` does the same thing as an env var, and the flag wins if both are set. Unset, it stays `ServiceNow`, so existing configs keep working.
 
-> Looking to switch instances inside **one** server instead? That's [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes), not this. The two are unrelated — `--server-name` is the name the client sees, while a multi-instance alias names an instance inside a single process.
+> Looking to switch instances inside **one** server instead? That's [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes), not this. The two are unrelated: `--server-name` is the name the client sees, while a multi-instance alias names an instance inside a single process.
 
 ### Basic Auth
 
@@ -622,7 +622,7 @@ The tool namespace is then pinned to `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NA
 
 | Flag | Env Variable | Default |
 |------|-------------|---------|
-| `--api-key` | `SERVICENOW_API_KEY` | — |
+| `--api-key` | `SERVICENOW_API_KEY` | - |
 | `--api-key-header` | `SERVICENOW_API_KEY_HEADER` | `X-ServiceNow-API-Key` |
 
 ### Script Execution
@@ -638,7 +638,7 @@ The tool namespace is then pinned to `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NA
 Pick the one matching how you installed (the same commands are in the [Install section](#1-install)):
 
 ```bash
-# uvx — it caches the last version it downloaded, so --refresh is how you pull a new one
+# uvx: it caches the last version it downloaded, so --refresh is how you pull a new one
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium
 ```
@@ -662,7 +662,7 @@ python -m servicenow_mcp --version                       # pip
 
 ### Why Chromium has to be installed up front
 
-A new Playwright release wants a different Chromium build. Left alone, the *first* browser tool call has to fetch ~150 MB of browser binaries — which on a slow link blows past the MCP host's handshake timeout and surfaces as:
+A new Playwright release wants a different Chromium build. Left alone, the *first* browser tool call has to fetch ~150 MB of browser binaries, which on a slow link blows past the MCP host's handshake timeout and surfaces as:
 
 ```text
 MCP startup failed: handshaking with MCP server failed: connection closed: initialize response
@@ -670,7 +670,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 That's why the upgrade commands above run `playwright install chromium` every time.
 
-> **Why we no longer auto-install Chromium inside the MCP server:** that download used to run during the first tool call. On a slow link the subprocess outlived the host's handshake deadline and the client reported "connection closed". v1.13.1 changed this — the MCP server now only *warns* if Chromium is missing. Install it ahead of time (out-of-band, no handshake timer).
+> **Why we no longer auto-install Chromium inside the MCP server:** that download used to run during the first tool call. On a slow link the subprocess outlived the host's handshake deadline and the client reported "connection closed". v1.13.1 changed this: the MCP server now only *warns* if Chromium is missing. Install it ahead of time (out-of-band, no handshake timer).
 
 ---
 
@@ -685,10 +685,10 @@ Rules:
 
 This policy applies regardless of the selected tool package.
 
-> **What this gate is — and is not.** The server enforces `confirm='approve'`
+> **What this gate is, and is not.** The server enforces `confirm='approve'`
 > before any write, but the argument is supplied by the **same LLM** that issued
 > the call. So the gate is an **intent checkpoint that stops accidental or
-> ambiguous mutations** — it forces a deliberate, auditable "yes" and a preview
+> ambiguous mutations**: it forces a deliberate, auditable "yes" and a preview
 > hint. It is **not** a defense against a determined or prompt-injected agent,
 > which can simply include `confirm='approve'`. Treat it as guardrails, not a
 > security boundary: review what a tool will do before approving, run against a
@@ -697,18 +697,18 @@ This policy applies regardless of the selected tool package.
 
 ### Write Guards
 
-Beyond the confirm gate, every write runs through deterministic guards that block unsafe writes *before* they reach ServiceNow. The concurrent-edit and duplicate-create checks run **after** the confirm gate, so an unconfirmed write never touches the network. Each guard fails **open** on a denied/failed pre-read — it never blocks a legitimate write just because it couldn't look first. The intent is simple: **you should never be able to silently clobber a teammate's change** — if someone else touched the record, the write stops and tells you, rather than overwriting and moving on.
+Beyond the confirm gate, every write runs through deterministic guards that block unsafe writes *before* they reach ServiceNow. The concurrent-edit and duplicate-create checks run **after** the confirm gate, so an unconfirmed write never touches the network. Each guard fails **open** on a denied/failed pre-read; it never blocks a legitimate write just because it couldn't look first. The intent is simple: **you should never be able to silently clobber a teammate's change**. If someone else touched the record, the write stops and tells you, rather than overwriting and moving on.
 
-> **Fail-open vs fail-closed.** The default (fail-open) favors availability: if the pre-write audit read cannot run (network error, ACL denial, 5xx), the write proceeds. That means the concurrent-edit guard can silently no-op exactly when the instance is unreachable. Security-sensitive deployments can set `SERVICENOW_WRITE_GUARDS_FAIL=closed` so a guard that **could not verify** blocks instead — trading availability for the guarantee that a lost-update check never silently passes. Scoped to genuine read *failures*; a successful read that finds no conflict still proceeds.
+> **Fail-open vs fail-closed.** The default (fail-open) favors availability: if the pre-write audit read cannot run (network error, ACL denial, 5xx), the write proceeds. That means the concurrent-edit guard can silently no-op exactly when the instance is unreachable. Security-sensitive deployments can set `SERVICENOW_WRITE_GUARDS_FAIL=closed` so a guard that **could not verify** blocks instead, trading availability for the guarantee that a lost-update check never silently passes. Scoped to genuine read *failures*; a successful read that finds no conflict still proceeds.
 
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools — including `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on` — never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
+| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools, including `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on`, never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
 | Source push drift (live anchor + update-set HOLD) | Pushing edited source back with `update_remote_from_local` adds two checks the time-window can't catch: a **time-independent** compare of the remote's current `sys_updated_on` against the value recorded at download (catches an overwrite hours or **days** later), and a live check for the record being **held in another user's uncommitted update set**. | `force=true` to push past a detected drift |
 | Duplicate create (G9) | Silently creating a second record with a name that already exists, on tables ServiceNow does not make unique (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pass `allow_duplicate='true'` to create anyway |
-| Update set confirmation (G11) | Writing config into an update set nobody chose this session — `Default` (never promotes), the previous task's set, or one another session switched to. The first write into each set stops **once** and asks: shows the current set, your open sets, and your recent set names (to propose a new name in your own pattern), with continue / switch / create as calls. Browser auth only; data-record tools (incident, user, asset, …) skip it. Picking a set via `manage_session_context(action='set_update_set')` counts as the answer. A write tool that takes `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) captures into the named set for that call only and puts the session's app and set back, so parallel sessions of one user do not land in each other's set. | `confirm_update_set='<set name>'` (remembered per set for 12 hours, across reconnects; never for `Default`), or `update_set='<set>'` on the write |
-| Flow Designer raw write (G6) | Raw `sn_write` to `sys_hub_*` tables that corrupt flow snapshots — forces `manage_flow_designer`. | — |
-| Publish-class (G7) | Accidental publish/commit/push — needs a second `confirm_publish='approve'`. | — |
+| Update set confirmation (G11) | Writing config into an update set nobody chose this session: `Default` (never promotes), the previous task's set, or one another session switched to. The first write into each set stops **once** and asks: shows the current set, your open sets, and your recent set names (to propose a new name in your own pattern), with continue / switch / create as calls. Browser auth only; data-record tools (incident, user, asset, …) skip it. Picking a set via `manage_session_context(action='set_update_set')` counts as the answer. A write tool that takes `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) captures into the named set for that call only and puts the session's app and set back, so parallel sessions of one user do not land in each other's set. | `confirm_update_set='<set name>'` (remembered per set for 12 hours, across reconnects; never for `Default`), or `update_set='<set>'` on the write |
+| Flow Designer raw write (G6) | Raw `sn_write` to `sys_hub_*` tables that corrupt flow snapshots. Forces `manage_flow_designer`. | - |
+| Publish-class (G7) | Accidental publish/commit/push: needs a second `confirm_publish='approve'`. | - |
 | Cross-instance push | Pushing local source downloaded from instance A into instance B (origin read from `_settings.json` / `_manifest.json`). | re-download from the correct instance |
 
 Disable the whole layer with `SERVICENOW_WRITE_GUARDS=off`. In multi-instance mode, every write response also carries an `instance_target` field (and reads routed elsewhere an `instance_source`) so the instance a call hit is always visible.
@@ -750,12 +750,12 @@ The server includes several layers of performance optimization to minimize laten
 
 ### Network
 
-- **Browser-grade TLS by default**: The HTTP layer routes through `curl_cffi` with a Chrome impersonation profile (`chrome120` by default), so the TLS handshake is byte-for-byte like a real browser — instances behind Cloudflare/Akamai or JA3 bot-detection that reject stock Python `requests` work with no extra config. Opt out with `SERVICENOW_TLS_IMPERSONATE=off`.
-- **Session keep-alive (browser auth)**: While you're actively working, a background thread pings the instance every 5 minutes with the same lightweight probe the restore path uses, so ServiceNow's sliding idle timeout never kills the session between tool calls — no more surprise MFA windows after a lunch break. It never opens a browser (a dead session just waits for the next real call to re-auth), stops after 6 hours without real activity, and is tunable via `SERVICENOW_SESSION_KEEPALIVE=off`, `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S` (default 300, min 60), and `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S` (default 21600).
+- **Browser-grade TLS by default**: The HTTP layer routes through `curl_cffi` with a Chrome impersonation profile (`chrome120` by default), so the TLS handshake is byte-for-byte like a real browser, so instances behind Cloudflare/Akamai or JA3 bot-detection that reject stock Python `requests` work with no extra config. Opt out with `SERVICENOW_TLS_IMPERSONATE=off`.
+- **Session keep-alive (browser auth)**: While you're actively working, a background thread pings the instance every 5 minutes with the same lightweight probe the restore path uses, so ServiceNow's sliding idle timeout never kills the session between tool calls, so no more surprise MFA windows after a lunch break. It never opens a browser (a dead session just waits for the next real call to re-auth), stops after 6 hours without real activity, and is tunable via `SERVICENOW_SESSION_KEEPALIVE=off`, `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S` (default 300, min 60), and `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S` (default 21600).
 - **HTTP session pooling**: Persistent session with TCP keep-alive and gzip/deflate compression (60-80% payload reduction on large JSON). The stock-`requests` opt-out path mounts a 20-connection `HTTPAdapter`.
 - **Parallel pagination**: `sn_query_all` fetches the first page sequentially for total count, then retrieves remaining pages concurrently via `ThreadPoolExecutor` (up to 4 workers).
-- **Persistent debug-browser connection**: The shared debug window is driven over one long-lived worker thread that owns the Playwright driver and a per-endpoint CDP connection, instead of spawning a driver subprocess and a fresh websocket on every tool call. Measured against a real Chromium: ~2ms per warm call vs ~750ms under the old per-call model. A cached connection is revalidated against the window's own DevTools endpoint before every reuse — a killed window reconnects instead of answering from a stale handle.
-- **Debug windows, no cap**: Every window has its own browser profile, so its own session. A terminal leases a window number on first use; to run several users at once (requester and approver, or parallel runners in one session), pass `window=<n>` on each call and that call runs in window n — every window a process leased stays leased until it exits. Each window is ~550MB. Window 1 keeps the existing profile and its remembered MFA device; the badge reads `MCP DEBUG 2` from the second window on. When a terminal ends, its window closes only if it holds no signed-in session; a signed-in one (which may have cost an MFA challenge) stays open for the next terminal to reuse, and the idle reaper collects it only after four hours unused (a window with no session goes after 30 minutes). A terminal that has not used its window for 30 minutes gives it up to the next one that needs it. A window held by a running terminal is never reaped.
+- **Persistent debug-browser connection**: The shared debug window is driven over one long-lived worker thread that owns the Playwright driver and a per-endpoint CDP connection, instead of spawning a driver subprocess and a fresh websocket on every tool call. Measured against a real Chromium: ~2ms per warm call vs ~750ms under the old per-call model. A cached connection is revalidated against the window's own DevTools endpoint before every reuse: a killed window reconnects instead of answering from a stale handle.
+- **Debug windows, no cap**: Every window has its own browser profile, so its own session. A terminal leases a window number on first use; to run several users at once (requester and approver, or parallel runners in one session), pass `window=<n>` on each call and that call runs in window n, and every window a process leased stays leased until it exits. Each window is ~550MB. Window 1 keeps the existing profile and its remembered MFA device; the badge reads `MCP DEBUG 2` from the second window on. When a terminal ends, its window closes only if it holds no signed-in session; a signed-in one (which may have cost an MFA challenge) stays open for the next terminal to reuse, and the idle reaper collects it only after four hours unused (a window with no session goes after 30 minutes). A terminal that has not used its window for 30 minutes gives it up to the next one that needs it. A window held by a running terminal is never reaped.
 - **Dynamic page sizing**: When remaining records fit in a single page (<=100), the page size is enlarged to avoid extra round-trips.
 - **Batch API**: `sn_batch` combines multiple REST sub-requests into a single `/api/now/batch` POST, with automatic chunking at the 150-request limit.
 - **Parallel chunked M2M queries**: Widget-to-provider M2M lookups split into 100-ID chunks are executed concurrently rather than sequentially.
@@ -768,7 +768,7 @@ The server includes several layers of performance optimization to minimize laten
 
 ## Local Source Audit
 
-Download and analyze your entire ServiceNow application locally — no repeated API calls, no context waste.
+Download and analyze your entire ServiceNow application locally: no repeated API calls, no context waste.
 
 ```
 Step 1: download_app_sources(scope="x_company_app")    → All server-side code + cross-scope deps to disk
@@ -777,12 +777,12 @@ Step 2: audit_local_sources(source_root="temp/...")     → Analysis + HTML repo
 
 Step 1 runs `auto_resolve_deps=True` by default: after the in-scope download it scans every
 `.js/.html/.xml` file and fetches any referenced `sys_script_include`, `sp_widget`,
-`sp_angular_provider`, or `sys_ui_macro` records not already in the bundle — no matter
+`sp_angular_provider`, or `sys_ui_macro` records not already in the bundle, no matter
 what scope they live in. Pulled deps are saved into the same tree with
 `"is_dependency": true` in their `_metadata.json`, so the audit in Step 2 sees the
 complete call graph. Set `auto_resolve_deps=False` if you only want in-scope records.
 
-> **Tip — pull a whole scope, including `global`:** pass `scope="global"` to dump every
+> **Tip (pull a whole scope, including `global`):** pass `scope="global"` to dump every
 > global-scope record, or keep your app scope and let `auto_resolve_deps` reach into
 > `global` for the records you actually reference. Either way the local bundle is
 > self-contained, so analysis runs entirely offline against disk.
@@ -790,7 +790,7 @@ complete call graph. Set `auto_resolve_deps=False` if you only want in-scope rec
 ### Incremental Sync
 
 Re-downloading a large app on every run is slow and risks timeouts. Pass `incremental=True`
-to fetch **only what changed since the last download** — like `git pull` instead of a fresh
+to fetch **only what changed since the last download**, like `git pull` instead of a fresh
 `clone`. Works on both `download_app_sources` and `download_portal_sources`.
 
 ```
@@ -803,7 +803,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
   `sys_updated_on >= <latest seen>` (server-side timestamps, no clock skew), re-downloads
   just those records, and leaves unchanged local files untouched.
 - **Deletions:** timestamp deltas can't see deleted records. Add `reconcile_deletions=True`
-  to list records present locally but gone on the instance — reported as warnings under
+  to list records present locally but gone on the instance, reported as warnings under
   `deletion_candidates`, **never deleted automatically**.
 - **First run / no prior data:** falls back to a full download automatically.
 - Run a full (non-incremental) download periodically to stay fully in sync.
@@ -812,26 +812,26 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 The download is the source of truth for offline analysis, so it is built to be deterministic and to never *look* complete when it isn't:
 
-- **Scope auto-resolution.** Pass the app **namespace** (`x_company_app`), its **display name** ("My App"), or a `sys_scope` sys_id — all resolve to the canonical namespace, so the local folder (`temp/<instance>/<namespace>/`) and every query are identical every run. The resolved value is echoed as `scope_resolution`.
+- **Scope auto-resolution.** Pass the app **namespace** (`x_company_app`), its **display name** ("My App"), or a `sys_scope` sys_id; all resolve to the canonical namespace, so the local folder (`temp/<instance>/<namespace>/`) and every query are identical every run. The resolved value is echoed as `scope_resolution`.
 - **No silent caps.** If a source family hits `max_records_per_type`, it is flagged loudly: a per-family `capped: true` in `source_types`, the family in `incomplete_types`, and a top-level `complete: false`. A truncated download can never masquerade as a full one.
 - **Cross-instance / stale guards.** Pushing back (`update_remote_from_local`) checks the local tree's recorded origin against the connected instance; a resume re-download that keeps a stale local copy preserves the real sync watermark and warns instead of hiding the drift.
-- **Relationship metadata at download time.** Widget→Angular-Provider edges (`_graph.json`) and widget→CSS/JS-dependency edges (`_dependency_graph.json`) are captured from the live M2M tables during the portal download — analysis reads the real graph instead of guessing from code.
+- **Relationship metadata at download time.** Widget→Angular-Provider edges (`_graph.json`) and widget→CSS/JS-dependency edges (`_dependency_graph.json`) are captured from the live M2M tables during the portal download; analysis reads the real graph instead of guessing from code.
 - **Transitive dependency depth.** Cross-scope deps resolve `2` passes deep by default (conservative). Raise with `SERVICENOW_DEP_MAX_DEPTH` (clamped to `1–6`) to chase longer A→B→C→D chains.
-- **One-call graph build.** Pass `build_graph=True` to `download_app_sources` to run the offline relationship audit right after the download — no extra API cost.
+- **One-call graph build.** Pass `build_graph=True` to `download_app_sources` to run the offline relationship audit right after the download, with no extra API cost.
 - **Create → local sync nudge.** When you create a widget/page on the instance *and* a local tree exists for that scope, the create response adds a `local_out_of_sync` message with the exact `download_portal_sources(...)` command to pull the new record into local. It never writes local files for you.
 
 ### What Gets Generated
 
 | File | Purpose |
 |------|---------|
-| `_audit_report.html` | Self-contained dark-theme HTML report — open in browser |
-| `_cross_references.json` | Who calls who — Script Include chains, GlideRecord table refs |
+| `_audit_report.html` | Self-contained dark-theme HTML report: open in browser |
+| `_cross_references.json` | Who calls who: Script Include chains, GlideRecord table refs |
 | `_graph.json` | Authoritative widget→Angular Provider edges from the live M2M (not text-guessed) |
 | `_dependency_graph.json` | Authoritative widget→CSS/JS dependency edges from `m2m_sp_widget_dependency` |
 | `_page_graph.json` | Page→widget placements derived locally from `sp_instance` (no API call) |
-| `_orphans.json` | Dead code candidates — unreferenced SIs, unused widgets |
+| `_orphans.json` | Dead code candidates: unreferenced SIs, unused widgets |
 | `_execution_order.json` | Per-table BR/CS/ACL execution sequence with order numbers |
-| `_domain_knowledge.md` | Auto-generated app profile — table maps, hub scripts, warnings |
+| `_domain_knowledge.md` | Auto-generated app profile: table maps, hub scripts, warnings |
 | `_schema/*.json` | Field definitions for every referenced table |
 | `_sync_meta.json` | Per-family `sys_updated_on` watermark powering incremental sync |
 
@@ -843,7 +843,7 @@ Use the orchestrator for a full dump, or `download_server_sources` for a targete
 |------|---------|
 | `download_app_sources` | Full app dump (all families + portal + schema + cross-scope deps) |
 | `download_portal_sources` | Widgets, Angular Providers, linked Script Includes |
-| `download_server_sources` (`families=`) | Targeted refresh — `script_includes`, `server_scripts` (BR/Client/Catalog Client), `ui` (Actions/Scripts/Pages/Macros), `api` (Scripted REST/Processors), `security` (ACLs, script-only by default), `admin` (Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms) |
+| `download_server_sources` (`families=`) | Targeted refresh: `script_includes`, `server_scripts` (BR/Client/Catalog Client), `ui` (Actions/Scripts/Pages/Macros), `api` (Scripted REST/Processors), `security` (ACLs, script-only by default), `admin` (Fix Scripts/Scheduled Jobs/Script Actions/Notifications/Transforms) |
 | `download_table_schema` | sys_dictionary field definitions |
 
 All downloads write full source to disk with zero truncation. Only a summary is returned to the LLM context.
@@ -852,7 +852,7 @@ All downloads write full source to disk with zero truncation. Only a summary is 
 
 ## Skills
 
-Tools are raw API calls. Skills are what make your LLM actually useful — verified pipelines with safety gates, rollback, and context-aware sub-agent delegation. **MCP server + skills is the complete setup** for LLM-driven ServiceNow automation.
+Tools are raw API calls. Skills are what make your LLM actually useful: verified pipelines with safety gates, rollback, and context-aware sub-agent delegation. **MCP server + skills is the complete setup** for LLM-driven ServiceNow automation.
 
 10 skills today, more coming with every release.
 
@@ -881,7 +881,7 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 The installer downloads the skill files from this repository's `skills/` directory and places them in a project-local LLM directory. No authentication or configuration needed.
 
-> If `servicenow-mcp-skills` is blocked by security policy on Windows, call it as a module instead — same behavior:
+> If `servicenow-mcp-skills` is blocked by security policy on Windows, call it as a module instead (same behavior):
 >
 > ```bash
 > python -m servicenow_mcp.setup_skills claude
@@ -896,7 +896,7 @@ The installer downloads the skill files from this repository's `skills/` directo
 
 **How it works:** Each skill is a standalone Markdown file with YAML frontmatter (metadata) and pipeline instructions. The LLM client reads these files from the install path and exposes them as callable commands or skill triggers.
 
-**Update:** Re-run the same install command — it replaces all existing skill files (clean install, no merge).
+**Update:** Re-run the same install command; it replaces all existing skill files (clean install, no merge).
 
 **Remove skills only:** delete the skill install directory manually (for example `rm -rf .claude/commands/servicenow/`).
 
@@ -904,8 +904,8 @@ The installer downloads the skill files from this repository's `skills/` directo
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **local source audit** — cross-references, dead code, execution order, HTML report |
-| `explore/` | 1 | **flow trigger tracing** — which workflows/flows fire when a table changes |
+| `analyze/` | 1 | **local source audit**: cross-references, dead code, execution order, HTML report |
+| `explore/` | 1 | **flow trigger tracing**: which workflows/flows fire when a table changes |
 | `manage/` | 2 | **app source download**, **local sync** (diff → push with conflict detection) |
 
 ### Skill Metadata
@@ -923,7 +923,7 @@ For the full skill reference, see [skills/SKILL.md](https://github.com/jshsakura
 
 ### MCP Resources (Built-in Skill Guides)
 
-Skills are also exposed as **MCP resources** directly from the server — no client-side installation required. Any MCP-compliant client can discover and read them on demand.
+Skills are also exposed as **MCP resources** directly from the server (no client-side installation required). Any MCP-compliant client can discover and read them on demand.
 
 ```
 # List available skill guides
@@ -933,7 +933,7 @@ list_resources → skill://manage/local-sync, skill://manage/app-source-download
 read_resource("skill://manage/local-sync") → full pipeline with safety gates
 ```
 
-Tools that have a matching skill guide show a `→ skill://...` hint in their description. The guide content is **pull-based** — zero token cost until the client actually reads it.
+Tools that have a matching skill guide show a `→ skill://...` hint in their description. The guide content is **pull-based**: zero token cost until the client actually reads it.
 
 | Feature | Client-side Skills | MCP Resources |
 |---------|-------------------|---------------|
@@ -996,13 +996,13 @@ uv build
 
 ## Documentation
 
-- [LLM Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md) — AI-guided one-line installation flow
-- [Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md) — Installer-first setup plus fallback client configs
-- [Tool Inventory](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md) — Complete tool list by category and package
+- [LLM Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/llm-setup.md): AI-guided one-line installation flow
+- [Client Setup Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/CLIENT_SETUP.md): Installer-first setup plus fallback client configs
+- [Tool Inventory](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/TOOL_INVENTORY.md): Complete tool list by category and package
 - [Windows Installation Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/WINDOWS_INSTALL.md)
-- [Catalog Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.md) — Service catalog categories, items and variables
-- [Change Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md) — Change request lifecycle and approval
-- [Workflow Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md) — Workflow (wf_workflow engine) and Flow Designer tools
+- [Catalog Guide](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/catalog.md): Service catalog categories, items and variables
+- [Change Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/change_management.md): Change request lifecycle and approval
+- [Workflow Management](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/docs/workflow_management.md): Workflow (wf_workflow engine) and Flow Designer tools
 - [Korean README](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.ko.md)
 
 ---

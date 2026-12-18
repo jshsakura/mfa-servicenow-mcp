@@ -43,7 +43,7 @@ These tools are registered in code but intentionally excluded from the packaged 
 
 ## Tools by Module
 
-The **R/W** column is the tool's full capability when unrestricted. A package shown as `pkg (actions…)` exposes ONLY those actions of that tool — e.g. `manage_script_include` is registered `R/W` but the read-only packages (`core`, `standard`) expose it as `standard (get, list)`. Packages listed without parentheses expose the tool at its full R/W capability.
+The **R/W** column is the tool's full capability when unrestricted. A package shown as `pkg (actions…)` exposes ONLY those actions of that tool. For example, `manage_script_include` is registered `R/W` but the read-only packages (`core`, `standard`) expose it as `standard (get, list)`. Packages listed without parentheses expose the tool at its full R/W capability.
 
 ### Acl Tools (1)
 
@@ -73,7 +73,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `audit_pending_changes` | R | Audit pending update set changes — inventory by type, risk patterns, clones, and cross-refs. | full |
+| `audit_pending_changes` | R | Audit pending update set changes: inventory by type, risk patterns, clones, and cross-refs. | full |
 
 ### Browser Debug Tools (3)
 
@@ -87,7 +87,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_business_rule` | R/W | List/get/create/update/delete a business rule (sys_script). Names repeat across tables — pass collection. | portal_developer, platform_developer, itsm_developer, scripting, full |
+| `manage_business_rule` | R/W | List/get/create/update/delete a business rule (sys_script). Names repeat across tables; pass collection. | portal_developer, platform_developer, itsm_developer, scripting, full |
 
 ### Catalog Tools (1)
 
@@ -141,7 +141,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_epic` | R/W | Epic CRUD (table: rm_epic). list skips confirm. | — |
+| `manage_epic` | R/W | Epic CRUD (table: rm_epic). list skips confirm. | - |
 
 ### Flow Tools (1)
 
@@ -207,7 +207,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `analyze_widget_performance` | R | Analyze widget performance — code patterns, transaction logs, provider usage. Returns findings with severity. | standard, portal_developer, platform_developer, service_desk, full |
+| `analyze_widget_performance` | R | Analyze widget performance: code patterns, transaction logs, provider usage. Returns findings with severity. | standard, portal_developer, platform_developer, service_desk, full |
 
 ### Portal Action Tools (1)
 
@@ -219,7 +219,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_portal_component` | W | Create portal components; or edit ANY code record by sys_id — BR, notification, SI, ACL, UI, etc. action=update_code. | portal_developer, platform_developer, portal_design, full |
+| `manage_portal_component` | W | Create portal components; or edit ANY code record by sys_id (BR, notification, SI, ACL, UI, etc.) action=update_code. | portal_developer, platform_developer, portal_design, full |
 | `manage_portal_layout` | W | Portal layout: page CRUD, scaffold (page+rows+widgets in one call), container/row/column, widget placement, page rout... | portal_developer, platform_developer, portal_design, full |
 
 ### Portal Dev Tools (1)
@@ -264,7 +264,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_project` | R/W | Project CRUD (table: pm_project). list skips confirm. | — |
+| `manage_project` | R/W | Project CRUD (table: pm_project). list skips confirm. | - |
 
 ### Record Context Tools (1)
 
@@ -312,7 +312,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_scrum_task` | R/W | Scrum task CRUD (table: rm_scrum_task). list skips confirm. | — |
+| `manage_scrum_task` | R/W | Scrum task CRUD (table: rm_scrum_task). list skips confirm. | - |
 
 ### Session Context Tools (1)
 
@@ -336,7 +336,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `download_app_sources` | R | FULL/all source of an app scope to disk (all groups+deps). scope REQUIRED — ask user. Step 1, not portal. | standard, portal_developer, platform_developer, service_desk, full |
+| `download_app_sources` | R | FULL/all source of an app scope to disk (all groups+deps). scope REQUIRED; ask user. Step 1, not portal. | standard, portal_developer, platform_developer, service_desk, full |
 | `download_server_sources` | R | Targeted source families (SIs/BRs/UI/api/security/admin/theme) or config records (catalog/config). Whole app: downloa... | portal_developer, platform_developer, itsm_developer, source_sync, full |
 | `download_table_schema` | R | Download sys_dictionary field defs. Specify tables or auto-detect from local sources. | platform_developer, full |
 | `extract_table_dependencies` | R | GlideRecord table dependency graph from server scripts (SI/BR/widgets). Pass widget_id for one widget. | standard, portal_developer, platform_developer, service_desk, scripting, full |
@@ -353,7 +353,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_story` | R/W | Story CRUD + dependency ops (rm_story/m2m_story_dependencies). list/list_dependencies skip confirm. | — |
+| `manage_story` | R/W | Story CRUD + dependency ops (rm_story/m2m_story_dependencies). list/list_dependencies skip confirm. | - |
 
 ### Sync Tools (2)
 
@@ -415,4 +415,4 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `export_record_xml` | R | Build deploy XML from the LIVE server — the only legal source. Issues an origin cert. Data-table rows too. Read saved... | standard, portal_developer, platform_developer, service_desk, itsm_developer, scripting, full |
+| `export_record_xml` | R | Build deploy XML from the LIVE server, the only legal source. Issues an origin cert. Data-table rows too. Read saved_... | standard, portal_developer, platform_developer, service_desk, itsm_developer, scripting, full |

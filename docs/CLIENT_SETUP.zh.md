@@ -1,8 +1,8 @@
 # MCP 客户端配置
 
-各 MCP 客户端的详细安装说明。所有客户端使用同一个 MCP 服务器 —— 只是配置格式不同。
+各 MCP 客户端的详细安装说明。所有客户端使用同一个 MCP 服务器，只是配置格式不同。
 
-> **从这里开始：** `uvx` 是所有平台上的默认安装方式。如果 `uvx` 跑不起来 —— 通常是 Windows 智能应用控制（Smart App Control）所致 —— 请改用 `pip`。安装路径就这两条。
+> **从这里开始：** `uvx` 是所有平台上的默认安装方式。如果 `uvx` 跑不起来，通常是 Windows 智能应用控制（Smart App Control）所致，请改用 `pip`。安装路径就这两条。
 
 ---
 
@@ -33,7 +33,7 @@ uvx --with playwright playwright install chromium                               
 
 第一条命令会在客户端所使用的完全相同的 `--with playwright` 环境中预取并验证服务器，使首次启动瞬间完成。第二条命令下载 Chromium；如果标准缓存中已有匹配的 Chromium，`uvx` 会复用它。
 
-#### 如果 uvx 被阻止 —— 改用 `pip`
+#### 如果 uvx 被阻止，改用 `pip`
 
 Windows 智能应用控制会让 `uvx` 完全无法运行：uvx 每次运行都会解压出一个未签名的临时可执行文件，而 SAC 会拦截它。如果 uvx 是在某次 Windows 更新之后突然不能用了，基本就是这个原因。此时请改用 pip 安装：
 
@@ -42,17 +42,17 @@ pip install mfa-servicenow-mcp playwright
 python -m playwright install chromium
 ```
 
-来自 [python.org 安装程序](https://www.python.org/downloads/)的 Python（已签名，3.10+）可直接通过 SAC 检查。启动服务器请使用 `python -m servicenow_mcp` —— **不要**用 `servicenow-mcp` 命令行脚本，它是 pip 生成的未签名 `.exe` 包装器，同样会被 SAC 拦截。
+来自 [python.org 安装程序](https://www.python.org/downloads/)的 Python（已签名，3.10+）可直接通过 SAC 检查。启动服务器请使用 `python -m servicenow_mcp`。**不要**用 `servicenow-mcp` 命令行脚本，它是 pip 生成的未签名 `.exe` 包装器，同样会被 SAC 拦截。
 
 > 在 macOS/Linux 上，pip 唯一需要注意的是 Homebrew 和发行版自带的 Python 会按 [PEP 668](https://peps.python.org/pep-0668/) 拒绝全局安装（`externally-managed-environment`）。请改用 python.org 的安装程序，或干脆继续用 uvx。
 
-**如果连 PyPI 本身都无法访问** —— 企业网络屏蔽了包索引 —— 那么两条路径都拿不到这个包。请让 IT 将 `pypi.org` 和 `files.pythonhosted.org` 加入白名单，或者在内部索引上做镜像，再用 `pip install --index-url` 指向它。
+**如果连 PyPI 本身都无法访问**（企业网络屏蔽了包索引），那么两条路径都拿不到这个包。请让 IT 将 `pypi.org` 和 `files.pythonhosted.org` 加入白名单，或者在内部索引上做镜像，再用 `pip install --index-url` 指向它。
 
 > Windows 用户：分步细节及代理/杀毒软件注意事项请参阅 [Windows 安装指南](WINDOWS_INSTALL.md)。
 
 ### 3. 将服务器添加到你的 MCP 客户端配置
 
-向客户端的配置文件中添加一个条目（无需安装命令）。**无论用哪种方式安装，`env` 块都完全相同** —— 只有 `command`/`args` 随你上面选择的路径而变：
+向客户端的配置文件中添加一个条目（无需安装命令）。**无论用哪种方式安装，`env` 块都完全相同**：只有 `command`/`args` 随你上面选择的路径而变：
 
 | 安装方式 | `command` | `args` |
 |---|---|---|
@@ -101,13 +101,13 @@ python -m servicenow_mcp \
 
 ## 配置指南
 
-> **`args` 仅用于包本身** —— 实例 URL、认证、凭据全部放在 `env`（或 `environment`）中。这能让 args 保持简洁，并便于为每个项目切换实例。
+> **`args` 仅用于包本身**：实例 URL、认证、凭据全部放在 `env`（或 `environment`）中。这能让 args 保持简洁，并便于为每个项目切换实例。
 
 > **推荐使用项目本地配置**：使用项目范围的配置，让每个项目都能连接到不同的 ServiceNow 实例。
 
-下面变化的只有 `env` 里的内容。`command`/`args` 保持[步骤 3](#3-将服务器添加到你的-mcp-客户端配置) 中的样子即可 —— 无论你走的是哪条安装路径。
+下面变化的只有 `env` 里的内容。`command`/`args` 保持[步骤 3](#3-将服务器添加到你的-mcp-客户端配置) 中的样子即可，无论你走的是哪条安装路径。
 
-### 配置文件（profiles）—— 从这里开始
+### 配置文件（profiles）：从这里开始
 
 如果你要接触不止一个 ServiceNow 实例，**请配置 profiles，而不是为每个实例各起一个服务器。** 给每个环境取一个别名，再选出活动的那个：
 
@@ -121,15 +121,15 @@ python -m servicenow_mcp \
 
 这一个块就替代了 `SERVICENOW_INSTANCE_URL`，本指南其余部分也都建立在它之上：
 
-- **生产靠"不写"来保护。** 没有 `allow_writes` 的别名就是只读的。上面的 `prod` 根本无法写入 —— 忘记加某个标志永远不会意外打开生产写入。
+- **生产靠"不写"来保护。** 没有 `allow_writes` 的别名就是只读的。上面的 `prod` 根本无法写入，忘记加某个标志永远不会意外打开生产写入。
 - **不重启就能访问另一个实例。** 读取类工具接受 `instance` 参数：在 `dev` 保持活动的同时执行 `sn_query(instance="prod", …)`。
 - **直接比较环境。** `compare_instances` 对同一条记录在两个别名之间做差异比较；`list_instances` 列出每个别名及其写入标志。
 - **只需一次浏览器登录。** 会话在各别名之间共享，而不是每个服务器进程各登录一次。
-- **写入非活动实例受保护**，绝不静默 —— 路由规则、`confirm_instance` 关卡以及 `${ENV}` 密钥引用见[多实例模式](#多实例模式比较--受保护的单次调用写入)。
+- **写入非活动实例受保护**，绝不静默，路由规则、`confirm_instance` 关卡以及 `${ENV}` 密钥引用见[多实例模式](#多实例模式比较--受保护的单次调用写入)。
 
 ### 单实例
 
-只有一个实例？那就完全跳过 profiles —— 两个变量就是全部配置：
+只有一个实例？那就完全跳过 profiles，两个变量就是全部配置：
 
 ```json
       "env": {
@@ -142,7 +142,7 @@ python -m servicenow_mcp \
 
 ### 一个连接还是多个？
 
-Profiles 把所有实例都放在**一个**客户端连接后面，这也是绝大多数人想要的。如果你确实需要在客户端 UI 里视觉上彼此分开的连接 —— 比如各自独立的 `snow-dev` 和 `snow-prd` 条目 —— 请见[为多个服务器条目命名](#为多个服务器条目命名--server-name)。但那会失去 `compare_instances`、共享登录和 `allow_writes` 开关，所以只在确实需要 UI 分离时才这么选。
+Profiles 把所有实例都放在**一个**客户端连接后面，这也是绝大多数人想要的。如果你确实需要在客户端 UI 里视觉上彼此分开的连接（比如各自独立的 `snow-dev` 和 `snow-prd` 条目），请见[为多个服务器条目命名](#为多个服务器条目命名--server-name)。但那会失去 `compare_instances`、共享登录和 `allow_writes` 开关，所以只在确实需要 UI 分离时才这么选。
 
 ---
 
@@ -161,15 +161,15 @@ MCP 端点为 `http://127.0.0.1:8000/mcp`；`/health` 返回一个轻量级状�
 
 ## 多实例模式（比较 + 受保护的单次调用写入）
 
-通过 `SERVICENOW_INSTANCE_CONFIG` 配置命名实例（例如 `dev` / `test` / `prod` 别名），使一个会话既能跨环境比较，又能部署到选定的实例 —— 无需切换活动实例或重启服务器。用 `instance=<alias>` 参数路由单次调用：
+通过 `SERVICENOW_INSTANCE_CONFIG` 配置命名实例（例如 `dev` / `test` / `prod` 别名），使一个会话既能跨环境比较，又能部署到选定的实例，无需切换活动实例或重启服务器。用 `instance=<alias>` 参数路由单次调用：
 
 - **只读**调用可自由路由：`instance=test` 会在 `dev` 保持活动时读取 `test`。
-- 向非活动实例的**写入**是允许的，但绝不会静默。那一次调用必须*命名目标并予以批准* —— `instance=test confirm_instance=test confirm=approve` —— 且目标必须设有 `allow_writes=true`。只有那一次写入会被路由到那里；紧接着活动实例即被恢复。目标/confirm 不匹配或只读目标会以明确消息被拒绝，因此 dev/test/prod 混淆不会落到错误的实例上。
-- **写入会在目标实例上验证。** 结果会回显 `target_instance` 和 `landed` 判定：工具会在目标实例上重新读取已推送的字段，若内容未持久化（例如 `sp_*` Service Portal 字段被静默丢弃）则返回 `WRITE_NOT_LANDED`。"成功"意味着内容已确认存在于目标实例上 —— 而不仅仅是请求返回了 200。
+- 向非活动实例的**写入**是允许的，但绝不会静默。那一次调用必须*命名目标并予以批准*：`instance=test confirm_instance=test confirm=approve`，且目标必须设有 `allow_writes=true`。只有那一次写入会被路由到那里；紧接着活动实例即被恢复。目标/confirm 不匹配或只读目标会以明确消息被拒绝，因此 dev/test/prod 混淆不会落到错误的实例上。
+- **写入会在目标实例上验证。** 结果会回显 `target_instance` 和 `landed` 判定：工具会在目标实例上重新读取已推送的字段，若内容未持久化（例如 `sp_*` Service Portal 字段被静默丢弃）则返回 `WRITE_NOT_LANDED`。"成功"意味着内容已确认存在于目标实例上，而不仅仅是请求返回了 200。
 - `compare_instances` 跨别名比较记录（只读）；`list_instances` 报告已配置的别名及各自的写入标志。
-- 除非你有意进行生产写入，否则请将 `prod` 保持在 `allow_writes=false` —— 这样即使忘记该标志也绝不会启用生产写入。
+- 除非你有意进行生产写入，否则请将 `prod` 保持在 `allow_writes=false`：这样即使忘记该标志也绝不会启用生产写入。
 
-> 对于**批量**记录的推广（尤其是 Service Portal / scoped 表），相比逐记录的跨实例写入，更推荐使用 Update Set —— 在源实例 commit，在目标 UI 中 retrieve + commit —— 它可以绕过单次 Table-API 写入会碰到的 per-table/SP ACL。
+> 对于**批量**记录的推广（尤其是 Service Portal / scoped 表），相比逐记录的跨实例写入，更推荐使用 Update Set（在源实例 commit，在目标 UI 中 retrieve + commit），它可以绕过单次 Table-API 写入会碰到的 per-table/SP ACL。
 
 ```bash
 SERVICENOW_ACTIVE_INSTANCE=dev
@@ -217,9 +217,9 @@ SERVICENOW_INSTANCE_CONFIG='{
 
 ## 为多个服务器条目命名（`--server-name`）
 
-这是与上面多实例模式不同的拓扑结构。多实例 = **一个**连接即可访问多个实例；本节 = **多个彼此独立的连接**，每个实例一个进程，各自固定连向自己的实例 —— 只有当你希望 dev/stg/prd 在客户端界面中明显分开时才值得这么做。
+这是与上面多实例模式不同的拓扑结构。多实例 = **一个**连接即可访问多个实例；本节 = **多个彼此独立的连接**，每个实例一个进程，各自固定连向自己的实例。只有当你希望 dev/stg/prd 在客户端界面中明显分开时才值得这么做。
 
-麻烦之处在于：每个条目默认都以 `ServiceNow` 自称，因此客户端只能按加载顺序来区分它们 —— `mcp_servicenow`、`mcp_servicenow2`、`mcp_servicenow3`。这个编号可能在重启之间发生变化，因此**用它来判断哪个连接是生产环境并不可靠。** 请用 `--server-name` 给每个条目起个名字：
+麻烦之处在于：每个条目默认都以 `ServiceNow` 自称，因此客户端只能按加载顺序来区分它们，`mcp_servicenow`、`mcp_servicenow2`、`mcp_servicenow3`。这个编号可能在重启之间发生变化，因此**用它来判断哪个连接是生产环境并不可靠。** 请用 `--server-name` 给每个条目起个名字：
 
 ```json
 {
@@ -247,7 +247,7 @@ SERVICENOW_INSTANCE_CONFIG='{
 
 这样工具名就固定为 `mcp_snow-dev_*` / `mcp_snow-prd_*`。环境变量 `SERVICENOW_MCP_SERVER_NAME` 效果相同，两者同时设置时以命令行参数为准。不设置时名称仍为 `ServiceNow`，因此已有配置照常可用。
 
-**能用配置文件（profile）就优先用它。** 如果只是要在一个连接内切换实例，推荐使用[多实例模式](#多实例模式比较--受保护的单次调用写入)：只有它才提供 `compare_instances`、共享的单次浏览器登录，以及按别名生效的 `allow_writes` 开关。独立进程这些都没有 —— 每个进程只知道自己的实例、各自单独登录，而挡在你和一次生产写入之间的，就只剩工具包这一道防线。
+**能用配置文件（profile）就优先用它。** 如果只是要在一个连接内切换实例，推荐使用[多实例模式](#多实例模式比较--受保护的单次调用写入)：只有它才提供 `compare_instances`、共享的单次浏览器登录，以及按别名生效的 `allow_writes` 开关。独立进程这些都没有：每个进程只知道自己的实例、各自单独登录，而挡在你和一次生产写入之间的，就只剩工具包这一道防线。
 
 ---
 
@@ -360,7 +360,7 @@ SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # 登录会在各主机间自动共享（在 ~/.mfa_servicenow_mcp 下按实例 + 用户
 # 进行范围隔离）。仅当某个沙箱化主机重映射了 HOME 时才设置
-# SERVICENOW_BROWSER_USER_DATA_DIR —— 见 README 的 "Login sharing" 说明。运行
+# SERVICENOW_BROWSER_USER_DATA_DIR，见 README 的 "Login sharing" 说明。运行
 # 多个实例时不要设置它；它会把多个实例合并到同一个 Chromium 配置文件中。
 ```
 

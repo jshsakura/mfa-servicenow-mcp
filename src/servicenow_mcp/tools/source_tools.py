@@ -5629,7 +5629,7 @@ def _run_or_poll_background(
 @register_tool(
     "download_app_sources",
     params=DownloadAppSourcesParams,
-    description="FULL/all source of an app scope to disk (all groups+deps). scope REQUIRED — ask user. Step 1, not portal.",
+    description="FULL/all source of an app scope to disk (all groups+deps). scope REQUIRED; ask user. Step 1, not portal.",
     serialization="raw_dict",
     return_type=dict,
 )

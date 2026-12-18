@@ -58,13 +58,13 @@ uvx --with playwright playwright install chromium
 
 ### 原因
 
-Smart App Control（SAC）は、**署名済み、または安全性が確認済み**の実行ファイルだけを実行させる Windows 11 の機能です。`uvx` は恒久的にインストールされたプログラムを実行するのではなく、**実行のたびに署名のない一時実行ファイルを新しく展開して**起動します。これはまさに SAC が防ぐために存在する挙動そのものなので、毎回ブロックされます。リトライしても `uv` を再インストールしても変わりません — 仕様上、ファイルは実行のたびに新規かつ未署名だからです。
+Smart App Control（SAC）は、**署名済み、または安全性が確認済み**の実行ファイルだけを実行させる Windows 11 の機能です。`uvx` は恒久的にインストールされたプログラムを実行するのではなく、**実行のたびに署名のない一時実行ファイルを新しく展開して**起動します。これはまさに SAC が防ぐために存在する挙動そのものなので、毎回ブロックされます。リトライしても `uv` を再インストールしても変わりません。仕様上、ファイルは実行のたびに新規かつ未署名だからです。
 
 SAC は新しい Windows 11 マシンでは評価モードで動作しており、後から**自動的にオン**に切り替わることがあります。何か月も問題なく動いていたマシンで、ある日突然この現象が起きるのはこのためです。
 
 確認方法: **Windows セキュリティ → アプリとブラウザーの制御 → スマート アプリ コントロールの設定**。
 
-> **これを回避するために Smart App Control をオフにしないでください。** オフにする操作は **一方通行** です — 一度無効にすると、Windows は二度と有効に戻させてくれません。元に戻すには **Windows の再インストール** が必要です。パッケージランチャーひとつのために OS のセキュリティを恒久的に下げるのは割に合いません。代わりに pip を使ってください。SAC をオンにしたまま問題を完全に解決できます。
+> **これを回避するために Smart App Control をオフにしないでください。** オフにする操作は **一方通行** です。一度無効にすると、Windows は二度と有効に戻させてくれません。元に戻すには **Windows の再インストール** が必要です。パッケージランチャーひとつのために OS のセキュリティを恒久的に下げるのは割に合いません。代わりに pip を使ってください。SAC をオンにしたまま問題を完全に解決できます。
 
 ### pip での導入手順
 
@@ -133,7 +133,7 @@ Codex の TOML では `command = "python"` / `args = ["-m", "servicenow_mcp"]` �
 下記からお使いの MCP クライアント用の設定をコピーします。
 `your-instance` を実際の ServiceNow インスタンスアドレスに置き換えてください。
 
-> 以下の例はデフォルトの `uvx` インストールを前提としています。**pip 版（ステップ 1b）では、`command` を `python` に、`args` を `["-m", "servicenow_mcp"]` に置き換えてください** — 後続の `--instance-url` / `--auth-type` などのフラグはそのまま残し、`env` ブロックも記載どおりのままにします。
+> 以下の例はデフォルトの `uvx` インストールを前提としています。**pip 版（ステップ 1b）では、`command` を `python` に、`args` を `["-m", "servicenow_mcp"]` に置き換えてください**。後続の `--instance-url` / `--auth-type` などのフラグはそのまま残し、`env` ブロックも記載どおりのままにします。
 
 ### Claude Desktop
 
@@ -164,7 +164,7 @@ Codex の TOML では `command = "python"` / `args = ["-m", "servicenow_mcp"]` �
 
 ### Claude Code
 
-CLI で登録 — 設定ファイル不要:
+CLI で登録（設定ファイル不要）:
 
 ```powershell
 claude mcp add servicenow -- uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp --instance-url "https://your-instance.service-now.com" --auth-type browser --browser-headless false
@@ -279,7 +279,7 @@ args = [
 
 ## ステップ 3: スキルをインストールする（任意）
 
-スキルは AI の実行ブループリントです — 安全ゲートを備えた検証済みパイプラインで、生の MCP ツールを信頼できるワークフローに変えます。3 カテゴリにわたる 4 スキル。
+スキルは AI の実行ブループリントです。安全ゲートを備えた検証済みパイプラインで、生の MCP ツールを信頼できるワークフローに変えます。3 カテゴリにわたる 4 スキル。
 
 ```powershell
 # Claude Code
@@ -295,7 +295,7 @@ servicenow-mcp-skills opencode
 uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 ```
 
-> **pip 版（ステップ 1b）ではモジュールとして呼び出してください** — `servicenow-mcp-skills` も、Smart App Control にブロックされる pip 生成の未署名 `.exe` シムです:
+> **pip 版（ステップ 1b）ではモジュールとして呼び出してください**。`servicenow-mcp-skills` も、Smart App Control にブロックされる pip 生成の未署名 `.exe` シムです:
 >
 > ```powershell
 > python -m servicenow_mcp.setup_skills claude
@@ -337,7 +337,7 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 ## セッション管理
 
-認証済みセッションは自動的にディスクに保存されます — 毎回ログインする必要はありません。
+認証済みセッションは自動的にディスクに保存されるので、毎回ログインする必要はありません。
 
 - **セッションファイルの場所**: `%USERPROFILE%\.servicenow_mcp\session_*.json`
 - **デフォルトのセッション TTL**: 30 分（キープアライブスレッドが 15 分ごとに延長）
@@ -380,7 +380,7 @@ JSON クライアント（Claude Desktop、AntiGravity）:
 }
 ```
 
-TOML クライアント（Codex）— `args` 配列の中に追加します:
+TOML クライアント（Codex）：`args` 配列の中に追加します:
 ```toml
 "--tool-package", "standard",
 ```
@@ -396,7 +396,7 @@ $env:Path += ";$env:USERPROFILE\.local\bin"
 ```
 
 ### uvx は見つかるのに何も起動しない / 「blocked by your administrator」 / Windows Update 後に壊れた
-→ これはインストールの破損ではなく **Smart App Control** です。uvx は実行のたびに未署名の一時実行ファイルを展開するため、SAC がその実行を拒否します。[ステップ 1b](#ステップ-1b-smart-app-control-が-uvx-をブロックする場合は-pip-でインストールする) の pip 版に切り替えてください。SAC を無効化してはいけません — 一方通行の操作で、元に戻すには Windows の再インストールが必要になります。
+→ これはインストールの破損ではなく **Smart App Control** です。uvx は実行のたびに未署名の一時実行ファイルを展開するため、SAC がその実行を拒否します。[ステップ 1b](#ステップ-1b-smart-app-control-が-uvx-をブロックする場合は-pip-でインストールする) の pip 版に切り替えてください。SAC を無効化してはいけません。一方通行の操作で、元に戻すには Windows の再インストールが必要になります。
 
 ### pip インストールは成功したのに `servicenow-mcp` が起動しない
 → pip が生成した `servicenow-mcp.exe` シムを実行しています。これは未署名で、uvx と同様に SAC にブロックされます。代わりにモジュールを呼び出してください: `python -m servicenow_mcp`。MCP クライアント設定も `"command": "python"`、`"args": ["-m", "servicenow_mcp"]` に更新してください。

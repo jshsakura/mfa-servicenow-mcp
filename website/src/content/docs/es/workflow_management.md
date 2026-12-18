@@ -6,8 +6,8 @@ slug: es/workflow_management
 
 Este documento cubre dos motores de workflow expuestos por el servidor MCP:
 
-1. **Workflow heredado** (`wf_workflow`) — controlado por el enrutador de acciones `manage_workflow` que se describe a continuación.
-2. **Flow Designer** (`sys_hub_flow`) — herramienta unificada `manage_flow_designer` con despacho de acciones. Solo lectura en todos los paquetes (`list` / `get_detail` / `get_executions` / `compare`, más las lecturas de origen de acción); las acciones de escritura se retiraron. Las tablas de Action/SubFlow/Playbook están documentadas en el [mapa de tablas de Flow Designer](#mapa-de-tablas-de-flow-designer).
+1. **Workflow heredado** (`wf_workflow`): controlado por el enrutador de acciones `manage_workflow` que se describe a continuación.
+2. **Flow Designer** (`sys_hub_flow`): herramienta unificada `manage_flow_designer` con despacho de acciones. Solo lectura en todos los paquetes (`list` / `get_detail` / `get_executions` / `compare`, más las lecturas de origen de acción); las acciones de escritura se retiraron. Las tablas de Action/SubFlow/Playbook están documentadas en el [mapa de tablas de Flow Designer](#mapa-de-tablas-de-flow-designer).
 
 Si no estás seguro de qué motor usa un proceso, comienza con `manage_flow_designer(action="list")` (instancias modernas) y recurre a `manage_workflow(action="list")` para los registros heredados `wf_workflow`.
 
@@ -223,14 +223,14 @@ Flow Designer (`sys_hub_flow`) es el sucesor moderno de los workflows heredados.
 Herramienta compuesta única con despacho de acciones. Reemplaza las 6 herramientas de flujo independientes anteriores (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`). El enum de acciones es de solo lectura en todos los paquetes; las acciones de escritura fueron eliminadas. Edita los flujos en la UI de Flow Designer.
 
 Acciones de lectura (disponibles en `standard`):
-- `action="read"` (v1.18.6) — la lectura con **fidelidad de pantalla**: un único árbol de pasos ordenado y anidado con If/Else (acciones + lógica + subflows fusionados por orden de ejecución), condiciones **decodificadas a texto legible por humanos**, data pills resueltas a las etiquetas de los pasos que las producen, y tipos de Action personalizados con sus cuerpos de Script. Protegido contra ciclos/uid faltantes. ~18K tokens para un flujo de 142 nodos (frente a ~130K antes) — empieza aquí para entender un flujo.
-- `action="read_action"` — lee el cuerpo de Script de una única definición de Action personalizada. Parámetros clave: `flow_id` o `action_ref` (sys_id o name/internal_name exacto).
-- `action="list"` — busca flujos/subflows. Parámetros clave: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
-- `action="get_detail"` — metadatos del flujo + secciones pesadas opcionales. Parámetros clave: `flow_id` (requerido), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
-- `action="get_executions"` — historial de ejecución (filtros) o detalle de una única ejecución. Parámetros clave: `context_id` (modo único), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id o número de registro), `source_table` (por defecto `task`; necesario para tablas personalizadas que no extienden task), `errors_only`, `limit`/`offset`.
-- `action="compare"` — compara dos flujos por `flow_id_a`/`flow_id_b` o `name_a`/`name_b`. Informa de la diferencia estructural, los enlaces de subflows y las diferencias de triggers. Preferible a llamar a `get_detail` dos veces.
+- `action="read"` (v1.18.6): la lectura con **fidelidad de pantalla**: un único árbol de pasos ordenado y anidado con If/Else (acciones + lógica + subflows fusionados por orden de ejecución), condiciones **decodificadas a texto legible por humanos**, data pills resueltas a las etiquetas de los pasos que las producen, y tipos de Action personalizados con sus cuerpos de Script. Protegido contra ciclos/uid faltantes. ~18K tokens para un flujo de 142 nodos (frente a ~130K antes); empieza aquí para entender un flujo.
+- `action="read_action"`: lee el cuerpo de Script de una única definición de Action personalizada. Parámetros clave: `flow_id` o `action_ref` (sys_id o name/internal_name exacto).
+- `action="list"`: busca flujos/subflows. Parámetros clave: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
+- `action="get_detail"`: metadatos del flujo + secciones pesadas opcionales. Parámetros clave: `flow_id` (requerido), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
+- `action="get_executions"`: historial de ejecución (filtros) o detalle de una única ejecución. Parámetros clave: `context_id` (modo único), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id o número de registro), `source_table` (por defecto `task`; necesario para tablas personalizadas que no extienden task), `errors_only`, `limit`/`offset`.
+- `action="compare"`: compara dos flujos por `flow_id_a`/`flow_id_b` o `name_a`/`name_b`. Informa de la diferencia estructural, los enlaces de subflows y las diferencias de triggers. Preferible a llamar a `get_detail` dos veces.
 
-Las acciones de escritura se han retirado. `manage_flow_designer` lee y analiza flujos; no los modifica — edítelos en la interfaz de Flow Designer. Una edición de flujo hace PUT de toda la carga de processflow, y esta herramienta modela ese formato interno solo parcialmente: un pill ausente de `label_cache` produjo una condición que se leía bien por la API y aparecía **vacía en pantalla**, y cada guardado se convierte en una entrada del update set que se despliega. Los manejadores se eliminaron con ellas; el motivo queda en el `git log` de `flow_tools.py`.
+Las acciones de escritura se han retirado. `manage_flow_designer` lee y analiza flujos; no los modifica; edítelos en la interfaz de Flow Designer. Una edición de flujo hace PUT de toda la carga de processflow, y esta herramienta modela ese formato interno solo parcialmente: un pill ausente de `label_cache` produjo una condición que se leía bien por la API y aparecía **vacía en pantalla**, y cada guardado se convierte en una entrada del update set que se despliega. Los manejadores se eliminaron con ellas; el motivo queda en el `git log` de `flow_tools.py`.
 
 **Quien edita en la UI es el agente.** "Editar en la UI de Flow Designer" no significa devolver el trabajo al usuario. El agente crea y modifica el flujo manejando Workflow Studio en el navegador de depuración (`act_in_debug_window`); Workflow Studio guarda su propio payload, así que el problema de `label_cache` descrito arriba no ocurre. Tras cada guardado, relee el resultado con `get_detail` y comprueba en `sys_update_xml` qué conjunto de actualizaciones lo capturó. Consulta la skill `flow-designer-build`.
 
@@ -245,7 +245,7 @@ Las acciones de escritura se han retirado. `manage_flow_designer` lee y analiza 
 
 ### Sesgo hacia Solo Lectura
 
-Las modificaciones de flujos conllevan el mayor riesgo en este código base — corromper un flujo publicado puede romper la automatización en toda la instancia. Usa por defecto las acciones de lectura, restringe las escrituras tras una confirmación explícita del usuario, y prefiere `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` para verificar el comportamiento antes de cualquier cambio.
+Las modificaciones de flujos conllevan el mayor riesgo en este código base: corromper un flujo publicado puede romper la automatización en toda la instancia. Usa por defecto las acciones de lectura, restringe las escrituras tras una confirmación explícita del usuario, y prefiere `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` para verificar el comportamiento antes de cualquier cambio.
 
 ## Tipos Comunes de Actividad
 

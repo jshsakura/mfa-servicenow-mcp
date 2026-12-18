@@ -346,7 +346,7 @@ def _fetch_current(
     "export_record_xml",
     params=ExportRecordXmlParams,
     description=(
-        "Build deploy XML from the LIVE server — the only legal source. Issues an origin cert. "
+        "Build deploy XML from the LIVE server, the only legal source. Issues an origin cert. "
         "Data-table rows too. Read saved_path. A catalog: names from manage_catalog "
         "collect_structure."
     ),

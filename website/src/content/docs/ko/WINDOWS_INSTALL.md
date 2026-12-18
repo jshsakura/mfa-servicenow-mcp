@@ -58,19 +58,19 @@ uvx --with playwright playwright install chromium
 
 ### 원인
 
-Smart App Control(SAC)은 **서명되었거나 안전하다고 확인된** 실행 파일만 실행을 허용하는 Windows 11 기능입니다. `uvx`는 영구 설치된 프로그램을 실행하는 방식이 아니라, 실행할 때마다 **서명되지 않은 임시 실행 파일을 새로 풀어서** 띄웁니다. 이는 SAC가 막으려고 존재하는 형태 그 자체라서 매번 차단됩니다. 재시도하거나 `uv`를 재설치해도 소용없습니다 — 설계상 매 실행마다 새롭고 서명 없는 파일이 생기기 때문입니다.
+Smart App Control(SAC)은 **서명되었거나 안전하다고 확인된** 실행 파일만 실행을 허용하는 Windows 11 기능입니다. `uvx`는 영구 설치된 프로그램을 실행하는 방식이 아니라, 실행할 때마다 **서명되지 않은 임시 실행 파일을 새로 풀어서** 띄웁니다. 이는 SAC가 막으려고 존재하는 형태 그 자체라서 매번 차단됩니다. 재시도하거나 `uv`를 재설치해도 소용없습니다. 설계상 매 실행마다 새롭고 서명 없는 파일이 생기기 때문입니다.
 
 SAC는 새 Windows 11 기기에서 평가 모드로 시작하며, 이후 스스로 **켜짐** 상태로 전환될 수 있습니다. 몇 달간 잘 쓰던 `uvx`가 어느 날 갑자기 안 되는 이유가 이것입니다.
 
 확인 경로: **Windows 보안 → 앱 및 브라우저 컨트롤 → 스마트 앱 컨트롤 설정**.
 
-> **이 문제를 해결하려고 Smart App Control을 끄지 마세요.** 끄는 것은 **되돌릴 수 없는 일방향 스위치**입니다 — 한 번 끄면 Windows가 다시 켜는 것을 허용하지 않습니다. 복구하려면 **Windows를 재설치**해야 합니다. 패키지 실행기 하나 때문에 OS 보안을 영구히 낮출 이유는 없습니다. 대신 pip을 쓰세요. SAC를 켜 둔 채로 문제가 완전히 해결됩니다.
+> **이 문제를 해결하려고 Smart App Control을 끄지 마세요.** 끄는 것은 **되돌릴 수 없는 일방향 스위치**입니다. 한 번 끄면 Windows가 다시 켜는 것을 허용하지 않습니다. 복구하려면 **Windows를 재설치**해야 합니다. 패키지 실행기 하나 때문에 OS 보안을 영구히 낮출 이유는 없습니다. 대신 pip을 쓰세요. SAC를 켜 둔 채로 문제가 완전히 해결됩니다.
 
 ### pip 설치 방법
 
 pip은 서버를 평범한 Python 파일로 설치하고 **서명된** Python 인터프리터가 이를 실행하므로, SAC가 트집 잡을 대상 자체가 없습니다.
 
-[python.org 인스톨러](https://www.python.org/downloads/)에서 Python **3.10 이상**을 설치하세요 — 이 빌드는 서명되어 있어 그대로 SAC를 통과합니다. (Microsoft Store 버전 Python도 됩니다.) 설치 중 **"Add python.exe to PATH"**를 체크하세요. 그다음:
+[python.org 인스톨러](https://www.python.org/downloads/)에서 Python **3.10 이상**을 설치하세요. 이 빌드는 서명되어 있어 그대로 SAC를 통과합니다. (Microsoft Store 버전 Python도 됩니다.) 설치 중 **"Add python.exe to PATH"**를 체크하세요. 그다음:
 
 ```powershell
 pip install mfa-servicenow-mcp playwright
@@ -105,7 +105,7 @@ python -m servicenow_mcp --version
 
 ### pip 설치 시 클라이언트 설정
 
-바뀌는 건 `command`와 `args` 뿐입니다. **`env` 블록은 uvx 방식과 완전히 동일합니다** — 2단계의 설정을 그대로 복사한 뒤 위 두 줄만 바꾸면 됩니다:
+바뀌는 건 `command`와 `args` 뿐입니다. **`env` 블록은 uvx 방식과 완전히 동일합니다.** 2단계의 설정을 그대로 복사한 뒤 위 두 줄만 바꾸면 됩니다:
 
 ```json
 {
@@ -133,7 +133,7 @@ Codex의 TOML에서는 `command = "python"` / `args = ["-m", "servicenow_mcp"]`�
 사용하는 MCP 클라이언트에 맞는 설정을 복사해서 넣으세요.
 `your-instance`를 실제 ServiceNow 인스턴스 주소로 바꿔야 합니다.
 
-> 아래 예시는 기본 `uvx` 설치 기준입니다. **pip으로 설치했다면(1b단계) `command`를 `python`으로, `args`를 `["-m", "servicenow_mcp"]`로 바꾸세요** — 뒤에 붙는 `--instance-url` / `--auth-type` 플래그는 그대로 두고, `env` 블록도 적힌 그대로 유지합니다.
+> 아래 예시는 기본 `uvx` 설치 기준입니다. **pip으로 설치했다면(1b단계) `command`를 `python`으로, `args`를 `["-m", "servicenow_mcp"]`로 바꾸세요.** 뒤에 붙는 `--instance-url` / `--auth-type` 플래그는 그대로 두고, `env` 블록도 적힌 그대로 유지합니다.
 
 ### Claude Desktop
 
@@ -279,7 +279,7 @@ args = [
 
 ## 3단계: 스킬 설치 (선택사항)
 
-스킬은 AI 실행 블루프린트입니다 — 안전 게이트가 포함된 검증된 파이프라인으로, MCP 도구를 신뢰할 수 있는 워크플로우로 전환합니다. 현재 3개 카테고리에 10개 스킬을 제공합니다.
+스킬은 AI 실행 블루프린트입니다. 안전 게이트가 포함된 검증된 파이프라인으로, MCP 도구를 신뢰할 수 있는 워크플로우로 전환합니다. 현재 3개 카테고리에 10개 스킬을 제공합니다.
 
 ```powershell
 # Claude Code
@@ -295,7 +295,7 @@ servicenow-mcp-skills opencode
 uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 ```
 
-> **pip으로 설치했다면(1b단계) 모듈을 호출하세요** — `servicenow-mcp-skills` 역시 Smart App Control이 차단하는, pip이 만든 서명 없는 `.exe` shim입니다:
+> **pip으로 설치했다면(1b단계) 모듈을 호출하세요.** `servicenow-mcp-skills` 역시 Smart App Control이 차단하는, pip이 만든 서명 없는 `.exe` shim입니다:
 >
 > ```powershell
 > python -m servicenow_mcp.setup_skills claude
@@ -380,7 +380,7 @@ JSON 클라이언트 (Claude Desktop, AntiGravity):
 }
 ```
 
-TOML 클라이언트 (Codex) — `args` 배열 안에 추가:
+TOML 클라이언트 (Codex)는 `args` 배열 안에 추가:
 ```toml
 "--tool-package", "standard",
 ```
@@ -396,7 +396,7 @@ $env:Path += ";$env:USERPROFILE\.local\bin"
 ```
 
 ### uvx는 찾는데 아무것도 실행되지 않음 / "관리자에 의해 차단됨" / Windows 업데이트 후 고장
-→ 설치가 깨진 게 아니라 **Smart App Control** 문제입니다. uvx는 실행할 때마다 서명 없는 임시 실행 파일을 풀어내고, SAC가 그 실행을 거부합니다. [1b단계](#1b단계-smart-app-control이-uvx를-막을-때-pip으로-설치)의 pip 방식으로 전환하세요. SAC를 끄지는 마세요 — Windows 재설치로만 되돌릴 수 있는 일방향 스위치입니다.
+→ 설치가 깨진 게 아니라 **Smart App Control** 문제입니다. uvx는 실행할 때마다 서명 없는 임시 실행 파일을 풀어내고, SAC가 그 실행을 거부합니다. [1b단계](#1b단계-smart-app-control이-uvx를-막을-때-pip으로-설치)의 pip 방식으로 전환하세요. SAC를 끄지는 마세요. Windows 재설치로만 되돌릴 수 있는 일방향 스위치입니다.
 
 ### pip 설치는 됐는데 `servicenow-mcp`가 여전히 실행되지 않음
 → pip이 생성한 `servicenow-mcp.exe` shim을 실행하고 있어서입니다. 이 파일은 서명이 없어 uvx와 똑같이 SAC에 막힙니다. 모듈을 호출하세요: `python -m servicenow_mcp`. MCP 클라이언트 설정도 `"command": "python"`, `"args": ["-m", "servicenow_mcp"]`로 바꾸세요.

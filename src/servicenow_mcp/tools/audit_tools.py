@@ -297,7 +297,7 @@ class AuditPendingChangesParams(BaseModel):
 @register_tool(
     name="audit_pending_changes",
     params=AuditPendingChangesParams,
-    description="Audit pending update set changes — inventory by type, risk patterns, clones, and cross-refs.",
+    description="Audit pending update set changes: inventory by type, risk patterns, clones, and cross-refs.",
     serialization="raw_dict",
     return_type=dict,
 )

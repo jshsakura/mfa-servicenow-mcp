@@ -207,7 +207,7 @@ def build_inventory_markdown() -> str:
                 _rw_label(tool_name),
                 _truncate(description),
                 _format_package_membership(
-                    tool_name, package_membership.get(tool_name, ["—"]), restrictions
+                    tool_name, package_membership.get(tool_name, ["-"]), restrictions
                 ),
             )
         )
@@ -275,7 +275,7 @@ def build_inventory_markdown() -> str:
             "",
             "The **R/W** column is the tool's full capability when unrestricted. A "
             "package shown as `pkg (actions…)` exposes ONLY those actions of that "
-            "tool — e.g. `manage_script_include` is registered `R/W` but the "
+            "tool. For example, `manage_script_include` is registered `R/W` but the "
             "read-only packages (`core`, `standard`) expose it as "
             "`standard (get, list)`. Packages listed without parentheses expose the "
             "tool at its full R/W capability.",

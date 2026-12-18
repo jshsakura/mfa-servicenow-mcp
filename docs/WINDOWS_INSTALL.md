@@ -4,7 +4,7 @@
 
 - **Smart App Control blocks `uvx`** → switch to **pip** (Step 1b). This is by far the most common Windows breakage, and it usually shows up abruptly right after a Windows update.
 
-If **PyPI itself is unreachable** — a corporate network that blocks the package index — neither path can fetch anything. Ask IT to allowlist `pypi.org` and `files.pythonhosted.org`, or to mirror the package on an internal index you can point at with `pip install --index-url`.
+If **PyPI itself is unreachable** (a corporate network that blocks the package index), neither path can fetch anything. Ask IT to allowlist `pypi.org` and `files.pythonhosted.org`, or to mirror the package on an internal index you can point at with `pip install --index-url`.
 
 ---
 
@@ -46,7 +46,7 @@ uvx --with playwright playwright install chromium
 
 ---
 
-## Step 1b: Smart App Control blocks uvx — install with pip
+## Step 1b: Smart App Control blocks uvx, so install with pip
 
 ### What you'll see
 
@@ -54,19 +54,19 @@ uvx --with playwright playwright install chromium
 
 ### Why it happens
 
-Smart App Control (SAC) is a Windows 11 feature that only lets **signed or otherwise known-good** executables run. `uvx` doesn't run a permanently installed program — on every single run it unpacks a **fresh, unsigned temporary executable** and launches it. That is precisely the shape SAC exists to stop, so SAC blocks it every time. No amount of retrying or reinstalling `uv` changes it: the file is new and unsigned on each run by design.
+Smart App Control (SAC) is a Windows 11 feature that only lets **signed or otherwise known-good** executables run. `uvx` doesn't run a permanently installed program. On every single run it unpacks a **fresh, unsigned temporary executable** and launches it. That is precisely the shape SAC exists to stop, so SAC blocks it every time. No amount of retrying or reinstalling `uv` changes it: the file is new and unsigned on each run by design.
 
 SAC ships in evaluation mode on new Windows 11 machines and can flip itself to **on** later, on its own. That's why this appears out of nowhere on a machine where `uvx` had been working for months.
 
 To check: **Windows Security → App & browser control → Smart App Control settings**.
 
-> **Do not turn Smart App Control off to fix this.** Turning it off is a **one-way switch** — once disabled, Windows will not let you turn it back on again. Getting it back requires **reinstalling Windows**. It is not worth trading a permanent OS security downgrade for a package launcher. Use pip instead; it solves the problem completely and leaves SAC on.
+> **Do not turn Smart App Control off to fix this.** Turning it off is a **one-way switch**: once disabled, Windows will not let you turn it back on again. Getting it back requires **reinstalling Windows**. It is not worth trading a permanent OS security downgrade for a package launcher. Use pip instead; it solves the problem completely and leaves SAC on.
 
 ### The pip path
 
 pip installs the server as ordinary Python files run by a **signed** Python interpreter, so SAC has nothing to object to.
 
-Install Python **3.10 or newer** from the [python.org installer](https://www.python.org/downloads/) — that build is signed and passes SAC as-is. (Python from the Microsoft Store works too.) Tick **"Add python.exe to PATH"** during install. Then:
+Install Python **3.10 or newer** from the [python.org installer](https://www.python.org/downloads/); that build is signed and passes SAC as-is. (Python from the Microsoft Store works too.) Tick **"Add python.exe to PATH"** during install. Then:
 
 ```powershell
 pip install mfa-servicenow-mcp playwright
@@ -101,7 +101,7 @@ python -m servicenow_mcp --version
 
 ### Client config on the pip path
 
-Only `command` and `args` change. **The `env` block is identical to the uvx form** — copy any config in Step 2 and swap the top two lines:
+Only `command` and `args` change. **The `env` block is identical to the uvx form**: copy any config in Step 2 and swap the top two lines:
 
 ```json
 {
@@ -129,7 +129,7 @@ For Codex's TOML, the equivalent is `command = "python"` / `args = ["-m", "servi
 Copy the configuration for your MCP client below.
 Replace `your-instance` with your actual ServiceNow instance address.
 
-> These examples use the default `uvx` install. **On the pip path (Step 1b), replace `command` with `python` and `args` with `["-m", "servicenow_mcp"]`** — keeping any `--instance-url` / `--auth-type` flags that follow, and leaving the `env` block exactly as written.
+> These examples use the default `uvx` install. **On the pip path (Step 1b), replace `command` with `python` and `args` with `["-m", "servicenow_mcp"]`**, keeping any `--instance-url` / `--auth-type` flags that follow, and leaving the `env` block exactly as written.
 
 ### Claude Desktop
 
@@ -160,7 +160,7 @@ Config file location: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ### Claude Code
 
-Register via CLI — no config file needed:
+Register via CLI (no config file needed):
 
 ```powershell
 claude mcp add servicenow -- uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp --instance-url "https://your-instance.service-now.com" --auth-type browser --browser-headless false
@@ -275,7 +275,7 @@ Config file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.json`
 
 ## Step 3: Install Skills (Optional)
 
-Skills are AI execution blueprints — verified pipelines with safety gates that turn raw MCP tools into reliable workflows. 10 skills across 3 categories.
+Skills are AI execution blueprints: verified pipelines with safety gates that turn raw MCP tools into reliable workflows. 10 skills across 3 categories.
 
 ```powershell
 # Claude Code
@@ -291,7 +291,7 @@ servicenow-mcp-skills opencode
 uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 ```
 
-> **On the pip path (Step 1b), call the module instead** — `servicenow-mcp-skills` is the same kind of unsigned pip-generated `.exe` shim that Smart App Control blocks:
+> **On the pip path (Step 1b), call the module instead**, because `servicenow-mcp-skills` is the same kind of unsigned pip-generated `.exe` shim that Smart App Control blocks:
 >
 > ```powershell
 > python -m servicenow_mcp.setup_skills claude
@@ -333,7 +333,7 @@ Test: call the `sn_health` tool from your client.
 
 ## Session Management
 
-Authenticated sessions are saved to disk automatically — no need to log in every time.
+Authenticated sessions are saved to disk automatically; no need to log in every time.
 
 - **Session file location**: `%USERPROFILE%\.servicenow_mcp\session_*.json`
 - **Default session TTL**: 30 minutes (keepalive thread extends every 15 minutes)
@@ -376,7 +376,7 @@ JSON clients (Claude Desktop, AntiGravity):
 }
 ```
 
-TOML clients (Codex) — add inside the `args` array:
+TOML clients (Codex): add inside the `args` array:
 ```toml
 "--tool-package", "standard",
 ```
@@ -392,13 +392,13 @@ $env:Path += ";$env:USERPROFILE\.local\bin"
 ```
 
 ### uvx is found, but nothing runs / "blocked by your administrator" / broke after a Windows update
-→ This is **Smart App Control**, not a broken install. uvx unpacks an unsigned temporary executable on every run and SAC refuses to run it. Switch to the pip path in [Step 1b](#step-1b-smart-app-control-blocks-uvx--install-with-pip). Don't disable SAC — that's a one-way switch you can only undo by reinstalling Windows.
+→ This is **Smart App Control**, not a broken install. uvx unpacks an unsigned temporary executable on every run and SAC refuses to run it. Switch to the pip path in [Step 1b](#step-1b-smart-app-control-blocks-uvx-so-install-with-pip). Don't disable SAC: that's a one-way switch you can only undo by reinstalling Windows.
 
 ### The pip install worked, but `servicenow-mcp` still won't launch
 → You're hitting the pip-generated `servicenow-mcp.exe` shim, which is unsigned and blocked by SAC just like uvx was. Call the module instead: `python -m servicenow_mcp`. Update your MCP client config to `"command": "python"`, `"args": ["-m", "servicenow_mcp"]` too.
 
 ### "Python is not installed"
-→ On the **uvx** path, `uv` automatically downloads Python 3.11+ — no manual install needed. If there's a conflict with system Python, uninstall and reinstall `uv`.
+→ On the **uvx** path, `uv` automatically downloads Python 3.11+ (no manual install needed). If there's a conflict with system Python, uninstall and reinstall `uv`.
 → On the **pip** path you supply Python yourself: install 3.10+ from the [python.org installer](https://www.python.org/downloads/) (signed, so it passes Smart App Control) and tick **"Add python.exe to PATH"**. Microsoft Store Python works as well.
 
 ### "Browser won't open"
