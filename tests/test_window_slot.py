@@ -572,6 +572,9 @@ def test_a_free_number_never_launches_a_second_window_for_this_terminal(
 
     assert out["error"] == "WINDOW_ALREADY_OPEN" and out["window"] == 2
     assert "new_tab=true" in out["message"]
+    # A second sub-agent asking for its own window gets the real limit, not a retry hint.
+    assert "sub-agents share this process" in out["message"]
+    assert "own terminal" in out["message"]
     assert out["tabs"][0]["title"] == "Dashboard"
     assert _holder(tmp_path, 2) == os.getpid()  # still ours, nothing released
     assert not (tmp_path / f"debug_slot_{BASE}__w4.lease").exists()

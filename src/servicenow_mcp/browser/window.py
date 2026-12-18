@@ -375,6 +375,14 @@ def _second_window_refusal(root: str, base: str, number: int) -> Optional[Dict[s
         "message": (
             f"This terminal already drives window {mine}; window {number} is not open, so "
             f"it would be a second window. Use window={mine} with new_tab=true for another page."
+            # Measured: a session split a test run into two sub-agents, gave one
+            # window 3, and got this refusal mid-run. Sub-agents call the same MCP
+            # process, which cannot tell them apart — so it is one window, one
+            # identity, whatever numbers they ask for. Say that before the plan.
+            f" One MCP process drives one window, and this session's sub-agents share this "
+            f"process, so they share window {mine} and its signed-in/impersonated user. "
+            "Runs that need different users at the same time each need their own terminal "
+            "(a separate claude process); from here, run them one after another."
         ),
         "window": mine,
         "tabs": own_tabs[:5],
