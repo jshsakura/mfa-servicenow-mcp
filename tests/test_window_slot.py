@@ -153,14 +153,16 @@ def test_a_lost_lease_is_claimed_again(auth, tmp_path, procs):
     assert _holder(tmp_path, 1) == os.getpid()
 
 
-def test_with_every_window_held_it_shares_window_1_and_says_so(auth, tmp_path, procs):
-    for number in range(1, window_slot.MAX_WINDOWS + 1):
+def test_with_windows_1_to_4_held_a_fifth_terminal_gets_window_5(auth, tmp_path, procs):
+    # No cap: each window is its own profile and session, so more runners means
+    # more windows, never a shared one.
+    for number in range(1, 5):
         procs[OTHER_PID + number] = 2000.0
         _lease(tmp_path, number, OTHER_PID + number)
 
-    assert window.claim_window_slot(auth) == 1
-    assert window.window_shared_fallback(auth) is True
-    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}.json")
+    assert window.claim_window_slot(auth) == 5
+    assert window.window_shared_fallback(auth) is False
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w5.json")
 
 
 def test_a_claim_that_cannot_run_falls_back_to_window_1(auth, procs, monkeypatch):
@@ -327,13 +329,13 @@ def test_exit_never_signals_a_pid_that_is_not_the_window(
     assert (tmp_path / f"debug_window_{BASE}.json").exists()
 
 
-def test_a_shared_fallback_window_is_never_closed_at_exit(
+def test_a_shared_window_is_never_closed_at_exit(
     auth, tmp_path, procs, monkeypatch, killed, signed_in
 ):
-    for number in range(1, window_slot.MAX_WINDOWS + 1):
-        procs[OTHER_PID + number] = 2000.0
-        _lease(tmp_path, number, OTHER_PID + number)
-    window.claim_window_slot(auth)
+    procs[OTHER_PID + 1] = 2000.0
+    _lease(tmp_path, 1, OTHER_PID + 1)
+    window_slot.claim(str(tmp_path), BASE, shareable=lambda key: True)
+    assert window.window_shared_fallback(auth) is True
     _open_window(auth, tmp_path)
     monkeypatch.setattr(window, "_is_pid_alive", lambda pid: True)
     monkeypatch.setattr(window, "_singleton_holder_pid", lambda d: 5151)
@@ -553,31 +555,47 @@ def test_a_window_another_terminal_holds_is_refused_and_not_listed(
     assert _holder(tmp_path, 3) == OTHER_PID
 
 
-def test_switching_windows_releases_the_old_lease(auth, tmp_path, procs, live_windows):
+def test_naming_another_window_keeps_the_first_one_leased(auth, tmp_path, procs, live_windows):
     assert window.choose_window_slot(auth, 2) is None
     assert window.choose_window_slot(auth, 4) is None
 
-    assert not (tmp_path / f"debug_slot_{BASE}__w2.lease").exists()
+    assert _holder(tmp_path, 2) == os.getpid()
     assert _holder(tmp_path, 4) == os.getpid()
+    keys = {key for _root, key in window_slot.owned_windows()}
+    assert keys == {f"{BASE}__w2", f"{BASE}__w4"}
 
 
-def test_a_free_number_never_launches_a_second_window_for_this_terminal(
-    auth, tmp_path, procs, live_windows
-):
-    # Measured: window 2 in use, then window=4 asked for one page -> a new window.
+def test_each_call_works_in_the_window_it_names(auth, tmp_path, procs, live_windows):
+    # Two runners in one session: each names its own window on every call.
     live_windows.update([_prior_window(tmp_path, 2, 501, _HOME)])
     assert window.choose_window_slot(auth, 2) is None
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w2.json")
 
-    out = window.choose_window_slot(auth, 4)
+    assert window.choose_window_slot(auth, 4) is None
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w4.json")
 
-    assert out["error"] == "WINDOW_ALREADY_OPEN" and out["window"] == 2
-    assert "new_tab=true" in out["message"]
-    # A second sub-agent asking for its own window gets the real limit, not a retry hint.
-    assert "sub-agents share this process" in out["message"]
-    assert "own terminal" in out["message"]
-    assert out["tabs"][0]["title"] == "Dashboard"
-    assert _holder(tmp_path, 2) == os.getpid()  # still ours, nothing released
-    assert not (tmp_path / f"debug_slot_{BASE}__w4.lease").exists()
+    assert window.choose_window_slot(auth, 2) is None
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w2.json")
+    assert window.window_impersonation_path(auth) != ""  # keyed per window via the same key
+
+    # A call that names none goes to the default (the last named), not a leftover.
+    assert window.choose_window_slot(auth, None) is None
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w2.json")
+
+
+def test_a_named_window_is_per_call_context(auth, tmp_path, procs, live_windows):
+    import contextvars
+
+    assert window.choose_window_slot(auth, 3) is None
+    assert window.choose_window_slot(auth, 5) is None  # default is now 5
+
+    def other_runner():
+        window_slot.set_call_window(3)
+        return window.window_state_path(auth)
+
+    assert contextvars.copy_context().run(other_runner).endswith(f"debug_window_{BASE}__w3.json")
+    # The other runner's choice did not leak into this call.
+    assert window.window_state_path(auth).endswith(f"debug_window_{BASE}__w5.json")
 
 
 def test_switching_to_a_window_that_is_already_open_still_works(
@@ -593,7 +611,9 @@ def test_switching_to_a_window_that_is_already_open_still_works(
 
 
 def test_no_such_window_number(auth, procs, live_windows):
-    assert window.choose_window_slot(auth, 9)["error"] == "WINDOW_NOT_AVAILABLE"
+    assert window.choose_window_slot(auth, 0)["error"] == "WINDOW_NOT_AVAILABLE"
+    # No upper bound: a high number is a window like any other.
+    assert window.choose_window_slot(auth, 9) is None
 
 
 def test_a_window_with_no_tabs_is_not_offered(auth, tmp_path, procs, live_windows):
@@ -736,19 +756,3 @@ def test_an_exiting_holder_leaves_a_window_another_terminal_works_in(
 
     assert window.close_windows_of_this_process() == []
     assert killed == []
-
-
-@pytest.mark.parametrize("raw,expected", [("", 4), ("6", 6), ("20", 8), ("0", 1), ("x", 4)])
-def test_the_window_cap_is_configurable_and_bounded(monkeypatch, raw, expected):
-    monkeypatch.setenv("SERVICENOW_DEBUG_WINDOWS", raw)
-    assert window_slot._max_windows() == expected
-
-
-def test_a_raised_cap_gives_a_fifth_terminal_its_own_window(auth, tmp_path, procs, monkeypatch):
-    monkeypatch.setattr(window_slot, "MAX_WINDOWS", 5)
-    for number in range(1, 5):
-        pid = OTHER_PID + number
-        procs[pid] = 2000.0
-        _lease(tmp_path, number, pid)
-
-    assert window.claim_window_slot(auth) == 5

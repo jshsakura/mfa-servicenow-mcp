@@ -52,13 +52,17 @@ def _reset_window_slots():
 
     window_slot._held.clear()
     window_slot._owned.clear()
+    window_slot._also.clear()
     window_slot._shared.clear()
     window_slot._leases.clear()
+    window_slot.set_call_window(None)
     yield
     window_slot._held.clear()
     window_slot._owned.clear()
+    window_slot._also.clear()
     window_slot._shared.clear()
     window_slot._leases.clear()
+    window_slot.set_call_window(None)
 
 
 @pytest.fixture(autouse=True)

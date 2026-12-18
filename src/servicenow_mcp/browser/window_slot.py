@@ -22,9 +22,12 @@ lease gone and claims another number, as after being mistaken for dead. Claiming
 O_EXCL claim the launch uses, so two terminals starting together cannot both
 take window 2.
 
-Bounded at :data:`MAX_WINDOWS` (4; ``SERVICENOW_DEBUG_WINDOWS`` up to 8). With every window held, the process shares
-window 1 the way every process did before, and says so — fewer windows than
-terminals is a degraded answer, never a refused one.
+No cap on the number of windows: each one is its own Chromium profile, so its
+own cookie jar and session, and that separation is the point — runs that need
+different users at once each take a window. One process may drive several:
+``window=<n>`` on a call routes THAT call to window n (a per-call context, so
+sub-agents of one session can each drive their own), and every window it
+leased stays leased until the process exits or goes idle.
 
 The window lives as long as its terminal: when the process exits, the window it
 leased is closed and the lease released (window.close_windows_of_this_process).
@@ -37,6 +40,7 @@ import os
 import re
 import threading
 import time
+from contextvars import ContextVar
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ..auth._process import _is_pid_alive
@@ -45,18 +49,6 @@ from ._launch_lock import LaunchBusy, launch_claim
 logger = logging.getLogger(__name__)
 
 
-def _max_windows() -> int:
-    """4 by default; SERVICENOW_DEBUG_WINDOWS raises it (to 8) for more terminals
-    that each need their own identity at once. Each window is ~550MB."""
-    raw = os.environ.get("SERVICENOW_DEBUG_WINDOWS", "").strip()
-    try:
-        return min(8, max(1, int(raw))) if raw else 4
-    except ValueError:
-        logger.warning("SERVICENOW_DEBUG_WINDOWS=%r is not a number; using 4", raw)
-        return 4
-
-
-MAX_WINDOWS = _max_windows()
 # A holder that has not used its window for this long no longer holds it.
 IDLE_RELEASE_S = 30 * 60
 _LEASE_PREFIX = "debug_slot_"
@@ -65,8 +57,13 @@ _SUFFIX = re.compile(r"__w(\d+)$")
 # may differ by rounding only.
 _START_TOLERANCE_S = 2.0
 
-_held: Dict[str, int] = {}
-_owned: Dict[str, Tuple[str, str]] = {}  # base key -> (root, window key) leased here
+_held: Dict[str, int] = {}  # base key -> this process's default window
+_owned: Dict[str, Tuple[str, str]] = {}  # base key -> (root, window key) of the default
+# Every window this process leased, the default included: base key -> number -> (root, key).
+_also: Dict[str, Dict[int, Tuple[str, str]]] = {}
+# The window named on the call in flight (window=<n>), if any. Per call, not per
+# process, so concurrent runners in one session each reach their own window.
+_call_window: ContextVar[Optional[int]] = ContextVar("debug_call_window", default=None)
 _shared: Set[str] = set()
 _leases: Set[str] = set()
 _guard = threading.Lock()
@@ -84,8 +81,17 @@ def number_of(key_or_path: str) -> int:
     return int(found.group(1)) if found else 1
 
 
+def set_call_window(number: Optional[int]) -> None:
+    """Route the rest of this call to window ``number`` (None: the default)."""
+    _call_window.set(int(number) if number else None)
+
+
 def held_number(base_key: str) -> int:
-    """The window this process leased for ``base_key``; 1 if it never claimed."""
+    """The window this call works in: the one it named, else this process's
+    default for ``base_key``; 1 if it never claimed."""
+    named = _call_window.get()
+    if named and named in _also.get(base_key, {}):
+        return named
     return _held.get(base_key, 1)
 
 
@@ -94,6 +100,30 @@ def owned_number(base_key: str) -> Optional[int]:
     if base_key in _owned and base_key not in _shared:
         return _held.get(base_key)
     return None
+
+
+def _top_number(root: str, base_key: str) -> int:
+    """Highest window number with a lease, profile or state file on disk for ``base_key``."""
+    top = 1
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return top
+    # A lease, a profile dir or a window state file: any of them means the number was used.
+    pattern = re.compile(
+        rf"^(?:{re.escape(_LEASE_PREFIX)}|debug_profile_|debug_window_)"
+        rf"{re.escape(base_key)}__w(\d+)(?:\.lease|\.json)?$"
+    )
+    for name in names:
+        found = pattern.match(name)
+        if found:
+            top = max(top, int(found.group(1)))
+    return top
+
+
+def _numbers(root: str, base_key: str) -> List[int]:
+    """Every number worth looking at: all known on disk, plus one fresh."""
+    return list(range(1, _top_number(root, base_key) + 2))
 
 
 def is_shared(base_key: str) -> bool:
@@ -208,7 +238,13 @@ def owned_windows() -> List[Tuple[str, str]]:
     Read without the claim lock: this runs at exit, possibly from a signal
     handler that interrupted a claim on the same thread.
     """
-    return list(_owned.values())
+    seen: Dict[str, Tuple[str, str]] = {}
+    for entry in _owned.values():
+        seen[entry[1]] = entry
+    for windows in _also.values():
+        for entry in windows.values():
+            seen[entry[1]] = entry
+    return list(seen.values())
 
 
 def release(root: str, window_key: str) -> None:
@@ -259,7 +295,7 @@ def _take(path: str) -> bool:
 
 def _scan(root: str, base_key: str, prefer: int = 0) -> int:
     order = [prefer] if prefer else []
-    order += [n for n in range(1, MAX_WINDOWS + 1) if n != prefer]
+    order += [n for n in _numbers(root, base_key) if n != prefer]
     for number in order:
         if _take(lease_path(root, base_key + window_suffix(number))):
             return number
@@ -274,7 +310,7 @@ def _held_by_other(root: str, window_key: str) -> bool:
 
 def _share_target(root: str, base_key: str, shareable: Callable[[str], bool]) -> int:
     """A window another running terminal holds that this one can work in too."""
-    for number in range(1, MAX_WINDOWS + 1):
+    for number in _numbers(root, base_key):
         key = base_key + window_suffix(number)
         if _held_by_other(root, key):
             try:
@@ -338,6 +374,7 @@ def claim(root: str, base_key: str, shareable: Optional[Callable[[str], bool]] =
         if number:
             _shared.discard(base_key)
             _owned[base_key] = (root, base_key + window_suffix(number))
+            _also.setdefault(base_key, {})[number] = _owned[base_key]
         else:
             _shared.add(base_key)
             _owned.pop(base_key, None)
@@ -354,7 +391,7 @@ def has_claimed(base_key: str) -> bool:
 def free_numbers(root: str, base_key: str) -> List[int]:
     """Window numbers no running, recently active process holds — the ones this process may take."""
     out = []
-    for number in range(1, MAX_WINDOWS + 1):
+    for number in _numbers(root, base_key):
         path = lease_path(root, base_key + window_suffix(number))
         holder = _read(path)
         if holder is None or _is_mine(holder) or not _holder_holds(path, holder):
@@ -365,12 +402,12 @@ def free_numbers(root: str, base_key: str) -> List[int]:
 def claim_number(root: str, base_key: str, number: int) -> str:
     """Lease window ``number`` specifically. Never raises.
 
-    ``"ok"`` — it is this process's window now (any other lease of ours on the
-    same account is released, the window itself left open). ``"held"`` — another
+    ``"ok"`` — it is this process's window now, and its default; windows it
+    leased before stay leased. ``"held"`` — another
     running process holds it. ``"invalid"`` — not a window number.
     ``"unavailable"`` — the lease could not be written.
     """
-    if not 1 <= int(number) <= MAX_WINDOWS:
+    if int(number) < 1:
         return "invalid"
     if not os.path.isabs(str(root or "")):
         return "unavailable"
@@ -392,17 +429,15 @@ def claim_number(root: str, base_key: str, number: int) -> str:
         except (LaunchBusy, OSError) as exc:
             logger.debug("Could not lease debug window %s: %s", number, exc)
             return "unavailable"
-        previous = _owned.get(base_key)
-        if previous and previous[1] != target:
-            release(*previous)
+        # The window held before stays held: one process may drive several.
         _shared.discard(base_key)
         _owned[base_key] = (root, target)
+        _also.setdefault(base_key, {})[int(number)] = (root, target)
         _held[base_key] = number
         return "ok"
 
 
 __all__ = [
-    "MAX_WINDOWS",
     "claim",
     "claim_number",
     "free_numbers",
@@ -415,6 +450,7 @@ __all__ = [
     "number_of",
     "owned_number",
     "owned_windows",
+    "set_call_window",
     "release",
     "window_suffix",
 ]

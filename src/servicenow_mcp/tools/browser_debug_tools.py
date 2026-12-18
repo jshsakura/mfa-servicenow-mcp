@@ -111,7 +111,7 @@ from ..browser.window import (
     window_owners_path,
     window_shared_fallback,
 )
-from ..browser.window_slot import MAX_WINDOWS, number_of
+from ..browser.window_slot import number_of
 from ..utils.config import ServerConfig
 from ..utils.registry import register_tool
 
@@ -182,7 +182,7 @@ def _script_surface_refusal(target_url: str) -> Optional[Dict[str, Any]]:
 class OpenDebugWindowParams(BaseModel):
     window: Optional[int] = Field(
         default=None,
-        description="Debug window number to drive (from CHOOSE_WINDOW). Sticks for this terminal.",
+        description="Debug window to drive (own session each). Parallel runners: each passes its own n.",
     )
     url: Optional[str] = Field(
         default=None, description="Page to open. Relative paths resolve against the instance."
@@ -299,7 +299,7 @@ _STEP_KEY_ALIASES = {"url": "value", "script": "value", "timeout": "timeout_ms"}
 class ActInDebugWindowParams(BaseModel):
     window: Optional[int] = Field(
         default=None,
-        description="Debug window number to drive (from CHOOSE_WINDOW). Sticks for this terminal.",
+        description="Debug window to drive (own session each). Parallel runners: each passes its own n.",
     )
     actions: List[DebugAction] = Field(
         description="Steps in order. Stops at the first failure and reports it.",
@@ -361,7 +361,7 @@ class ActInDebugWindowParams(BaseModel):
 class InspectDebugWindowParams(BaseModel):
     window: Optional[int] = Field(
         default=None,
-        description="Debug window number to drive (from CHOOSE_WINDOW). Sticks for this terminal.",
+        description="Debug window to drive (own session each). Parallel runners: each passes its own n.",
     )
     watch_seconds: float = Field(
         default=0,
@@ -448,7 +448,7 @@ def _window_identity(state: Any, config: ServerConfig, auth_manager: Any = None)
             + (
                 f"; to impersonate, take your own: open_debug_window(window={own}, url=...)."
                 if own
-                else f"; all {MAX_WINDOWS} windows are held, so there is no window of your own."
+                else "."
             )
         )
     return out

@@ -352,43 +352,6 @@ def _live_window_tabs(root: str, key: str) -> Optional[List[Dict[str, str]]]:
     return _cdp_tabs(state.port) or []
 
 
-def _second_window_refusal(root: str, base: str, number: int) -> Optional[Dict[str, Any]]:
-    """Refuse a window number that would LAUNCH a second window for this terminal.
-
-    Switching used to release the old lease and leave that window open, so a
-    caller that tried numbers until one was free ended up with one window per
-    try — measured: window 2 in use, 3 and 1 held, 5 invalid, 4 launched a new
-    window beside it. A number naming a window that is already open (another
-    terminal's leftover, picked to continue the work there) still switches.
-    """
-    mine = window_slot.owned_number(base)
-    if not mine or mine == number or not 1 <= number <= window_slot.MAX_WINDOWS:
-        return None
-    own_tabs = _live_window_tabs(root, base + window_suffix(mine))
-    if own_tabs is None:
-        return None  # our window is gone: taking another number opens no extra one
-    if _live_window_tabs(root, base + window_suffix(number)) is not None:
-        return None
-    return {
-        "success": False,
-        "error": "WINDOW_ALREADY_OPEN",
-        "message": (
-            f"This terminal already drives window {mine}; window {number} is not open, so "
-            f"it would be a second window. Use window={mine} with new_tab=true for another page."
-            # Measured: a session split a test run into two sub-agents, gave one
-            # window 3, and got this refusal mid-run. Sub-agents call the same MCP
-            # process, which cannot tell them apart — so it is one window, one
-            # identity, whatever numbers they ask for. Say that before the plan.
-            f" One MCP process drives one window, and this session's sub-agents share this "
-            f"process, so they share window {mine} and its signed-in/impersonated user. "
-            "Runs that need different users at the same time each need their own terminal "
-            "(a separate claude process); from here, run them one after another."
-        ),
-        "window": mine,
-        "tabs": own_tabs[:5],
-    }
-
-
 def choose_window_slot(auth_manager: Any, number: Optional[int]) -> Optional[Dict[str, Any]]:
     """Settle which window this terminal drives before anything else runs.
 
@@ -400,19 +363,19 @@ def choose_window_slot(auth_manager: Any, number: Optional[int]) -> Optional[Dic
     Returns a reply to hand back instead of running the tool, or None to go on.
     Never raises.
     """
+    # Per call: a call that names no window must not inherit the last one named.
+    window_slot.set_call_window(None)
     try:
         root = _cache_root(auth_manager)
         base = _base_window_key(auth_manager)
         if number is not None:
-            refusal = _second_window_refusal(root, base, int(number))
-            if refusal is not None:
-                return refusal
             result = window_slot.claim_number(root, base, int(number))
             if result == "ok":
+                window_slot.set_call_window(int(number))
                 return None
             reasons = {
                 "held": f"Window {number} belongs to another running terminal.",
-                "invalid": f"There is no window {number}; windows are 1-{window_slot.MAX_WINDOWS}.",
+                "invalid": f"There is no window {number}; window numbers start at 1.",
                 "unavailable": f"Window {number} could not be leased just now.",
             }
             return {
