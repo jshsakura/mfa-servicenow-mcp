@@ -6,7 +6,7 @@
  * Upstream puts them in a `sl-hidden md:sl-flex` group, so below 50rem the
  * header shows neither; the mobile copy lives in `MobileMenuFooter`, which is
  * rendered from `Sidebar.astro`, which `Page.astro` renders only when
- * `hasSidebar` — and `hasSidebar` is `entry.data.template !== 'splash'`.
+ * `hasSidebar`, and `hasSidebar` is `entry.data.template !== 'splash'`.
  *
  * The landing page is a splash page. So on a phone it had ZERO language
  * pickers: not hidden behind a menu, not rendered at all. Six locales, and the
@@ -16,7 +16,7 @@
  * Below 50rem only the LANGUAGE select comes back, and the social icons and the
  * theme select give up their space to it. A phone header holds the site title,
  * search and about one control: fitting all three clipped the title to "MF".
- * The two that yield both have somewhere else to go — the hero carries its own
+ * The two that yield both have somewhere else to go: the hero carries its own
  * GitHub button, and the theme already follows the OS setting on its own. The
  * language does not: six locales, and no way to reach five of them.
  */

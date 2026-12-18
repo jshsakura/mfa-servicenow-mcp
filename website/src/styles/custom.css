@@ -1,5 +1,5 @@
 /* ================================================================
-   MFA ServiceNow MCP — site theme
+   MFA ServiceNow MCP: site theme
 
    One design language for the landing page and the docs, taken from the
    sheepcat terminal:
@@ -121,7 +121,7 @@ html[lang="ko"] body {
 }
 
 /* ============================================================
-   SHARED PARTS — sheet, sliding tabs, icon buttons, buttons
+   SHARED PARTS: sheet, sliding tabs, icon buttons, buttons
    ============================================================ */
 .sheet {
   position: relative;
@@ -391,7 +391,7 @@ html[lang="ko"] body {
 }
 
 /* ============================================================
-   LANDING PAGE — full bleed
+   LANDING PAGE: full bleed
    ============================================================ */
 /* The landing page brings its own <h1 class="hero-title">; hide Starlight's
    generated one so the page has a single visible heading. */
@@ -940,7 +940,7 @@ pre.install-code .c {
 }
 
 /* ============================================================
-   DOCS PAGES — same two surfaces
+   DOCS PAGES: same two surfaces
    ============================================================ */
 [data-has-sidebar] body {
   background: var(--chrome);

@@ -5,7 +5,7 @@ template: splash
 editUrl: false
 head:
   - tag: title
-    content: "MFA ServiceNow MCP — अपने AI को स्क्रिप्ट मत कीजिए। उसे सशक्त बनाइए।"
+    content: "MFA ServiceNow MCP: अपने AI को स्क्रिप्ट मत कीजिए। उसे सशक्त बनाइए।"
 ---
 
 import InstallTabs from "../../../components/InstallTabs.astro";
@@ -51,7 +51,7 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
     <span class="section-label">पृष्ठभूमि</span>
     <h2 class="section-title">ServiceNow एडमिन के लिए ब्राउज़र-आधारित ऑथ करने वाला कोई MCP नहीं था, इसलिए मैंने खुद बना लिया।</h2>
     <div class="section-desc">
-      यह ServiceNow Portal बनाने से शुरू हुआ — विजेट्स, पेज, स्क्रिप्ट इनक्लूड्स, पूरा डिपेंडेंसी
+      यह ServiceNow Portal बनाने से शुरू हुआ: विजेट्स, पेज, स्क्रिप्ट इनक्लूड्स, पूरा डिपेंडेंसी
       ग्राफ़।<br />
       असली काम कभी कोड बदलना नहीं था; यह सटीक रूप से पता लगाना था कि वाकई क्या टूटा है और क्यों, कुछ
       भी छूने से पहले।<br />
@@ -60,23 +60,23 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
     </div>
     <div class="section-desc">
       उस निदान के लिए सिर्फ़ Table API काफ़ी नहीं था।<br />
-      Flow Designer की असली संरचना — ट्रिगर, एक्शन, यह कि कोई फ़्लो वाकई क्यों चला या नहीं चला —
+      Flow Designer की असली संरचना (ट्रिगर, एक्शन, यह कि कोई फ़्लो वाकई क्यों चला या नहीं चला)
       सेशन-ओनली एंडपॉइंट्स के पीछे रहती है, जहाँ सामान्य REST ऑथ नहीं पहुँच सकता।<br />
       इसलिए इस टूल को कॉन्फ़िग फ़ाइल में बैठे API की के बजाय असली ब्राउज़र ऑथेंटिकेशन तक बढ़ना पड़ा।<br />
-      एडमिन को वाकई जिसकी ज़रूरत है वह वही है जो एक असली एडमिन के पास पहले से है — एक असली,
+      एडमिन को वाकई जिसकी ज़रूरत है वह वही है जो एक असली एडमिन के पास पहले से है: एक असली,
       MFA/SSO/SAML से सुरक्षित सेशन।<br />
-      MCP इकोसिस्टम में ServiceNow के लिए ऐसा कुछ नहीं था, इसलिए यही इस प्रोजेक्ट का मूल ढांचा बन गया
-      — एजेंट एक की पकड़ने के बजाय एक लाइव ब्राउज़र सेशन विरासत में लेता है।
+      MCP इकोसिस्टम में ServiceNow के लिए ऐसा कुछ नहीं था, इसलिए यही इस प्रोजेक्ट का मूल ढांचा बन गया:
+      एजेंट एक की पकड़ने के बजाय एक लाइव ब्राउज़र सेशन विरासत में लेता है।
     </div>
     <div class="section-desc">
       वहाँ से यह सिर्फ़ एक API रैपर नहीं रहा।<br />
-      हर राइट उसी अनुशासन से गुज़रता है जो एक सावधान इंजीनियर हाथ से इस्तेमाल करता — लोकल-फर्स्ट,
+      हर राइट उसी अनुशासन से गुज़रता है जो एक सावधान इंजीनियर हाथ से इस्तेमाल करता: लोकल-फर्स्ट,
       पुश करने से पहले लाइव सर्वर के साथ diff, एंकर किया हुआ ताकि टकराने वाला बदलाव चुपचाप ओवरराइट
-      होने के बजाय पकड़ा जाए, और साबित करने योग्य — एक डिप्लॉय XML एक सर्टिफिकेट के साथ आता है जो
+      होने के बजाय पकड़ा जाए, और साबित करने योग्य, क्योंकि एक डिप्लॉय XML एक सर्टिफिकेट के साथ आता है जो
       दिखाता है कि वह वाकई लाइव इंस्टेंस से आया।
     </div>
     <div class="section-desc" style="margin-bottom:24px;">
-      टोकन लागत को भी वही तवज्जो मिली — हर स्कीमा कॉम्पैक्ट किया गया, हर पैकेज उतना ही सीमित जितना
+      टोकन लागत को भी वही तवज्जो मिली: हर स्कीमा कॉम्पैक्ट किया गया, हर पैकेज उतना ही सीमित जितना
       एजेंट वाकई इस्तेमाल कर सकता है।<br />
       यहाँ का हर डिज़ाइन फ़ैसला किसी स्पेक से नहीं, बल्कि असली ServiceNow Portal काम पर बार-बार
       व्यावहारिक रूप से परखे जाने के बाद आया है।
@@ -84,19 +84,19 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> सटीक निदान</h3>
-        <p>कौन सा विजेट, कौन सा स्क्रिप्ट इनक्लूड, कौन सा फ़्लो — स्टैक ट्रेस से अंदाज़ा लगाने के बजाय असली डिपेंडेंसी चेन ट्रेस करता है।</p>
+        <p>कौन सा विजेट, कौन सा स्क्रिप्ट इनक्लूड, कौन सा फ़्लो: स्टैक ट्रेस से अंदाज़ा लगाने के बजाय असली डिपेंडेंसी चेन ट्रेस करता है।</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="key" /> सीक्रेट नहीं, सेशन</h3>
-        <p>Flow Designer की असली संरचना सेशन-ओनली एंडपॉइंट्स के पीछे रहती है, जहाँ Table API नहीं पहुँच सकता। एजेंट API की पकड़ने के बजाय एक लाइव एडमिन सेशन — MFA, SSO, SAML — विरासत में लेता है।</p>
+        <p>Flow Designer की असली संरचना सेशन-ओनली एंडपॉइंट्स के पीछे रहती है, जहाँ Table API नहीं पहुँच सकता। एजेंट API की पकड़ने के बजाय एक लाइव एडमिन सेशन (MFA, SSO, SAML) विरासत में लेता है।</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compass" /> एंकर्ड सिंक</h3>
-        <p>हर पुश पहले लाइव रिकॉर्ड के साथ diff और एंकर किया जाता है — टकराने वाला बदलाव पकड़ा जाता है, कभी चुपचाप ओवरराइट नहीं होता।</p>
+        <p>हर पुश पहले लाइव रिकॉर्ड के साथ diff और एंकर किया जाता है, ताकि टकराने वाला बदलाव पकड़ा जाए और कभी चुपचाप ओवरराइट न हो।</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="feather" /> डिज़ाइन से ही टोकन-सचेत</h3>
-        <p>कॉम्पैक्ट स्कीमा, पैकेज-स्कोप्ड टूल, प्रोजेक्टेड रीड्स — लागत एक डिज़ाइन बाध्यता है, बाद का सोचना नहीं।</p>
+        <p>कॉम्पैक्ट स्कीमा, पैकेज-स्कोप्ड टूल, प्रोजेक्टेड रीड्स: लागत एक डिज़ाइन बाध्यता है, बाद का सोचना नहीं।</p>
       </div>
     </div>
   </div>
@@ -108,7 +108,7 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
     <h2 class="section-title">बस इसे पेस्ट कीजिए। बस इतना ही।</h2>
     <div class="section-desc">
       नीचे दी गई पंक्ति को किसी भी AI कोडिंग असिस्टेंट में कॉपी कीजिए।<br />
-      यह सब कुछ स्वतः इंस्टॉल कर देता है — uv, Playwright, MCP कॉन्फ़िग, और स्किल्स।
+      यह सब कुछ स्वतः इंस्टॉल कर देता है: uv, Playwright, MCP कॉन्फ़िग, और स्किल्स।
     </div>
 
     <InstallTabs
@@ -135,7 +135,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
     </div>
 
     <div style="margin-top:56px;" class="reveal">
-      <span class="section-label">मैनुअल — इंस्टॉल + कॉन्फ़िगर</span>
+      <span class="section-label">मैनुअल · इंस्टॉल + कॉन्फ़िगर</span>
       <h2 class="section-title">इंस्टॉल करें, फिर अपने क्लाइंट कॉन्फ़िग में जोड़ें</h2>
       <div class="section-desc">
         टर्मिनल पसंद है? uv + Chromium इंस्टॉल करें, फिर सर्वर को अपनी MCP क्लाइंट कॉन्फ़िग फ़ाइल में जोड़ें (नीचे स्निपेट दिए गए हैं)। कोई इंस्टॉलर कमांड नहीं, कोई प्रति-क्लाइंट फ़्लैग नहीं।
@@ -156,7 +156,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium
 
-# 3. सर्वर को अपने MCP क्लाइंट कॉन्फ़िग में जोड़ें — नीचे दिया स्निपेट कॉपी करें`,
+# 3. सर्वर को अपने MCP क्लाइंट कॉन्फ़िग में जोड़ें: नीचे दिया स्निपेट कॉपी करें`,
         },
         {
           id: "win",
@@ -169,7 +169,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --version
 uvx --with playwright playwright install chromium
 
-# 3. सर्वर को अपने MCP क्लाइंट कॉन्फ़िग में जोड़ें — नीचे दिया स्निपेट कॉपी करें`,
+# 3. सर्वर को अपने MCP क्लाइंट कॉन्फ़िग में जोड़ें: नीचे दिया स्निपेट कॉपी करें`,
         },
       ]}
     />
@@ -178,7 +178,7 @@ uvx --with playwright playwright install chromium
       <span class="section-label">अगर uvx ब्लॉक हो</span>
       <h2 class="section-title">इसके बजाय pip से इंस्टॉल करें</h2>
       <div class="section-desc">
-        Windows का Smart App Control <code>uvx</code> को ब्लॉक कर देता है, क्योंकि uvx हर बार चलने पर एक बिना-हस्ताक्षर वाला अस्थायी एक्ज़ीक्यूटेबल खोलता है। अगर uvx कुछ समय पहले तक ठीक चल रहा था और किसी Windows अपडेट के तुरंत बाद बंद हो गया, तो वजह यही है। pip से इंस्टॉल करें और सर्वर को मॉड्यूल के रूप में चलाएँ — <code>servicenow-mcp</code> कंसोल स्क्रिप्ट pip का बनाया हुआ बिना-हस्ताक्षर वाला <code>.exe</code> रैपर है, जो इसी वजह से ब्लॉक होता है।
+        Windows का Smart App Control <code>uvx</code> को ब्लॉक कर देता है, क्योंकि uvx हर बार चलने पर एक बिना-हस्ताक्षर वाला अस्थायी एक्ज़ीक्यूटेबल खोलता है। अगर uvx कुछ समय पहले तक ठीक चल रहा था और किसी Windows अपडेट के तुरंत बाद बंद हो गया, तो वजह यही है। pip से इंस्टॉल करें और सर्वर को मॉड्यूल के रूप में चलाएँ, क्योंकि <code>servicenow-mcp</code> कंसोल स्क्रिप्ट pip का बनाया हुआ बिना-हस्ताक्षर वाला <code>.exe</code> रैपर है, जो इसी वजह से ब्लॉक होता है।
       </div>
     </div>
 
@@ -218,7 +218,7 @@ python -m playwright install chromium`,
     />
 
     <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
-      <code>env</code> ब्लॉक दोनों ही स्थितियों में एक जैसा रहता है — सिर्फ़ <code>command</code> और <code>args</code> बदलते हैं। नीचे दिए गए <a href="#mcp-tabs">मैनुअल फ़ॉलबैक</a> सेक्शन से स्निपेट पेस्ट करें, फिर <code>command</code> को <code>python</code> और <code>args</code> को <code>["-m", "servicenow_mcp"]</code> पर सेट करें।
+      <code>env</code> ब्लॉक दोनों ही स्थितियों में एक जैसा रहता है; सिर्फ़ <code>command</code> और <code>args</code> बदलते हैं। नीचे दिए गए <a href="#mcp-tabs">मैनुअल फ़ॉलबैक</a> सेक्शन से स्निपेट पेस्ट करें, फिर <code>command</code> को <code>python</code> और <code>args</code> को <code>["-m", "servicenow_mcp"]</code> पर सेट करें।
     </div>
 
     <div style="margin-top:56px;" class="reveal">
@@ -229,7 +229,7 @@ python -m playwright install chromium`,
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
-      चार अलग-अलग आकार हर समर्थित क्लाइंट को कवर करते हैं। <code>env</code> ब्लॉक हर जगह समान है — केवल बाहरी रैपर अलग होता है।
+      चार अलग-अलग आकार हर समर्थित क्लाइंट को कवर करते हैं। <code>env</code> ब्लॉक हर जगह समान है; केवल बाहरी रैपर अलग होता है।
     </div>
 
     <InstallTabs
@@ -302,17 +302,17 @@ SERVICENOW_PASSWORD = "your-password"`,
     />
 
     <div class="section-desc reveal" style="max-width:760px;margin-top:20px;">
-      केवल-पढ़ने वाला <code>standard</code> पैकेज डिफ़ॉल्ट रूप से लोड होता है — किसी <code>MCP_TOOL_PACKAGE</code> की आवश्यकता नहीं।
+      केवल-पढ़ने वाला <code>standard</code> पैकेज डिफ़ॉल्ट रूप से लोड होता है, किसी <code>MCP_TOOL_PACKAGE</code> की आवश्यकता नहीं।
       लिखने की पहुँच के लिए, इसे एक उन्नत पैकेज पर सेट करें (<code>service_desk</code>, <code>portal_developer</code>,
-      <code>platform_developer</code>, या <code>full</code>) — देखें{" "}
+      <code>platform_developer</code>, या <code>full</code>)। देखें{" "}
       <a href="TOOL_PACKAGES/">टूल पैकेज (उन्नत) गाइड</a>।
     </div>
 
     <div style="margin-top:56px;" class="reveal">
-      <span class="section-label">मैनुअल — चरण 3</span>
+      <span class="section-label">मैनुअल · चरण 3</span>
       <h2 class="section-title">LLM-अनुकूलित स्किल्स जोड़ें</h2>
       <div class="section-desc">
-        अकेले टूल्स केवल कच्चे API कॉल हैं। स्किल्स ही आपके LLM को वास्तव में उपयोगी बनाती हैं —<br />
+        अकेले टूल्स केवल कच्चे API कॉल हैं। स्किल्स ही आपके LLM को वास्तव में उपयोगी बनाती हैं:<br />
         सुरक्षा गेट्स, रोलबैक, और संदर्भ-जागरूक प्रत्यायोजन के साथ सत्यापित पाइपलाइनें।<br />
         आज 5 स्किल्स, हर रिलीज़ के साथ और भी आ रही हैं।
       </div>
@@ -331,15 +331,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 स्किल — लोकल सोर्स ऑडिट: cross-references, dead code, execution order, HTML रिपोर्ट</p>
+        <p>1 स्किल · लोकल सोर्स ऑडिट: cross-references, dead code, execution order, HTML रिपोर्ट</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 स्किल — flow trigger tracing: किसी table के बदलने पर कौन से workflows/flows चलते हैं</p>
+        <p>1 स्किल · flow trigger tracing: किसी table के बदलने पर कौन से workflows/flows चलते हैं</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 स्किल्स — app source download, local sync (diff → conflict detection के साथ push)</p>
+        <p>2 स्किल्स · app source download, local sync (diff → conflict detection के साथ push)</p>
       </div>
     </div>
   </div>
@@ -349,7 +349,7 @@ SERVICENOW_PASSWORD = "your-password"`,
   <span class="section-label">अद्यतन बनाए रखना</span>
   <h2 class="section-title">हमेशा नवीनतम संस्करण चलाएँ</h2>
   <div class="section-desc" style="margin-bottom:16px;">
-    <code>uvx</code> अंतिम डाउनलोड किए गए संस्करण को कैश करता है — यह स्वतः अपडेट <strong>नहीं</strong> होता।<br />
+    <code>uvx</code> अंतिम डाउनलोड किए गए संस्करण को कैश करता है; यह स्वतः अपडेट <strong>नहीं</strong> होता।<br />
     नवीनतम रिलीज़ पाने के लिए <code>uv</code> के माध्यम से अपग्रेड करें:
   </div>
   <InstallTabs
@@ -397,7 +397,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       <div class="step-card" style="--i:2">
         <div class="step-number">2</div>
         <h3>प्रमाणित करें</h3>
-        <p>MFA, SSO, SAML के लिए एक वास्तविक ब्राउज़र खुलता है — जो भी आपका संगठन माँगता है।</p>
+        <p>MFA, SSO, SAML के लिए एक वास्तविक ब्राउज़र खुलता है, जो भी आपका संगठन माँगता है।</p>
       </div>
       <div class="step-card" style="--i:3">
         <div class="step-number">3</div>

@@ -3,7 +3,7 @@
  * Starlight builds `editUrl` by appending the page's path INSIDE the content
  * collection to `editLink.baseUrl`. For this site that path is a generated
  * mirror (`scripts/regenerate_doc_counts.py::sync_mirrors`), so every link came
- * out as `.../edit/main/docs/src/content/docs/<locale>/<PAGE>.md` — a path that
+ * out as `.../edit/main/docs/src/content/docs/<locale>/<PAGE>.md`, a path that
  * exists in no branch. Measured on a build: 48 edit links, 0 of them resolving.
  *
  * The file a reader should actually open is the canonical source the mirror is
