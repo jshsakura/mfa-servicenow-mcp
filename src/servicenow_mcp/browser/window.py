@@ -434,14 +434,6 @@ def free_window_number(auth_manager: Any) -> Optional[int]:
     return free[0] if free else None
 
 
-def leased_window_count(auth_manager: Any) -> int:
-    """How many debug windows this process holds for the account."""
-    try:
-        return len(window_slot.leased_numbers(_base_window_key(auth_manager)))
-    except Exception:  # noqa: BLE001 - unread counts as several: the cautious answer
-        return 2
-
-
 def window_shared_fallback(auth_manager: Any) -> bool:
     """True when every window was held and this process shares window 1."""
     from .window_slot import is_shared
