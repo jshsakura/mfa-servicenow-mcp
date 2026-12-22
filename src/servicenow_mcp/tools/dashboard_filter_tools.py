@@ -179,8 +179,17 @@ def get_dashboard_filter_choices(
             available_total += len(answer.get("availableElements") or [])
             unavailable_total += len(answer.get("unavailableElements") or [])
             nxt = answer.get("nextRecordIdx")
-            if not isinstance(nxt, int) or nxt < 0 or nxt <= position:
+            if not isinstance(nxt, int) or nxt < 0:
                 break
+            if nxt <= position:
+                # A cursor that does not advance is not an end: no total is claimed.
+                return {
+                    "success": True,
+                    "complete": False,
+                    "available_count": available_total,
+                    "unavailable_count": unavailable_total,
+                    "note": f"Paging stalled at {nxt}; these are lower bounds.",
+                }
             if available_total + unavailable_total >= COUNT_CAP:
                 return {
                     "success": True,

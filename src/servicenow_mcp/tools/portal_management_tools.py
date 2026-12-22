@@ -65,6 +65,15 @@ def _resolve_widget_names(
     return result
 
 
+def _paging(response: Dict[str, Any]) -> Dict[str, Any]:
+    """total (server count or null) plus has_more/next_offset, so a caller can page."""
+    out: Dict[str, Any] = {"total": response.get("total_count")}
+    for key in ("has_more", "next_offset"):
+        if key in response:
+            out[key] = response[key]
+    return out
+
+
 def _query(
     config: ServerConfig,
     auth_manager: AuthManager,
@@ -336,7 +345,7 @@ def get_portal(
         }
         for r in rows_of(response)
     ]
-    return {"success": True, "portals": portals, "total": response.get("total_count")}
+    return {"success": True, "portals": portals, **_paging(response)}
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +433,7 @@ def get_page(
         }
         for r in rows_of(response)
     ]
-    return {"success": True, "pages": pages, "total": response.get("total_count")}
+    return {"success": True, "pages": pages, **_paging(response)}
 
 
 def _get_page_layout(
@@ -681,4 +690,4 @@ def get_widget_instance(
                 "order": r.get("order"),
             }
         )
-    return {"success": True, "instances": instances, "total": response.get("total_count")}
+    return {"success": True, "instances": instances, **_paging(response)}

@@ -122,3 +122,11 @@ def test_a_graphql_error_is_reported():
     response.json.return_value = {"data": None, "errors": [{"message": "Validation error"}]}
     out = get_dashboard_filter_choices(_config(), _auth(response), Params(table="t", field="f"))
     assert out["error"] == "filter_read_failed" and "says nothing" in out["message"]
+
+
+def test_count_only_a_stalled_cursor_is_not_complete():
+    auth = _auth(_answer(500, nxt=500), _answer(500, nxt=500))
+    out = get_dashboard_filter_choices(
+        _config(), auth, Params(table="t", field="f", count_only=True)
+    )
+    assert out["complete"] is False and out["available_count"] == 1000

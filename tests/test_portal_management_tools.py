@@ -639,3 +639,11 @@ class TestParamValidation:
     def test_get_page_defaults(self):
         p = GetPageParams(page_id="test")
         assert p.include_layout is True
+
+
+def test_list_paging_forwards_has_more_and_next_offset():
+    from servicenow_mcp.tools.portal_management_tools import _paging
+
+    full = {"total_count": None, "has_more": True, "next_offset": 50}
+    assert _paging(full) == {"total": None, "has_more": True, "next_offset": 50}
+    assert _paging({"total_count": 3}) == {"total": 3}
