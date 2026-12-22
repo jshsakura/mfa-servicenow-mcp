@@ -797,6 +797,7 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
                 "key": (str(raw["key"]) if raw.get("key") else None),
                 "ms": max(0, min(int(raw.get("ms") or 0), MAX_WAIT_MS)),
                 "timeout_ms": max(100, min(timeout_ms, MAX_STEP_TIMEOUT_MS)),
+                **({"timeout_asked": timeout_ms} if timeout_ms > MAX_STEP_TIMEOUT_MS else {}),
                 "state": state,
                 "to": (step_selector(str(raw["to"])) if raw.get("to") else None),
                 **({"file_check": file_check} if file_check else {}),
@@ -845,6 +846,17 @@ def check_upload_file(value: str, index: int) -> Dict[str, Any]:
         **({"note": integrity["reason"]} if integrity["state"] != INTACT else {}),
     }
     return check
+
+
+def _raise_advice(step: Dict[str, Any]) -> str:
+    """How to wait longer, true to what this step was actually given."""
+    asked = step.get("timeout_asked")
+    if asked:
+        return (
+            f"timeout_ms {asked} was capped at {MAX_STEP_TIMEOUT_MS} per step: to wait "
+            "longer, repeat the wait_for step in the same batch."
+        )
+    return "Raise timeout_ms if the page is slow."
 
 
 def budget_seconds(actions: Sequence[Dict[str, Any]]) -> float:
@@ -1230,7 +1242,7 @@ def _wait_until(page: Any, step: Dict[str, Any], index: int) -> Dict[str, Any]:
         if time.time() >= deadline:
             raise ActionError(
                 f"Timed out after {step['timeout_ms']}ms waiting for `{expression}` to be "
-                f"true (last read: {last}). Raise timeout_ms if the page is slow, or check "
+                f"true (last read: {last}). {_raise_advice(step)} Or check "
                 "the condition with inspect_debug_window(evaluate=...).",
                 index=index,
             )

@@ -6586,3 +6586,16 @@ def test_a_graphql_post_counts_as_a_read_only_on_positive_evidence():
     assert len(report.summarize_network(_posts("api/now/graphql", unknown, 2))["duplicates"]) == 1
     mutation = '{"query":"mutation save { a }"}'
     assert len(report.summarize_network(_posts("api/now/graphql", mutation, 2))["duplicates"]) == 1
+
+
+def test_a_capped_timeout_is_said_with_the_way_to_wait_longer():
+    from servicenow_mcp.browser import actions as acts
+
+    asked = acts.MAX_STEP_TIMEOUT_MS + 50_000
+    step = acts.normalize([{"action": "wait_for", "value": "x", "timeout_ms": asked}])[0]
+    assert step["timeout_ms"] == acts.MAX_STEP_TIMEOUT_MS
+    advice = acts._raise_advice(step)
+    assert str(asked) in advice and "repeat the wait_for" in advice
+    plain = acts.normalize([{"action": "wait_for", "value": "x", "timeout_ms": 9_000}])[0]
+    assert "timeout_asked" not in plain
+    assert acts._raise_advice(plain) == "Raise timeout_ms if the page is slow."
