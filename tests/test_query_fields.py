@@ -249,3 +249,39 @@ def test_a_login_failure_is_not_scored_as_could_not_check():
 
     with pytest.raises(ValueError, match="LOGIN_CANCELLED_BY_USER"):
         table_ancestry(_config(), auth, "incident")
+
+
+def test_conditions_inside_a_related_list_query_are_not_claimed_for_this_table():
+    query = "active=true^RLQUERYmember_table.parent,=0^member_user.active=true^ENDRLQUERY^name=x"
+
+    assert query_field_names(query) == ["active", "name"]
+
+
+def _schema(monkeypatch, columns, ancestry):
+    monkeypatch.setattr(query_fields, "table_columns", lambda c, a, t: set(columns[t]))
+    monkeypatch.setattr(query_fields, "table_ancestry", lambda c, a, t: ancestry.get(t, [t]))
+
+
+def test_a_downcast_field_is_checked_on_the_child_table(monkeypatch):
+    _schema(
+        monkeypatch,
+        {"task": {"state"}, "incident": {"state", "category"}},
+        {"incident": ["incident", "task"]},
+    )
+
+    assert unknown_query_fields(_config(), MagicMock(), "task", "ref_incident.category=x") == []
+    assert unknown_query_fields(_config(), MagicMock(), "task", "ref_incident.zzz=x") == [
+        "ref_incident.zzz"
+    ]
+
+
+def test_a_downcast_to_a_table_that_does_not_extend_this_one_is_named(monkeypatch):
+    _schema(
+        monkeypatch,
+        {"task": {"state"}, "other_tbl": {"category"}},
+        {"other_tbl": ["other_tbl"]},
+    )
+
+    assert unknown_query_fields(_config(), MagicMock(), "task", "ref_other_tbl.category=x") == [
+        "ref_other_tbl.category"
+    ]

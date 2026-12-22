@@ -114,9 +114,21 @@ def query_field_names(query: str) -> List[str]:
     """
     names: List[str] = []
     seen: Set[str] = set()
+    related = False
     for raw in str(query or "").split("^"):
         piece = raw.strip()
         if not piece:
+            continue
+        # `RLQUERY<rel_table>.<ref>,<op><n>^...^ENDRLQUERY`: the conditions in
+        # between are on the RELATED table, not this one. Checked here they named
+        # a real column of the related table as missing from this one.
+        if piece.startswith("RLQUERY"):
+            related = True
+            continue
+        if piece == "ENDRLQUERY":
+            related = False
+            continue
+        if related:
             continue
         # ORDER prefixes are checked before the combinators because `ORDERBY`
         # starts with `OR`: stripping the combinator first turns
@@ -324,7 +336,44 @@ def unknown_query_fields(
         if fresh is None:
             return None
         missing = [name for name in names if name not in fresh]
+    if any(name.startswith("ref_") for name in missing):
+        missing = _resolve_downcasts(config, auth_manager, table, query, missing)
     return missing
+
+
+# `ref_<child>.<field>` on a parent table reads a column of the child class:
+# `task` with `ref_incident.category` filters on incident.category. Measured on a
+# live instance: ISEMPTY 4 + ISNOTEMPTY 83 = the 87 incidents, while a field the
+# child lacks was dropped (87 again). So the prefix is real syntax, and the
+# field after it is what needs checking, on the child.
+_DOWNCAST = re.compile(r"(?<![a-z0-9_.])(ref_[a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)")
+
+
+def _resolve_downcasts(
+    config: Any, auth_manager: Any, table: str, query: str, missing: List[str]
+) -> List[str]:
+    """Replace each `ref_<child>` root with the downcast paths that do not hold.
+
+    A path holds only when the child extends ``table`` and has the field. One
+    that cannot be shown to hold stays named: the server would drop it silently.
+    """
+    paths: Dict[str, List[str]] = {}
+    for root, field in _DOWNCAST.findall(str(query or "")):
+        if field not in paths.setdefault(root, []):
+            paths[root].append(field)
+    result: List[str] = []
+    for name in missing:
+        fields = paths.get(name)
+        if not name.startswith("ref_") or not fields:
+            result.append(name)
+            continue
+        child = name[len("ref_") :]
+        ancestry = table_ancestry(config, auth_manager, child) or []
+        columns = table_columns(config, auth_manager, child) if table in ancestry else None
+        for field in fields:
+            if columns is None or field not in columns:
+                result.append(f"{name}.{field}")
+    return result
 
 
 def near_matches(name: str, columns: Sequence[str], limit: int = 3) -> List[str]:
