@@ -110,3 +110,24 @@ class TestUnknownColumn:
     def test_a_wide_table_keeps_pointing_at_sn_schema(self):
         out = self._refusal(["zzz"], {f"u_col_{i}" for i in range(400)})
         assert "columns" not in out and "sn_schema" in out["hint"]
+
+
+def test_measured_renames_reach_the_real_parameter():
+    query = {"properties": {"table": {"type": "string"}, "orderby": {"type": "string"}}}
+    assert _normalize_arguments("sn_query", {"table": "t", "order_by": "-x"}, query) == {
+        "table": "t",
+        "orderby": "-x",
+    }
+    discover = {"properties": {"keyword": {"type": "string"}}}
+    assert _normalize_arguments("sn_discover", {"query": "sg"}, discover) == {"keyword": "sg"}
+
+
+def test_one_sys_id_under_a_list_parameter_becomes_a_list_of_one():
+    schema = {
+        "properties": {
+            "table": {"type": "string"},
+            "sys_ids": {"type": "array", "items": {"type": "string"}},
+        }
+    }
+    out = _normalize_arguments("export_record_xml", {"table": "t", "sys_id": "abc"}, schema)
+    assert out == {"table": "t", "sys_ids": ["abc"]}

@@ -370,6 +370,9 @@ _TOOL_ARGUMENT_ALIASES: Dict[str, Dict[str, str]] = {
     },
     "sn_aggregate": {"limit": "group_limit", "type": "aggregate"},
     "act_in_debug_window": {"steps": "actions"},
+    "sn_query": {"order_by": "orderby", "sort": "orderby"},
+    "sn_discover": {"query": "keyword", "search": "keyword"},
+    "export_record_xml": {"sys_id": "sys_ids", "name": "names"},
 }
 
 
@@ -427,6 +430,15 @@ def _normalize_arguments(
     for key, value in arguments.items():
         target = tool_aliases.get(key.lower()) or _ARGUMENT_ALIASES.get(key.lower(), key)
         if target in properties and target not in arguments:
+            # One sys_id under a list parameter's singular name: the list of one.
+            if (
+                target != key
+                and isinstance(value, str)
+                and not value.lstrip().startswith("[")
+                and isinstance(properties.get(target), dict)
+                and properties[target].get("type") == "array"
+            ):
+                value = [value]
             normalized[target] = value
         else:
             normalized[key] = value
