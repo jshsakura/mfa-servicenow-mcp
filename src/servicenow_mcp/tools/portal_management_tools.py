@@ -76,6 +76,7 @@ def _query(
     *,
     display_value: bool = False,
     orderby: Optional[str] = None,
+    include_count: bool = False,
 ) -> Dict[str, Any]:
     """Thin wrapper around sn_query to reduce boilerplate."""
     params = GenericQueryParams(
@@ -86,6 +87,7 @@ def _query(
         offset=offset,
         orderby=orderby,
         display_value=display_value,
+        include_count=include_count,
     )
     return sn_query(config, auth_manager, params)
 
@@ -145,6 +147,7 @@ def _theme_includes(
         fields,
         limit=_INCLUDE_LIMIT,
         orderby="order",
+        include_count=True,
     )
     if not resp.get("success"):
         return {"checked": False, "because": resp.get("message", "query failed"), "rows": []}
@@ -152,7 +155,8 @@ def _theme_includes(
     total = resp.get("total_count")
     return {
         "checked": True,
-        "complete": total is None or int(total) <= len(rows),
+        # Only a server count proves the list whole; an uncounted read is not.
+        "complete": total is not None and int(total) <= len(rows),
         "total": total,
         "rows": rows,
     }

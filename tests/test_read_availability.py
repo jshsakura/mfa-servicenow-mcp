@@ -418,3 +418,55 @@ class TestCapabilityMap:
     )
     def test_domain_for_table(self, table, domain):
         assert domain_for_table(table) == domain
+
+
+class TestTotalCount:
+    """total_count is the server's count of matches, never the rows in this page."""
+
+    def test_an_uncounted_full_page_says_there_may_be_more(self, config):
+        # The reported case: 3 asked, 3 back, and total_count read 3.
+        auth = _server(rows=_rows(3), total=1)
+        result = _query(config, auth, limit=3)
+        assert result["total_count"] is None
+        assert result["has_more"] is True and result["next_offset"] == 3
+
+    def test_an_uncounted_short_page_claims_no_end(self, config):
+        auth = _server(rows=_rows(14), total=1)
+        result = _query(config, auth, limit=20, offset=5)
+        assert result["total_count"] is None
+        assert "has_more" not in result and "next_offset" not in result
+
+    def test_a_clamped_page_names_the_real_limit_and_the_next_offset(self, config):
+        auth = _server(rows=_rows(5), total=19)
+        result = _query(config, auth, limit=200, fields="sys_id,script", include_count=True)
+        assert result["total_count"] == 19
+        assert result["limit"] == 5
+        assert result["has_more"] is True and result["next_offset"] == 5
+
+    def test_a_counted_last_page_has_no_more(self, config):
+        auth = _server(rows=_rows(4), total=19)
+        result = _query(config, auth, limit=5, offset=15, include_count=True)
+        assert result["total_count"] == 19
+        assert result["has_more"] is False and "next_offset" not in result
+
+
+class TestAggregateTimeout:
+    def test_timeout_s_reaches_the_request_and_is_capped(self, config):
+        from servicenow_mcp.tools.sn_api import AggregateParams, sn_aggregate
+
+        auth = _server(rows=[], total=0)
+        auth.make_request.side_effect = None
+        auth.make_request.return_value = _response(200, body={"result": {"stats": {"count": "7"}}})
+        sn_aggregate(config, auth, AggregateParams(table=TABLE, timeout_s=900))
+        assert auth.make_request.call_args.kwargs["timeout"] == 300
+
+    def test_a_timeout_says_slow_not_empty(self, config):
+        from servicenow_mcp.tools.sn_api import AggregateParams, sn_aggregate
+
+        auth = MagicMock()
+        auth.make_request.side_effect = requests.exceptions.Timeout(
+            "curl: (28) Operation timed out after 30001 milliseconds"
+        )
+        result = sn_aggregate(config, auth, AggregateParams(table=TABLE))
+        assert result["success"] is False
+        assert "timeout_s" in result["hint"]

@@ -1244,7 +1244,7 @@ class GenericQueryParams(BaseModel):
     )
     limit: int = Field(default=20, description="Max records (max 100). Default 20.")
     offset: int = Field(
-        default=0, description="Pagination offset. Use with total_count to iterate."
+        default=0, description="Pagination offset. Page with next_offset from the last reply."
     )
     orderby: Optional[str] = Field(
         default=None, description="Order by field, supports -field for desc"
@@ -1255,7 +1255,7 @@ class GenericQueryParams(BaseModel):
     )
     include_count: bool = Field(
         default=False,
-        description="Compute total_count via X-Total-Count. Slower; needed for pagination.",
+        description="Server total_count + has_more. Without it total_count is null.",
     )
 
 
@@ -1277,6 +1277,24 @@ class AggregateParams(BaseModel):
         default=DEFAULT_AGGREGATE_GROUPS,
         description="Max groups listed, largest first. The rest are counted, not listed.",
     )
+    timeout_s: Optional[int] = Field(
+        default=None,
+        description="Seconds to wait (max 300). Raise for a COUNT on a very large table.",
+    )
+
+
+_MAX_AGGREGATE_TIMEOUT = 300
+
+
+def _aggregate_timeout(config: ServerConfig, timeout_s: Optional[int]) -> int:
+    if timeout_s is None or timeout_s <= 0:
+        return config.timeout
+    return min(int(timeout_s), _MAX_AGGREGATE_TIMEOUT)
+
+
+def _is_timeout(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return isinstance(exc, requests.exceptions.Timeout) or "timed out" in text or "(28)" in text
 
 
 class SchemaParams(BaseModel):
@@ -2306,9 +2324,29 @@ def sn_query(
         response_data: Dict[str, Any] = {
             "success": True,
             "table": params.table,
-            "total_count": total_count if total_count is not None else len(result),
             "count": len(safe_result),
         }
+        # total_count is the SERVER's count of matching rows, or null. It used to
+        # fall back to the rows in this page, so a clamped or offset page said
+        # "5 of 5" while 19 matched, and a pager that stops at total_count ended
+        # early looking complete. Without include_count the header is not a count
+        # (it arrives as 1 under sysparm_no_count), so nothing is claimed.
+        offset = max(params.offset or 0, 0)
+        counted = total_count if params.include_count else None
+        response_data["total_count"] = counted
+        has_more: Optional[bool]
+        if counted is not None:
+            has_more = counted > offset + safe_limit
+        else:
+            # A full page says there may be more. A short one is not proof of the
+            # end (row ACLs thin a page), so it claims nothing either way.
+            has_more = True if len(result) >= safe_limit else None
+        if has_more is not None:
+            response_data["has_more"] = has_more
+        if has_more:
+            response_data["next_offset"] = offset + safe_limit
+        if safe_limit != params.limit:
+            response_data["limit"] = safe_limit
         # Echoing the whole request cost 6.6% of everything sn_query returned, to say
         # what the caller had just sent. Only the part it cannot see is reported: an
         # unknown name in sysparm_fields is silently absent from the payload, so
@@ -2502,7 +2540,7 @@ def sn_aggregate(
             "GET",
             url,
             params=query_params,
-            timeout=config.timeout,
+            timeout=_aggregate_timeout(config, params.timeout_s),
         )
         response.raise_for_status()
         result = _safe_json(response).get("result")
@@ -2538,10 +2576,16 @@ def sn_aggregate(
             "aggregate": agg,
             "message": f"Aggregate failed: {exc}",
         }
+        if _is_timeout(exc):
+            # Slow, not empty: the count exists, the wait was too short.
+            failed["hint"] = (
+                "The server did not answer in time; this says nothing about the count. "
+                "Retry with timeout_s=120 (max 300), or narrow the query."
+            )
         if verdict:
             failed.update(verdict)
         hint = _generate_query_hint(params.query or "", str(exc))
-        if hint:
+        if hint and "hint" not in failed:
             failed["hint"] = hint
         return failed
 
