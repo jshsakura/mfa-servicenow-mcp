@@ -364,8 +364,8 @@ TTL を変更するには、`--browser-session-ttl` オプション（分単位�
 | `asset_manager` | 9 | ⚠️ 資材・資産・ITOM 業務向けの最小構成：クエリと、インスタンスで事前に検証する資産の書き込み（`manage_asset`）。アドオンはカンマで追加: `scripting`, `office_files`, `debug_window`, `source_sync`（`MCP_TOOL_PACKAGE=asset_manager,office_files`） |
 | `service_desk` | 34 | standard + インシデントと変更の運用書き込み |
 | `portal_developer` | 54 | standard + ポータル、チェンジセット、スクリプトインクルード、ローカル同期デリバリーワークフロー |
-| `platform_developer` | 48 | standard + ワークフロー、Flow Designer、UI ポリシー、インシデント/変更、スクリプト書き込み |
-| `full` | 78 | 最も広いパッケージ化サーフェス: すべての `manage_*` ワークフローに加えて高度な操作 |
+| `platform_developer` | 49 | standard + ワークフロー、Flow Designer、UI ポリシー、インシデント/変更、スクリプト書き込み |
+| `full` | 79 | 最も広いパッケージ化サーフェス: すべての `manage_*` ワークフローに加えて高度な操作 |
 
 変更するには、`MCP_TOOL_PACKAGE` の値を更新します:
 

@@ -186,6 +186,8 @@ platform_developer:
     - manage_list_layout
     - manage_portal_layout
     - manage_portal_component
+    # Platform Analytics dashboard filter values (read; browser session)
+    - get_dashboard_filter_choices
     # Incident writes — manage_incident covers create/update/comment/resolve
     # Local Sync writes
     - update_remote_from_local
@@ -346,6 +348,8 @@ portal_design:
 full:
   _extends: standard
   _tools:
+    # Platform Analytics dashboard filter values (read; browser session)
+    - get_dashboard_filter_choices
     # Generic write primitive (denylisted sys_* internally)
     - sn_write
     # Bundled CRUD (Phase 2 + 3 — preferred surface)

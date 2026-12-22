@@ -18,6 +18,7 @@ TOOL_MODULE_INDEX = {
     "download_table_schema": "source_tools",
     "export_record_xml": "xml_export_tools",
     "extract_table_dependencies": "source_tools",
+    "get_dashboard_filter_choices": "dashboard_filter_tools",
     "get_developer_changes": "portal_dev_tools",
     "get_logs": "log_tools",
     "get_metadata_source": "source_tools",

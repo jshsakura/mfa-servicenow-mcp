@@ -104,6 +104,7 @@ _READ_ONLY_TOOL_SNAPSHOT = frozenset(
         "download_table_schema",
         "export_record_xml",
         "extract_table_dependencies",
+        "get_dashboard_filter_choices",
         "get_developer_changes",
         "get_logs",
         "get_metadata_source",

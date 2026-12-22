@@ -364,8 +364,8 @@ Establece `MCP_TOOL_PACKAGE` para elegir un conjunto de herramientas. Predetermi
 | `asset_manager` | 9 | ⚠️ Materiales, activos e ITOM: consultas y escrituras de activos validadas contra la instancia (`manage_asset`). Complementos separados por coma: `scripting`, `office_files`, `debug_window`, `source_sync` (`MCP_TOOL_PACKAGE=asset_manager,office_files`) |
 | `service_desk` | 34 | standard + escrituras operativas de incidentes y cambios |
 | `portal_developer` | 54 | standard + flujos de trabajo de portal, changeset, script include y entrega de sincronización local |
-| `platform_developer` | 48 | standard + escrituras de flujos de trabajo, Flow Designer, UI policy, incidentes/cambios y scripts |
-| `full` | 78 | La superficie empaquetada más amplia: todos los flujos de trabajo `manage_*` más operaciones avanzadas |
+| `platform_developer` | 49 | standard + escrituras de flujos de trabajo, Flow Designer, UI policy, incidentes/cambios y scripts |
+| `full` | 79 | La superficie empaquetada más amplia: todos los flujos de trabajo `manage_*` más operaciones avanzadas |
 
 Para cambiarlo, actualiza el valor de `MCP_TOOL_PACKAGE`:
 
