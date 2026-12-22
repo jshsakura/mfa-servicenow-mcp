@@ -113,6 +113,16 @@ def query_field_names(query: str) -> List[str]:
     Skips anything it cannot read as a field. Order-preserving, de-duplicated.
     """
     names: List[str] = []
+    for candidate in query_field_paths(query):
+        root = candidate.split(".", 1)[0]
+        if root not in names:
+            names.append(root)
+    return names
+
+
+def query_field_paths(query: str) -> List[str]:
+    """Whole field paths (``caller_id.name``) this encoded query filters or sorts on."""
+    names: List[str] = []
     seen: Set[str] = set()
     related = False
     for raw in str(query or "").split("^"):
@@ -176,10 +186,9 @@ def query_field_names(query: str) -> List[str]:
 
         if not candidate or not _FIELD.match(candidate):
             continue
-        root = candidate.split(".", 1)[0]
-        if root not in seen:
-            seen.add(root)
-            names.append(root)
+        if candidate not in seen:
+            seen.add(candidate)
+            names.append(candidate)
     return names
 
 
@@ -267,6 +276,7 @@ _COLUMN_MEMO: Dict[Tuple[str, str], Set[str]] = {}
 def forget_columns() -> None:
     """Drop the memo. For tests, and for a caller that changed a table's schema."""
     _COLUMN_MEMO.clear()
+    _REFERENCE_MEMO.clear()
 
 
 def table_columns(config: Any, auth_manager: Any, table: str) -> Optional[Set[str]]:
@@ -321,9 +331,32 @@ def unknown_query_fields(
     if columns is None:
         return None
     missing = [name for name in names if name not in columns]
-    if not missing:
-        return []
+    if missing:
+        fresh = _accuse_fresh(config, auth_manager, table, query, names, missing)
+        if fresh is None:
+            return None
+        missing = fresh
+    for path in query_field_paths(query):
+        root = path.split(".", 1)[0]
+        if "." in path and root not in missing and not root.startswith("ref_"):
+            if _walk_fails(config, auth_manager, table, path):
+                # Accusing again from the server, not the memo (same rule as below).
+                _COLUMN_MEMO.clear()
+                _REFERENCE_MEMO.clear()
+                if _walk_fails(config, auth_manager, table, path):
+                    missing.append(path)
+    return missing
 
+
+def _accuse_fresh(
+    config: Any,
+    auth_manager: Any,
+    table: str,
+    query: str,
+    names: List[str],
+    missing: List[str],
+) -> Optional[List[str]]:
+    """Root names ``table`` lacks, read from the server rather than the memo."""
     # The accusing branch does not get to use the cache. A memo taken before
     # someone added a column is a stale copy of a server fact, and spending it
     # on "this column does not exist" is the exact failure this module removes —
@@ -339,6 +372,72 @@ def unknown_query_fields(
     if any(name.startswith("ref_") for name in missing):
         missing = _resolve_downcasts(config, auth_manager, table, query, missing)
     return missing
+
+
+# (instance, table, field) -> referenced table, or "" when the field is not a
+# reference. Only answers that were read are kept.
+_REFERENCE_MEMO: Dict[Tuple[str, str, str], str] = {}
+
+
+def _reference_of(config: Any, auth_manager: Any, table: str, field: str) -> Optional[str]:
+    """The table ``table.field`` points at; "" if not a reference; None if unread."""
+    memo_key = (str(getattr(config, "instance_url", "")), table, field)
+    if memo_key in _REFERENCE_MEMO:
+        return _REFERENCE_MEMO[memo_key]
+    ancestry = table_ancestry(config, auth_manager, table)
+    if not ancestry:
+        return None
+    rows = _rows(
+        auth_manager,
+        f"{config.instance_url}/api/now/table/sys_dictionary",
+        {
+            "sysparm_query": f"nameIN{','.join(ancestry)}^element={field}",
+            "sysparm_fields": "name,internal_type,reference",
+            "sysparm_limit": 20,
+        },
+        getattr(config, "timeout", 15),
+    )
+    if not rows:
+        return None
+    # The nearest declaring table wins: a child may re-declare a parent's field.
+    rows.sort(key=lambda row: ancestry.index(row["name"]) if row.get("name") in ancestry else 99)
+    row = rows[0]
+    kind = row.get("internal_type")
+    kind = kind.get("value") if isinstance(kind, dict) else kind
+    target = row.get("reference")
+    target = target.get("value") if isinstance(target, dict) else target
+    answer = str(target or "") if str(kind or "") == "reference" else ""
+    _REFERENCE_MEMO[memo_key] = answer
+    return answer
+
+
+def _walk_fails(config: Any, auth_manager: Any, table: str, path: str) -> bool:
+    """True only when a hop of ``path`` is PROVEN not to exist where it is walked.
+
+    The server drops a dot-walk whose far end the referenced table lacks — e.g.
+    ``task.u_sr.u_catalog`` where u_sr references task and u_catalog lives on a
+    child — and counts every row (measured on a customer instance: an impossible
+    value matched all 326,295). A read that could not be made proves nothing,
+    so it does not block.
+    """
+    segments = path.split(".")
+    current = table
+    for segment in segments[:-1]:
+        if segment.startswith("ref_"):
+            current = segment[len("ref_") :]
+            continue
+        columns = table_columns(config, auth_manager, current)
+        if columns is None:
+            return False
+        if segment not in columns:
+            return True
+        target = _reference_of(config, auth_manager, current, segment)
+        if not target:
+            # Unread, or not a reference (a date's .month etc.): not provable here.
+            return False
+        current = target
+    columns = table_columns(config, auth_manager, current)
+    return columns is not None and segments[-1] not in columns
 
 
 # `ref_<child>.<field>` on a parent table reads a column of the child class:
@@ -386,6 +485,7 @@ def near_matches(name: str, columns: Sequence[str], limit: int = 3) -> List[str]
 __all__ = [
     "near_matches",
     "query_field_names",
+    "query_field_paths",
     "table_ancestry",
     "table_columns",
     "unknown_query_fields",

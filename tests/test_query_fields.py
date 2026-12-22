@@ -285,3 +285,32 @@ def test_a_downcast_to_a_table_that_does_not_extend_this_one_is_named(monkeypatc
     assert unknown_query_fields(_config(), MagicMock(), "task", "ref_other_tbl.category=x") == [
         "ref_other_tbl.category"
     ]
+
+
+def _walkable(monkeypatch, columns, references):
+    monkeypatch.setattr(query_fields, "table_columns", lambda c, a, t: set(columns[t]))
+    monkeypatch.setattr(
+        query_fields, "_reference_of", lambda c, a, t, f: references.get((t, f), "")
+    )
+
+
+def test_a_dot_walk_to_a_child_only_field_is_named(monkeypatch):
+    # The reported case: u_sr references task, u_catalog lives on a child of task.
+    _walkable(
+        monkeypatch,
+        {"task_sla": {"task"}, "task": {"u_sr", "number"}},
+        {("task_sla", "task"): "task", ("task", "u_sr"): "task"},
+    )
+    query = "task.u_sr.u_catalogISNOTEMPTY^task.numberISNOTEMPTY"
+    assert unknown_query_fields(_config(), MagicMock(), "task_sla", query) == [
+        "task.u_sr.u_catalog"
+    ]
+
+
+def test_a_dot_walk_that_cannot_be_read_does_not_block(monkeypatch):
+    _walkable(monkeypatch, {"incident": {"caller_id"}}, {})  # caller_id: reference unread
+    assert unknown_query_fields(_config(), MagicMock(), "incident", "caller_id.zzz=1") == []
+
+
+def test_query_field_paths_keeps_the_whole_walk():
+    assert query_fields.query_field_paths("a.b.c=1^dISEMPTY") == ["a.b.c", "d"]

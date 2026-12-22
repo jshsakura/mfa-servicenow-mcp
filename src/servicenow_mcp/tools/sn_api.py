@@ -1538,11 +1538,7 @@ def _field_check(
         "unknown_fields": unknown_fields,
         "did_you_mean": {k: v for k, v in suggestions.items() if v},
         "query_echo": query,
-        "message": (
-            f"{table} has no column named "
-            + ", ".join(repr(name) for name in unknown_fields)
-            + ". The query was not sent."
-        ),
+        "message": _unknown_fields_message(table, unknown_fields),
         "hint": (
             "ServiceNow would not have refused this: it DROPS a condition it cannot "
             "parse, so the read returns the whole table and reads as an answer — or, "
@@ -1713,6 +1709,23 @@ def _unknown_table_response(
     """The refusal on a PROVEN absence (``unknown_table`` / ``feature_not_installed``), else None."""
     verdict = _read_failure_verdict(config, auth_manager, table, exc)
     return verdict if verdict and "error" in verdict else None
+
+
+def _unknown_fields_message(table: str, unknown: Sequence[str]) -> str:
+    plain = [name for name in unknown if "." not in name]
+    walks = [name for name in unknown if "." in name]
+    parts = []
+    if plain:
+        parts.append(f"{table} has no column named " + ", ".join(repr(n) for n in plain) + ".")
+    if walks:
+        parts.append(
+            "Dot-walk "
+            + ", ".join(repr(n) for n in walks)
+            + " ends on a table without that column (a reference points at the parent "
+            "table, so a child-only field is not reachable that way: query the child "
+            "table instead)."
+        )
+    return " ".join(parts) + " The query was not sent."
 
 
 def _row_visibility(
