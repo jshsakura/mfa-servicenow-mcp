@@ -6561,3 +6561,28 @@ def test_an_unknown_screen_mode_is_refused_before_the_window(monkeypatch, tmp_pa
     result, seen = _act_with_screen(monkeypatch, tmp_path, screen="short")
     assert result["success"] is False and "full, brief, none" in result["error"]
     assert seen == {}
+
+
+def _posts(path, head, n, gap=50):
+    return [
+        _xhr(i, 10_000 + i * gap, "POST", f"https://x/{path}", req_hash="cafe", head=head)
+        for i in range(n)
+    ]
+
+
+def test_platform_read_chatter_is_not_a_duplicate_until_it_loops():
+    display = "sysparm_processor=AjaxClientHelper&sysparm_name=getDisplay&sysparm_table=t"
+    assert report.summarize_network(_posts("xmlhttp.do", display, 3))["duplicates"] == []
+    i18n = '{"messages":["COMPLIANCE"]}'
+    assert report.summarize_network(_posts("angular.do", i18n, 3))["duplicates"] == []
+    looping = report.summarize_network(_posts("angular.do", i18n, report.CHATTER_LOOP_COUNT))
+    assert looping["duplicates"][0]["count"] == report.CHATTER_LOOP_COUNT
+
+
+def test_a_graphql_post_counts_as_a_read_only_on_positive_evidence():
+    query = '{"operationName":"x","query":"query x { a }"}'
+    assert report.summarize_network(_posts("api/now/graphql", query, 2))["duplicates"] == []
+    unknown = '{"operationName":"x","variables":{"a":1}}'
+    assert len(report.summarize_network(_posts("api/now/graphql", unknown, 2))["duplicates"]) == 1
+    mutation = '{"query":"mutation save { a }"}'
+    assert len(report.summarize_network(_posts("api/now/graphql", mutation, 2))["duplicates"]) == 1

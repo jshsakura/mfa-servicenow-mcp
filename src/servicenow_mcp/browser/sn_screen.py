@@ -106,7 +106,9 @@ SCREEN_SCRIPT = r"""
       let line = (label && label !== name ? `${label} (${name})` : name) + ' = ';
       const sv = clip(shownValue), rv = clip(raw, 40);
       line += sv ? JSON.stringify(sv) : '""';
-      if (rv && rv !== sv && rv.length <= 40) line += ` <${rv}>`;
+      // The stored value only when it says something the shown one does not:
+      // compared whole, since a clipped copy of the same text never matched.
+      if (rv && String(raw) !== String(shownValue) && rv.length <= 40) line += ` <${rv}>`;
       const flags = [];
       // Empty is judged on the stored value: a choice shows "-- None --" when empty.
       if (call(() => gf.isMandatory(name))) flags.push(raw === '' ? 'MANDATORY-EMPTY' : 'mandatory');

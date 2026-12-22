@@ -166,6 +166,29 @@ def summarize_console(
 # ---------------------------------------------------------------------------
 
 
+# Reads the platform itself repeats, sent as POST: a reference field's display
+# value, a translated message, a GraphQL query. Measured over a week of replies,
+# these were 90% of the duplicate groups reported, at 2-3 repeats each, and none
+# was a double-submit. Shown only when they loop (the 142x angular.do loop of a
+# CMDB card is the case this must still catch).
+CHATTER_LOOP_COUNT = 10
+_READ_CHATTER = (
+    ("xmlhttp.do", "sysparm_name=getDisplay"),
+    ("xmlhttp.do", "sysparm_type=getDisplayVa"),
+    ("angular.do", '{"messages":'),
+)
+
+
+def _is_read_chatter(path: str, head: Any) -> bool:
+    text = str(head or "")
+    if path.endswith("/api/now/graphql"):
+        # Only on positive evidence: the head is 200 chars, so a mutation named
+        # past it would read as a query if absence of "mutation" were the test.
+        compact = text.replace(" ", "")
+        return '"query":"query' in compact and "mutation" not in text.lower()
+    return any(path.endswith(end) and mark in text for end, mark in _READ_CHATTER)
+
+
 def _duplicate_groups(calls: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Same method, same path, same payload, close together.
 
@@ -196,6 +219,8 @@ def _duplicate_groups(calls: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if not close:
             continue
         head = (group[0].get("req") or {}).get("head")
+        if len(ordered) < CHATTER_LOOP_COUNT and _is_read_chatter(path, head):
+            continue
         duplicates.append(
             {
                 "method": method,
