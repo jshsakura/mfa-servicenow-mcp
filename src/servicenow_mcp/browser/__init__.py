@@ -31,7 +31,7 @@ cap and a parser, not a sandbox — read its docstring before extending it.
 
 from ._launch_lock import LaunchBusy, launch_claim
 from ._offload import PlaywrightUnavailable, run_off_loop
-from .actions import EVAL_ACTION, MAX_ACTIONS, SUPPORTED_ACTIONS, act, normalize
+from .actions import EVAL_ACTION, SUPPORTED_ACTIONS, act, normalize
 from .badge import badge_init_script, badge_label
 from .evaluate import MAX_RESULT_CHARS, body_script, expression_script, run_in_page
 from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, restore
@@ -64,7 +64,6 @@ __all__ = [
     "END_IMPERSONATION_ACTION",
     "EVAL_ACTION",
     "IMPERSONATE_ACTION",
-    "MAX_ACTIONS",
     "MAX_RESULT_CHARS",
     "LaunchBudgetExceeded",
     "LaunchBusy",

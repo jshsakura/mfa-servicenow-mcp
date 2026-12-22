@@ -104,9 +104,6 @@ from .window import WindowState
 
 logger = logging.getLogger(__name__)
 
-# What one batch may contain. Long enough for a real form, short enough that a
-# runaway plan cannot drive the user's browser for a minute unattended.
-MAX_ACTIONS = 25
 
 # Per-step budget: how long to wait for the element, and for the action itself.
 # 5s, not 10: in one live Workflow Studio session ten misses each burned the full
@@ -725,8 +722,6 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
     """
     if not raw_actions:
         raise ValueError("No actions given. Pass at least one action.")
-    if len(raw_actions) > MAX_ACTIONS:
-        raise ValueError(f"Too many actions ({len(raw_actions)}). The limit is {MAX_ACTIONS}.")
 
     normalized: List[Dict[str, Any]] = []
     for index, raw in enumerate(raw_actions, start=1):
@@ -1744,7 +1739,6 @@ __all__ = [
     "SESSION_ACTIONS",
     "ActionError",
     "DEFAULT_STEP_TIMEOUT_MS",
-    "MAX_ACTIONS",
     "MAX_STEP_TIMEOUT_MS",
     "MAX_WAIT_MS",
     "SUPPORTED_ACTIONS",

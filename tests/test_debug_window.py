@@ -2561,11 +2561,10 @@ def test_an_empty_batch_is_rejected():
         actions.normalize([])
 
 
-def test_a_batch_longer_than_the_cap_is_rejected():
-    with pytest.raises(ValueError) as excinfo:
-        actions.normalize([{"action": "click", "selector": "#x"}] * (actions.MAX_ACTIONS + 1))
-
-    assert str(actions.MAX_ACTIONS) in str(excinfo.value)
+def test_a_long_batch_is_not_capped():
+    # Runners hit the old 25-step cap with 26-27 steps for one record.
+    steps = actions.normalize([{"action": "click", "selector": "#x"}] * 60)
+    assert len(steps) == 60
 
 
 def test_a_click_without_a_selector_is_rejected_before_anything_runs():

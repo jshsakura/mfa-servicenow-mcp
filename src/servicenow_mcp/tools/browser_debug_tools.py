@@ -75,7 +75,7 @@ from ..browser import journal as run_journal
 from ..browser import server_scripts, tab_owner
 from ..browser._launch_lock import LaunchBusy
 from ..browser._offload import PlaywrightUnavailable
-from ..browser.actions import EVAL_ACTION, MAX_ACTIONS, act, normalize
+from ..browser.actions import EVAL_ACTION, act, normalize
 from ..browser.artifacts import prune as prune_artifacts
 from ..browser.badge import profile_label
 from ..browser.capture import MAX_WATCH_SECONDS, NoPageFound, arm, capture, navigate, pin_tab
@@ -302,8 +302,9 @@ class ActInDebugWindowParams(BaseModel):
         description="Debug window to drive (own session each). Parallel runners: each passes its own n.",
     )
     actions: List[DebugAction] = Field(
+        # No cap: a batch stops at its first failed step in a visible window, and
+        # every split costs a model turn (runners hit 25 and their turn limit).
         description="Steps in order. Stops at the first failure and reports it.",
-        max_length=MAX_ACTIONS,
     )
     settle_ms: int = Field(
         default=500, description="Pause after the last step so the page can react."
@@ -1277,7 +1278,7 @@ def _act_in_debug_window(
     except ValueError as exc:
         # Rejected before the browser is touched: a batch that would fail
         # halfway leaves the page in a state nobody planned.
-        return {"success": False, "error": str(exc), "max_actions": MAX_ACTIONS}
+        return {"success": False, "error": str(exc)}
 
     # Running code is a bigger ask than clicking, so it takes its own approval
     # on top of the tool's. The tool-level confirm means "drive the page"; this

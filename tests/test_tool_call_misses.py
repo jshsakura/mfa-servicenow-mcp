@@ -37,9 +37,9 @@ class TestDebugSteps:
         with pytest.raises(ValidationError, match="not read"):
             DebugAction(**step)
 
-    def test_the_step_limit_is_in_the_schema(self):
+    def test_the_schema_has_no_step_limit(self):
         schema = ActInDebugWindowParams.model_json_schema()
-        assert schema["properties"]["actions"]["maxItems"] == 25
+        assert "maxItems" not in schema["properties"]["actions"]
 
     def test_steps_is_read_as_actions(self):
         schema = {"properties": {"actions": {}, "window": {}}}
