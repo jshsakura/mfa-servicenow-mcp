@@ -280,3 +280,36 @@ def test_an_alert_that_comes_up_while_the_login_page_settles_does_not_hang_it():
             assert login._settle(page, timeout_s=10) is True
         finally:
             launched.close()
+
+
+def test_only_the_pages_own_navigation_ends_the_memory_of_its_dialog():
+    from servicenow_mcp.browser import _offload
+
+    class Page:
+        def __init__(self):
+            self.handlers = []
+
+        def on(self, event, fn):
+            self.handlers.append((event, fn))
+
+    page = Page()
+    first, second = _FakeDialog("confirm"), _FakeDialog("alert")
+    first.page = second.page = page
+    _offload._leave_dialog(first)
+    _offload._leave_dialog(second)
+    assert len(page.handlers) == 1  # one listener per page, however many dialogs
+    _event, navigated = page.handlers[0]
+    navigated(types.SimpleNamespace(parent_frame=object()))  # an iframe
+    assert _offload.dialog_seen_on(page)
+    navigated(types.SimpleNamespace(parent_frame=None))  # the page itself
+    assert not _offload.dialog_seen_on(page)
+
+
+def test_a_dialog_only_the_person_can_answer_is_brought_in_front_of_them():
+    from servicenow_mcp.browser.login import _clear_dialog
+
+    page = _FakePage([False, False], held=_FakeDialog("confirm"))
+    page.fronted = 0
+    page.bring_to_front = lambda: setattr(page, "fronted", page.fronted + 1)
+    assert _clear_dialog(page)["status"] == "dialog_open"
+    assert page.fronted == 1

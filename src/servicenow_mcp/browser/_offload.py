@@ -182,6 +182,7 @@ class _BrowserWorker:
 
 
 _HELD_DIALOG = "_mcp_held_dialog"
+_FORGETS_ON_NAVIGATION = "_mcp_forgets_dialog"
 # Long enough for a busy page to run one trivial script; a page held by a
 # dialog never runs it (measured: blocked for as long as the dialog is up).
 _SCRIPT_PROBE_MS = 1_500
@@ -190,6 +191,16 @@ _SCRIPT_PROBE_MS = 1_500
 def _forget_dialog(page: Any) -> None:
     try:
         setattr(page, _HELD_DIALOG, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _forget_if_main(page: Any, frame: Any) -> None:
+    # Only the page's own navigation ends its dialog; an iframe finishing its
+    # load says nothing about what is open on top of the page.
+    try:
+        if frame.parent_frame is None:
+            _forget_dialog(page)
     except Exception:  # noqa: BLE001
         pass
 
@@ -205,7 +216,9 @@ def _leave_dialog(dialog: Any) -> None:
         page = dialog.page
         if page is not None:
             setattr(page, _HELD_DIALOG, dialog)
-            page.once("framenavigated", lambda _frame: _forget_dialog(page))
+            if not getattr(page, _FORGETS_ON_NAVIGATION, False):
+                setattr(page, _FORGETS_ON_NAVIGATION, True)
+                page.on("framenavigated", lambda frame: _forget_if_main(page, frame))
     except Exception as exc:  # noqa: BLE001 - remembering is a courtesy
         logger.debug("Could not remember a held dialog: %s", exc)
 

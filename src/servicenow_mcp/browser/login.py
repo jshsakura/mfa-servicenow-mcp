@@ -738,6 +738,11 @@ def _clear_dialog(page: Any) -> Dict[str, Any]:
             return {"status": "page_blocked", "url": str(page.url)}
         if blocking_dialog(page) is None:
             return {"dialog": shown}
+    # Only the person can answer it, so it has to be in front of them.
+    try:
+        page.bring_to_front()
+    except Exception as exc:  # noqa: BLE001 - focus is a courtesy
+        logger.debug("Could not bring the held page forward: %s", exc)
     if held["type"] == "unknown":
         return {"status": "page_blocked", "url": str(page.url)}
     return {"status": "dialog_open", **shown, "url": str(page.url)}

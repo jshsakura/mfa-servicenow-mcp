@@ -112,3 +112,20 @@ def test_the_models_accept_a_named_update_set_in_place_of_scope():
     )
     with pytest.raises(ValueError, match="scope is required.*or name update_set"):
         ManagePortalComponentParams(action="create_widget", name="W")
+
+
+def test_a_page_create_takes_the_scope_from_its_update_set_too(monkeypatch):
+    from servicenow_mcp.tools.portal_crud_tools import ManagePortalLayoutParams
+
+    params = ManagePortalLayoutParams(
+        action="create_page", page_id="sample_page_one", title="T", update_set="S", dry_run=True
+    )
+    monkeypatch.setattr(
+        portal_crud_tools,
+        "scope_of_update_set",
+        lambda *_a: {"error": "not_unique", "message": "0 sets. Pass scope."},
+    )
+    out = portal_crud_tools.manage_portal_layout(None, None, params)
+    assert out["success"] is False and out["error"] == "scope_required"
+    with pytest.raises(ValueError, match="scope is required"):
+        ManagePortalLayoutParams(action="create_page", page_id="p", title="T")

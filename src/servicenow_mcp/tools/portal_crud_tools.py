@@ -109,6 +109,10 @@ def _create_record(
 # --- scaffold_page -------------------------------------------------
 
 
+# Appended to "scope is required": the one other way to say where a create goes.
+_OR_UPDATE_SET = " (or name update_set: its application is used)"
+
+
 class ScaffoldRowDef(BaseModel):
     """Row definition within scaffold layout."""
 
@@ -455,9 +459,11 @@ class ManagePortalLayoutParams(BaseModel):
     def _validate_per_action(self) -> "ManagePortalLayoutParams":
         a = self.action
         if a in ("create_page", "scaffold"):
-            for f in ("page_id", "title", "scope") + (("rows",) if a == "scaffold" else ()):
+            for f in ("page_id", "title") + (("rows",) if a == "scaffold" else ()):
                 if not getattr(self, f):
                     raise ValueError(f"{f} is required for action='{a}'")
+            if not self.scope and not self.update_set:
+                raise ValueError(f"scope is required for action='{a}'{_OR_UPDATE_SET}")
         elif a == "update_page":
             if not self.sys_id:
                 raise ValueError("sys_id is required for action='update_page'")
@@ -513,6 +519,10 @@ def manage_portal_layout(
 ) -> Dict[str, Any]:
     a = params.action
     aligned: Dict[str, Any] = {}
+    if a in ("create_page", "scaffold"):
+        refused = scope_from_update_set(config, auth_manager, params)
+        if refused:
+            return refused
     writes = not (params.dry_run and a in _LAYOUT_HONOURS_DRY_RUN)
     if writes and (params.update_set or a in ("create_route", "update_route")):
         scope, refused = _layout_scope(config, auth_manager, params)
@@ -925,10 +935,6 @@ def _local_sync_hint(
         )
     except Exception:
         return None
-
-
-# Appended to "scope is required": the one other way to say where a create goes.
-_OR_UPDATE_SET = " (or name update_set: its application is used)"
 
 
 def scope_from_update_set(
