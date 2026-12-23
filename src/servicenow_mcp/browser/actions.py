@@ -501,6 +501,79 @@ def _resolve_locator(
         time.sleep(_RESOLVE_POLL_S)
 
 
+# Where a classic form field sits on a tab that is not selected: the caption of
+# that tab, when exactly one tab head carries it. Measured on PDI: the row
+# ``element.<table>.<field>`` sits inside ``span.tabs2_section[tab_caption]``,
+# display:none until its head (``.tabs2_tab`` > ``.tab_caption_text``) is
+# clicked; only the selected head carries aria-controls, so the caption is the
+# one link between them. A form without tabs, or a field already shown, is null.
+_FIELD_TAB_JS = r"""
+(name) => {
+  const rows = [...document.querySelectorAll('[id^="element."]')]
+    .filter(r => { const p = r.id.split('.'); return p.length === 3 && p[2] === name; });
+  for (const row of rows) {
+    const sec = row.closest('.tabs2_section');
+    if (!sec || getComputedStyle(sec).display !== 'none') continue;
+    const caption = (sec.getAttribute('tab_caption') || '').trim();
+    if (!caption) return {unresolved: true};
+    const heads = [...document.querySelectorAll('.tabs2_tab')].filter(h =>
+      ((h.querySelector('.tab_caption_text') || h).innerText || '').trim() === caption);
+    if (heads.length !== 1) return {caption, unresolved: true};
+    for (const h of document.querySelectorAll('[data-mcp-reveal]')) h.removeAttribute('data-mcp-reveal');
+    heads[0].setAttribute('data-mcp-reveal', '1');
+    return {caption};
+  }
+  return null;
+}
+"""
+_FIELD_TAB_SHOWN_JS = r"""
+(name) => [...document.querySelectorAll('[id^="element."]')].some(r => {
+  const p = r.id.split('.');
+  const sec = r.closest('.tabs2_section');
+  return p.length === 3 && p[2] === name && sec && getComputedStyle(sec).display !== 'none';
+})
+"""
+_REVEAL_MARK = "[data-mcp-reveal]"
+
+
+def _reveal_field_tab(page: Any, field: str) -> Optional[str]:
+    """Click the form tab that holds ``field`` when it is not the selected one.
+
+    What a user does before typing into a field on "Resolution Information": the
+    same click, on the one head whose caption names that section. Anything less
+    than one certain head (no caption, two heads alike, a read that failed) does
+    nothing here, and the step goes on to report the field as hidden.
+    """
+    for target in _targets(page):
+        try:
+            found = target.evaluate(_FIELD_TAB_JS, field)
+        except Exception as exc:  # noqa: BLE001 - a frame we cannot read decides nothing
+            logger.debug("Could not read form tabs: %s", exc)
+            continue
+        if not found or found.get("unresolved"):
+            continue
+        caption = str(found.get("caption") or "")
+        try:
+            target.locator(_REVEAL_MARK).first.click(timeout=3000)
+            deadline = time.time() + 2.0
+            while time.time() < deadline:
+                if target.evaluate(_FIELD_TAB_SHOWN_JS, field):
+                    return caption
+                time.sleep(_RESOLVE_POLL_S)
+        except Exception as exc:  # noqa: BLE001 - the hidden-field error still follows
+            logger.debug("Could not open form tab %r: %s", caption, exc)
+        finally:
+            try:
+                target.evaluate(
+                    "() => document.querySelectorAll('[data-mcp-reveal]')"
+                    ".forEach(h => h.removeAttribute('data-mcp-reveal'))"
+                )
+            except Exception:  # noqa: BLE001 - a leftover mark changes nothing on the page
+                pass
+        return None
+    return None
+
+
 # Actions that need the element to accept input; a disabled one never will.
 _NEEDS_ENABLED = frozenset({"click", "double_click", "fill", "select", "check", "uncheck"})
 # How long a found-but-disabled element gets to enable itself (a button that
@@ -793,6 +866,11 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
             {
                 "action": name,
                 "selector": (step_selector(str(selector)) if selector else None),
+                **(
+                    {"field": str(selector)[len(FIELD_PREFIX) :].strip()}
+                    if selector and str(selector).startswith(FIELD_PREFIX)
+                    else {}
+                ),
                 "value": (None if raw.get("value") is None else str(raw.get("value"))),
                 "key": (str(raw["key"]) if raw.get("key") else None),
                 "ms": max(0, min(int(raw.get("ms") or 0), MAX_WAIT_MS)),
@@ -1409,6 +1487,11 @@ def _run_step(
                     index=index,
                 )
             time.sleep(_RESOLVE_POLL_S)
+
+    if step.get("field") and name not in ("press", UPLOAD_ACTION):
+        opened = _reveal_field_tab(page, step["field"])
+        if opened:
+            notes["opened_tab"] = opened
 
     try:
         # A key can go to a focused element nobody can see, and a file input is

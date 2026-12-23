@@ -144,3 +144,62 @@ def test_an_unknown_option_is_refused_at_once_with_the_options(page):
 
 def test_a_plain_select_is_not_treated_as_a_widget(page):
     assert _select2_choose(page.locator('[id="incident.state"]'), "2", 1000) is None
+
+
+# Shapes measured on a PDI incident form: the row sits in a display:none
+# span.tabs2_section[tab_caption] until the head with that caption is clicked.
+TABBED = """<!doctype html><html><body><form>
+<span class="tabs2_tab tabs2_active"><span class="tab_caption_text">Notes</span></span>
+<span class="tabs2_tab"><span class="tab_caption_text">Resolution Information</span></span>
+<span class="tabs2_tab"><span class="tab_caption_text">Twin</span></span>
+<span class="tabs2_tab"><span class="tab_caption_text">Twin</span></span>
+<span class="tabs2_section" tab_caption="Notes" style="display:block">
+  <div id="element.incident.work_notes"><textarea id="incident.work_notes"></textarea></div></span>
+<span class="tabs2_section" tab_caption="Resolution Information" style="display:none">
+  <div id="element.incident.close_notes"><textarea id="incident.close_notes"></textarea></div></span>
+<span class="tabs2_section" tab_caption="Twin" style="display:none">
+  <div id="element.incident.twin_field"><input id="incident.twin_field"></div></span>
+<script>
+for (const head of document.querySelectorAll('.tabs2_tab')) head.addEventListener('click', () => {
+  const cap = head.innerText.trim();
+  for (const s of document.querySelectorAll('.tabs2_section'))
+    s.style.display = s.getAttribute('tab_caption') === cap ? 'block' : 'none';
+});
+</script></form></body></html>"""
+
+
+@pytest.fixture()
+def tabbed(page) -> Any:
+    page.set_content(TABBED)
+    yield page
+    page.set_content(FORM)
+
+
+def test_a_field_on_an_unselected_tab_opens_that_tab_then_fills(tabbed):
+    (step,) = actions.normalize(
+        [{"action": "fill", "selector": "field=close_notes", "value": "ok"}]
+    )
+    out = actions._run_step(tabbed, step, 1)
+    assert out["opened_tab"] == "Resolution Information"
+    assert tabbed.input_value('[id="incident.close_notes"]') == "ok"
+    assert tabbed.locator("[data-mcp-reveal]").count() == 0
+
+
+def test_a_field_already_shown_clicks_no_tab(tabbed):
+    (step,) = actions.normalize([{"action": "fill", "selector": "field=work_notes", "value": "x"}])
+    out = actions._run_step(tabbed, step, 1)
+    assert "opened_tab" not in out
+
+
+def test_two_heads_with_the_same_caption_are_not_guessed(tabbed):
+    assert actions._reveal_field_tab(tabbed, "twin_field") is None
+    assert tabbed.locator('[tab_caption="Twin"]').first.evaluate("e => e.style.display") == "none"
+
+
+def test_a_css_selector_never_opens_a_tab(tabbed):
+    (step,) = actions.normalize(
+        [{"action": "fill", "selector": "#incident.close_notes", "value": "x", "timeout_ms": 300}]
+    )
+    assert "field" not in step
+    with pytest.raises(actions.ActionError):
+        actions._run_step(tabbed, step, 1)
