@@ -32,7 +32,11 @@ from servicenow_mcp.utils.config import ServerConfig
 from servicenow_mcp.utils.encoded_query import safe_value
 from servicenow_mcp.utils.registry import register_tool
 
-from .portal_crud_tools import align_session_for_create
+from .portal_crud_tools import (
+    _OR_UPDATE_SET,
+    align_session_for_create,
+    scope_from_update_set,
+)
 from .sn_api import invalidate_query_cache, sn_query_page
 
 logger = logging.getLogger(__name__)
@@ -513,7 +517,8 @@ class ManagePortalActionParams(BaseModel):
         default=None, description="delete / update many: record count from that preview"
     )
     scope: Optional[str] = Field(
-        default=None, description="create: sys_scope sys_id the record must land in"
+        default=None,
+        description="create: sys_scope sys_id the record must land in (omit to use update_set's app)",
     )
     update_set: Optional[str] = Field(
         default=None, description="Update set name or sys_id to capture the write into"
@@ -569,8 +574,8 @@ class ManagePortalActionParams(BaseModel):
                 raise ValueError(f"create kind='{self.kind}' needs fields {missing}")
             # A table with no sys_scope (a translation) has no scope to give: asking
             # for one refused the create twice in one session for nothing.
-            if not self.scope and kind.scoped:
-                raise ValueError("scope is required for action='create'")
+            if not self.scope and not self.update_set and kind.scoped:
+                raise ValueError(f"scope is required for action='create'{_OR_UPDATE_SET}")
         else:
             if self.record_id and self.record_ids:
                 raise ValueError("pass record_id or record_ids, not both")
@@ -894,6 +899,10 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
             "message": f"kind='{params.kind}' is created with {kind.create_via}; "
             "update and delete it here. Nothing was created.",
         }
+    if kind.scoped:
+        refused = scope_from_update_set(config, auth_manager, params)
+        if refused:
+            return refused
     values = dict(params.fields)
     if params.kind in _ACTIVE_BY_DEFAULT and "active" not in values:
         values["active"] = True

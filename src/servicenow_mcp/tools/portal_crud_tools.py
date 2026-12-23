@@ -29,6 +29,7 @@ from servicenow_mcp.tools.session_context_tools import (
     names_update_set,
     note_app_switched,
     note_session_before_switch,
+    scope_of_update_set,
 )
 from servicenow_mcp.tools.sn_api import invalidate_query_cache, sn_query_page
 from servicenow_mcp.utils.config import ServerConfig
@@ -761,7 +762,9 @@ class ManagePortalComponentParams(BaseModel):
     # Common fields
     name: Optional[str] = Field(default=None)
     description: Optional[str] = Field(default=None)
-    scope: Optional[str] = Field(default=None, description="sys_scope sys_id")
+    scope: Optional[str] = Field(
+        default=None, description="sys_scope sys_id (omit to use update_set's application)"
+    )
     update_set: Optional[str] = Field(
         default=None,
         description="Update set sys_id or name to capture the create into (browser auth)",
@@ -836,26 +839,30 @@ class ManagePortalComponentParams(BaseModel):
         ):
             if not self.name:
                 raise ValueError(f"name is required for action='{a}'")
-            if not self.scope:
-                raise ValueError(f"scope is required for action='{a}'")
+            if not self.scope and not self.update_set:
+                raise ValueError(f"scope is required for action='{a}'{_OR_UPDATE_SET}")
         elif a == "create_provider":
             if not self.name:
                 raise ValueError("name is required for action='create_provider'")
             if not self.script:
                 raise ValueError("script is required for action='create_provider'")
-            if not self.scope:
-                raise ValueError("scope is required for action='create_provider'")
+            if not self.scope and not self.update_set:
+                raise ValueError(f"scope is required for action='create_provider'{_OR_UPDATE_SET}")
         elif a == "create_ng_template":
             if not self.template_id:
                 raise ValueError("template_id is required for action='create_ng_template'")
             if not self.template:
                 raise ValueError("template is required for action='create_ng_template'")
-            if not self.scope:
-                raise ValueError("scope is required for action='create_ng_template'")
+            if not self.scope and not self.update_set:
+                raise ValueError(
+                    f"scope is required for action='create_ng_template'{_OR_UPDATE_SET}"
+                )
         elif a in ("clone_widget", "clone_header_footer"):
-            for f in ("source", "new_id", "name", "scope"):
+            for f in ("source", "new_id", "name"):
                 if not getattr(self, f):
                     raise ValueError(f"{f} is required for action='{a}'")
+            if not self.scope and not self.update_set:
+                raise ValueError(f"scope is required for action='{a}'{_OR_UPDATE_SET}")
         elif a == "update_code":
             if not self.table:
                 raise ValueError("table is required for action='update_code'")
@@ -918,6 +925,32 @@ def _local_sync_hint(
         )
     except Exception:
         return None
+
+
+# Appended to "scope is required": the one other way to say where a create goes.
+_OR_UPDATE_SET = " (or name update_set: its application is used)"
+
+
+def scope_from_update_set(
+    config: ServerConfig, auth_manager: AuthManager, params: Any
+) -> Optional[Dict[str, Any]]:
+    """Fill a create's missing scope from the update set it named.
+
+    None when scope is now set (given, or read from the set); otherwise the
+    refusal to return. Nothing is guessed: the set must be read back as one set
+    with an application.
+    """
+    if params.scope:
+        return None
+    found = scope_of_update_set(config, auth_manager, params.update_set or "")
+    if found.get("error"):
+        return {
+            "success": False,
+            "error": "scope_required",
+            "message": f"{found['message']} Nothing was created.",
+        }
+    params.scope = found["scope"]
+    return None
 
 
 def align_session_for_create(
@@ -1023,6 +1056,10 @@ def manage_portal_component(
     # create_* ignores it, so it must keep switching.
     is_write_create = a.startswith("create_") or (a.startswith("clone_") and not params.dry_run)
     aligned: Dict[str, Any] = {}
+    if a.startswith(("create_", "clone_")):
+        refused = scope_from_update_set(config, auth_manager, params)
+        if refused:
+            return refused
     if is_write_create:
         aligned = align_session_for_create(
             config, auth_manager, scope=params.scope, update_set=params.update_set

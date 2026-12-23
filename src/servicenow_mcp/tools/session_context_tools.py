@@ -1110,6 +1110,57 @@ def run_with_session_restored(func: Callable[..., Any]) -> Callable[..., Any]:
     return wrapped
 
 
+def scope_of_update_set(
+    config: ServerConfig, auth_manager: AuthManager, update_set: str
+) -> Dict[str, Any]:
+    """The application a named update set belongs to, read from the set itself.
+
+    A create that names its update set has already said where it goes: a set
+    belongs to exactly one application. Returns ``{"scope": <sys_scope sys_id>,
+    "update_set": <name>}`` only for one set read back with an application;
+    anything else is ``{"error", "message"}`` and the caller asks for scope.
+    """
+    wanted, _app = split_picker_label(update_set)
+    wanted = wanted.strip()
+    is_sys_id = len(wanted) == 32 and all(c in "0123456789abcdef" for c in wanted.lower())
+    query = f"sys_id={wanted}" if is_sys_id else f"state=in progress^name={wanted}"
+    try:
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sys_update_set",
+            query=query,
+            fields="sys_id,name,application",
+            limit=5,
+            offset=0,
+            display_value=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - unread is not a scope
+        return {"error": "resolve_failed", "message": f"Could not read update set: {exc}"}
+    if is_sys_id:
+        rows = [r for r in rows if str(r.get("sys_id") or "") == wanted]
+    else:
+        rows = [r for r in rows if str(r.get("name") or "").strip().lower() == wanted.lower()]
+    if len(rows) != 1:
+        return {
+            "error": "not_unique",
+            "message": (
+                f"{len(rows)} in-progress update set(s) are named '{wanted}', so its "
+                "application cannot be taken as the scope. Pass scope."
+            ),
+        }
+    app = rows[0].get("application")
+    if isinstance(app, dict):
+        app = app.get("value")
+    app = str(app or "").strip()
+    if not app:
+        return {
+            "error": "no_application",
+            "message": f"Update set '{wanted}' shows no application. Pass scope.",
+        }
+    return {"scope": app, "update_set": str(rows[0].get("name") or wanted)}
+
+
 def ensure_current_update_set(
     config: ServerConfig,
     auth_manager: AuthManager,
