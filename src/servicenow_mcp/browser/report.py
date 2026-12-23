@@ -574,9 +574,27 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
         report["snapshot"] = raw["snapshot"]
 
     artifacts = write_artifacts(artifacts_dir, events)
-    if artifacts:
+    if artifacts and _worth_opening(report):
+        # The full events are for digging into something the summary flagged.
+        # A clean read has nothing to dig into, and the path was 3% of every
+        # reply; the file is still written either way.
         report["artifacts"] = artifacts
     return report
+
+
+def _worth_opening(report: Dict[str, Any]) -> bool:
+    console = report.get("console") or {}
+    network = report.get("network") or {}
+    messages = report.get("page_messages") or {}
+    return bool(
+        console.get("errors")
+        or network.get("failed")
+        or network.get("duplicates")
+        or messages.get("errors")
+        or report.get("dropped_events")
+        or "UNREAD" in str(report.get("verdict") or "")
+        or "NOT" in str(report.get("verdict") or "")
+    )
 
 
 __all__ = [

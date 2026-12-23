@@ -5551,12 +5551,18 @@ def test_successful_steps_drop_request_echoes_but_keep_outputs():
         {"step": 4, "action": "click", "selector": "#b", "ok": False, "error": "x", "ms": 9},
     ]
 
-    lean = tools._lean_steps(steps)
+    block = tools._steps_block(steps)
 
-    assert lean[0] == {"step": 1, "action": "click", "ok": True, "ms": 5}
-    assert "waited_ms" not in lean[1]
-    assert lean[2]["result"] == {"value": 3}
-    assert lean[3]["selector"] == "#b"  # a miss keeps what missed
+    # Steps that only ran become their numbers; outputs and misses stay whole.
+    assert block["ok_steps"] == "1-2"
+    assert block["steps"][0]["result"] == {"value": 3}
+    assert "selector" not in block["steps"][0]
+    assert block["steps"][1]["selector"] == "#b"  # a miss keeps what missed
+
+
+def test_ok_step_ranges():
+    assert tools._ranges([1, 2, 3, 5, 7, 8]) == "1-3,5,7-8"
+    assert tools._ranges([4]) == "4"
 
 
 def test_no_screenshot_means_no_cost_note():
@@ -6537,7 +6543,7 @@ def test_screen_brief_keeps_messages_buttons_and_form_identity(monkeypatch, tmp_
             "new_record": False,
         },
     }
-    assert result["page_state"] == {"focused": "x"} and result["steps"]
+    assert result["page_state"] == {"focused": "x"} and (result["steps"] or result["ok_steps"])
     # The caller did not see the fields, so a later full read must not diff
     # against them.
     assert seen["screen_baseline"] is False
@@ -6546,7 +6552,7 @@ def test_screen_brief_keeps_messages_buttons_and_form_identity(monkeypatch, tmp_
 def test_screen_none_omits_it_but_keeps_steps_and_page_state(monkeypatch, tmp_path):
     result, seen = _act_with_screen(monkeypatch, tmp_path, screen="none")
     assert "screen" not in result
-    assert result["page_state"] == {"focused": "x"} and result["steps"]
+    assert result["page_state"] == {"focused": "x"} and (result["steps"] or result["ok_steps"])
     assert seen["screen_baseline"] is False
 
 
@@ -6599,3 +6605,19 @@ def test_a_capped_timeout_is_said_with_the_way_to_wait_longer():
     plain = acts.normalize([{"action": "wait_for", "value": "x", "timeout_ms": 9_000}])[0]
     assert "timeout_asked" not in plain
     assert acts._raise_advice(plain) == "Raise timeout_ms if the page is slow."
+
+
+def test_a_clean_read_omits_the_artifacts_path_but_still_writes_it(tmp_path):
+    events = [_xhr(2, 2, "GET", "https://x/y")]
+    raw = {
+        "url": "https://x/sp",
+        "title": "t",
+        "seq": 2,
+        "events": events,
+        "frames": {"observed": 0},
+    }
+
+    result = report.compact(raw, artifacts_dir=str(tmp_path / "art"))
+
+    assert "artifacts" not in result
+    assert list((tmp_path / "art").glob("events-*.json"))

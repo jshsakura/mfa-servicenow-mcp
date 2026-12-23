@@ -65,7 +65,7 @@ window is simply reopened on the next explicit request.
 import logging
 import os
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -1138,14 +1138,50 @@ def _inherited_impersonation_refusal(
 _STEP_ECHO_FIELDS = ("selector", "key", "waited_ms")
 
 
+# A successful step that carries nothing but these says only "it ran": its
+# number goes in ok_steps instead of a whole entry (10% of every reply was
+# `{"step":n,"action":..,"ok":true,"ms":..}` the caller had just sent).
+_PLAIN_STEP_KEYS = frozenset({"step", "action", "ok", "ms"})
+
+
 def _lean_steps(steps: Any) -> List[Any]:
     """Drop request echoes from steps that succeeded; keep every output field."""
+    return _split_steps(steps)[0]
+
+
+def _split_steps(steps: Any) -> Tuple[List[Any], List[int]]:
+    """(steps that say something, numbers of plain successful steps)."""
     lean: List[Any] = []
+    plain: List[int] = []
     for step in steps or []:
         if isinstance(step, dict) and step.get("ok"):
             step = {k: v for k, v in step.items() if k not in _STEP_ECHO_FIELDS}
+            if set(step) <= _PLAIN_STEP_KEYS and isinstance(step.get("step"), int):
+                plain.append(step["step"])
+                continue
         lean.append(step)
-    return lean
+    return lean, plain
+
+
+def _steps_block(steps: Any) -> Dict[str, Any]:
+    lean, plain = _split_steps(steps)
+    out: Dict[str, Any] = {"steps": lean}
+    if plain:
+        out["ok_steps"] = _ranges(plain)
+    return out
+
+
+def _ranges(numbers: List[int]) -> str:
+    """[1, 2, 3, 5] -> "1-3,5"."""
+    out: List[str] = []
+    for n in sorted(numbers):
+        if out and "-" in out[-1] and int(out[-1].split("-")[1]) == n - 1:
+            out[-1] = f"{out[-1].split('-')[0]}-{n}"
+        elif out and "-" not in out[-1] and int(out[-1]) == n - 1:
+            out[-1] = f"{out[-1]}-{n}"
+        else:
+            out.append(str(n))
+    return ",".join(out)
 
 
 def _write_journal(
@@ -1469,7 +1505,7 @@ def _act_in_debug_window(
         "success": failed_step is None,
         "window_open": True,
         **_window_identity(state, config, auth_manager),
-        "steps": _lean_steps(raw.get("steps", [])),
+        **_steps_block(raw.get("steps", [])),
         # Focused field, open list/menu, dialogs, alerts — as text. This is what
         # a screenshot was being taken for after nearly every step.
         "page_state": raw.get("page_state") or {},
