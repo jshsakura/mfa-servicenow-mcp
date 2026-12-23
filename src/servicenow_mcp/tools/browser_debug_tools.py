@@ -248,7 +248,7 @@ class DebugAction(BaseModel):
     ]
     selector: Optional[str] = Field(
         default=None,
-        description="field=<name> from screen, a snapshot ref (e5), CSS, text=..., or xpath=... Frames searched too.",
+        description="field=<name> from screen (opens its form tab, ticks via its label), a snapshot ref (e5), CSS, text=..., or xpath=... Frames searched too.",
     )
     value: Optional[str] = Field(
         default=None,
@@ -304,7 +304,10 @@ class ActInDebugWindowParams(BaseModel):
     actions: List[DebugAction] = Field(
         # No cap: a batch stops at its first failed step in a visible window, and
         # every split costs a model turn (runners hit 25 and their turn limit).
-        description="Steps in order. Stops at the first failure and reports it.",
+        description=(
+            "Steps in order. Stops at the first failure and reports it. Batch a whole screen "
+            "(fill, save, expect) in one call rather than one call per step."
+        ),
     )
     settle_ms: int = Field(
         default=500, description="Pause after the last step so the page can react."
@@ -325,7 +328,10 @@ class ActInDebugWindowParams(BaseModel):
     )
     screen: str = Field(
         default="full",
-        description="full | brief (messages, buttons, form id) | none. A failed step gets brief.",
+        description=(
+            "full | brief (messages, buttons, form id) | none. A failed step gets brief. "
+            "To check a saved value, sn_query it rather than re-reading the screen."
+        ),
     )
     since_last: bool = Field(default=True, description="Only events newer than the last read.")
     confirm_eval: Optional[str] = Field(
@@ -893,7 +899,7 @@ def _forget_cached_reads() -> None:
 @register_tool(
     name="inspect_debug_window",
     params=InspectDebugWindowParams,
-    description="Read the shared debug window: screen (form fields, buttons, list), outline with refs, console errors, XHR, screenshot, JS. Never opens one.",
+    description="Read the shared debug window: screen (form fields, buttons, list), outline with refs, console errors, XHR, screenshot, JS. Never opens one. act already returns the screen: no read right after it.",
     serialization="raw_dict",
     return_type=dict,
 )
@@ -1222,7 +1228,7 @@ def _write_journal(
 @register_tool(
     name="act_in_debug_window",
     params=ActInDebugWindowParams,
-    description="Drive the debug window: click, fill, press, upload a local file, eval, impersonate; expect checks mid-batch. Returns screen (fields, buttons, list, messages): no eval needed to read the page.",
+    description="Drive the debug window: click, fill, press, upload a local file, eval, impersonate; expect checks mid-batch, so one call covers a screen. Returns screen (fields, buttons, list, messages): no eval needed to read the page.",
     serialization="raw_dict",
     return_type=dict,
 )
