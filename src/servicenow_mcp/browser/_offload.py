@@ -181,8 +181,82 @@ class _BrowserWorker:
             self._pw = None
 
 
+_HELD_DIALOG = "_mcp_held_dialog"
+# Long enough for a busy page to run one trivial script; a page held by a
+# dialog never runs it (measured: blocked for as long as the dialog is up).
+_SCRIPT_PROBE_MS = 1_500
+
+
+def _forget_dialog(page: Any) -> None:
+    try:
+        setattr(page, _HELD_DIALOG, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _leave_dialog(dialog: Any) -> None:
-    """Hold a dialog this connection did not raise: neither accept nor dismiss."""
+    """Hold a dialog this connection did not raise: neither accept nor dismiss.
+
+    It is remembered on its page, so a caller that finds the page blocked can
+    say what is blocking it instead of waiting on it. A navigation ends any
+    dialog, so it also ends the memory of one.
+    """
+    try:
+        page = dialog.page
+        if page is not None:
+            setattr(page, _HELD_DIALOG, dialog)
+            page.once("framenavigated", lambda _frame: _forget_dialog(page))
+    except Exception as exc:  # noqa: BLE001 - remembering is a courtesy
+        logger.debug("Could not remember a held dialog: %s", exc)
+
+
+def dialog_seen_on(page: Any) -> bool:
+    """Did this connection see a dialog open on the page since it last ran scripts?"""
+    return getattr(page, _HELD_DIALOG, None) is not None
+
+
+def scripts_run(page: Any, timeout_ms: float = _SCRIPT_PROBE_MS) -> Optional[bool]:
+    """Did a no-op script run in time? None when the page could not be asked."""
+    try:
+        page.wait_for_function("true", timeout=max(1, int(timeout_ms)))
+        return True
+    except Exception as exc:  # noqa: BLE001
+        if type(exc).__name__ == "TimeoutError":
+            return False
+        # Closed or detached: not a dialog, and the caller's own reads say so.
+        return None
+
+
+def blocking_dialog(page: Any, *, patience_ms: float = 0) -> Optional[Dict[str, Any]]:
+    """What holds this page's scripts, or None if they run.
+
+    A native alert/confirm/prompt stops the page: every evaluate waits on it,
+    unbounded (measured), so a login that reads the page first times out and
+    blames the page. A bounded no-op script tells the two apart without
+    touching the dialog.
+
+    Returns ``{"type", "message", "dialog"}`` only for a dialog this
+    connection saw open on a page that is not running scripts now. A page that
+    is merely slow (a redirect chain, a heavy load) has no such dialog and gets
+    ``patience_ms`` more to answer; only after that is it ``{"type":
+    "unknown"}``: blocked, by something this connection did not see open.
+    """
+    ran = scripts_run(page, _SCRIPT_PROBE_MS)
+    if ran is False and getattr(page, _HELD_DIALOG, None) is None and patience_ms > 0:
+        ran = scripts_run(page, patience_ms)
+    if ran is not False:
+        if ran:
+            # Scripts run, so whatever was held has been answered since.
+            _forget_dialog(page)
+        return None
+    held = getattr(page, _HELD_DIALOG, None)
+    if held is None:
+        return {"type": "unknown"}
+    return {
+        "type": str(getattr(held, "type", "") or "unknown"),
+        "message": str(getattr(held, "message", "") or "")[:200],
+        "dialog": held,
+    }
 
 
 def leave_dialogs_to_their_owner(browser: Any) -> Any:

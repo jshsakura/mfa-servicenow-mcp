@@ -117,3 +117,166 @@ def test_dialogs_are_answered_in_the_page_so_no_native_one_is_drawn():
             assert take_dialogs(page, restore=True) == []
         finally:
             launched.close()
+
+
+def _held_by_a_dialog(kind):
+    """A window whose page a dialog holds, seen from a second (server) connection."""
+    from servicenow_mcp.browser._offload import blocking_dialog
+    from servicenow_mcp.browser.login import _clear_dialog
+
+    sync_api = _page()
+    port = _free_port()
+    with sync_api.sync_playwright() as p:
+        try:
+            launched = p.chromium.launch(headless=True, args=[f"--remote-debugging-port={port}"])
+        except Exception as exc:  # noqa: BLE001
+            pytest.skip(f"Chromium not available: {exc}")
+        try:
+            launched.new_context().new_page()
+            leave_dialogs_to_their_owner(launched)
+            server = leave_dialogs_to_their_owner(
+                p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+            )
+            page = server.contexts[0].pages[0]
+            assert blocking_dialog(page) is None
+            assert _clear_dialog(page) == {}
+            if kind:
+                page.evaluate(f"setTimeout(() => {{ window.r = {kind}('Session expired') }})")
+                page.wait_for_timeout(300)
+            cleared = _clear_dialog(page)
+            still = blocking_dialog(page)
+            return cleared, still
+        finally:
+            launched.close()
+
+
+def test_an_alert_holding_the_page_is_closed_and_reported():
+    cleared, still = _held_by_a_dialog("alert")
+    assert cleared == {"dialog": {"type": "alert", "message": "Session expired"}}
+    assert still is None
+
+
+def test_a_confirm_holding_the_page_is_named_and_left_to_the_person():
+    cleared, still = _held_by_a_dialog("confirm")
+    assert cleared["status"] == "dialog_open"
+    assert (cleared["type"], cleared["message"]) == ("confirm", "Session expired")
+    assert still is not None and still["type"] == "confirm"
+
+
+def test_the_login_hint_names_the_dialog_instead_of_a_slow_page():
+    from servicenow_mcp.browser.login import describe
+
+    said = describe({"status": "dialog_open", "type": "confirm", "message": "Leave?"})
+    assert "'Leave?'" in said and "Answer it in the window" in said
+    assert "kept loading" not in said
+    assert "dialog" in describe({"status": "page_blocked"})
+
+
+class _Timeout(Exception):
+    pass
+
+
+_Timeout.__name__ = "TimeoutError"
+
+
+class _FakePage:
+    """Answers the no-op script per a script of outcomes: True runs, False times out."""
+
+    url = "https://test.service-now.com/login.do"
+
+    def __init__(self, outcomes, held=None):
+        self.outcomes = list(outcomes)
+        self.asked = []
+        if held is not None:
+            self._mcp_held_dialog = held
+
+    def wait_for_function(self, _expr, timeout=0):
+        self.asked.append(timeout)
+        if not self.outcomes.pop(0):
+            raise _Timeout("blocked")
+
+
+class _FakeDialog:
+    def __init__(self, kind, handled=False):
+        self.type, self.message, self.handled, self.accepted = kind, "Hello", handled, 0
+
+    def accept(self):
+        if self.handled:
+            raise RuntimeError("Cannot accept dialog which is already handled!")
+        self.accepted += 1
+
+
+def test_a_slow_page_with_no_dialog_seen_is_waited_for_not_called_blocked():
+    from servicenow_mcp.browser.login import PAGE_SETTLE_S, _clear_dialog
+
+    page = _FakePage([False, True])
+    assert _clear_dialog(page) == {}
+    assert page.asked[1] == int(PAGE_SETTLE_S * 1000)
+
+
+def test_a_page_that_never_runs_a_script_is_blocked_by_something_unnamed():
+    from servicenow_mcp.browser.login import _clear_dialog, describe
+
+    out = _clear_dialog(_FakePage([False, False]))
+    assert out["status"] == "page_blocked" and "type" not in out
+    assert "Look at the window" in describe(out)
+
+
+def test_a_dialog_answered_since_is_forgotten_once_scripts_run():
+    from servicenow_mcp.browser._offload import blocking_dialog
+
+    page = _FakePage([True, False, True], held=_FakeDialog("confirm"))
+    assert blocking_dialog(page) is None
+    # A later slow moment is not blamed on the confirm that is long gone.
+    assert blocking_dialog(page, patience_ms=5000) is None
+
+
+def test_an_alert_already_answered_is_not_named_as_what_holds_the_page():
+    from servicenow_mcp.browser.login import _clear_dialog
+
+    stale = _FakeDialog("alert", handled=True)
+    assert _clear_dialog(_FakePage([False, False, True], held=stale)) == {}
+    blocked = _clear_dialog(_FakePage([False, False, False], held=stale))
+    assert blocked["status"] == "page_blocked" and "message" not in blocked
+
+
+def test_a_closed_page_is_not_a_dialog():
+    from servicenow_mcp.browser._offload import blocking_dialog
+
+    class Closed:
+        def wait_for_function(self, *_a, **_k):
+            raise RuntimeError("Target page, context or browser has been closed")
+
+    assert blocking_dialog(Closed()) is None
+
+
+def test_an_alert_that_comes_up_while_the_login_page_settles_does_not_hang_it():
+    from servicenow_mcp.browser import login
+
+    sync_api = _page()
+    port = _free_port()
+    with sync_api.sync_playwright() as p:
+        try:
+            launched = p.chromium.launch(headless=True, args=[f"--remote-debugging-port={port}"])
+        except Exception as exc:  # noqa: BLE001
+            pytest.skip(f"Chromium not available: {exc}")
+        try:
+            launched.new_context().new_page()
+            leave_dialogs_to_their_owner(launched)
+            server = leave_dialogs_to_their_owner(
+                p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+            )
+            page = server.contexts[0].pages[0]
+            assert login._clear_dialog(page) == {}  # the first look is clean
+            page.evaluate("setTimeout(() => alert('Your session has expired'), 700)")
+            import time
+
+            started = time.time()
+            assert login._settle(page, timeout_s=20) is False
+            assert time.time() - started < 10
+            assert login._clear_dialog(page) == {
+                "dialog": {"type": "alert", "message": "Your session has expired"}
+            }
+            assert login._settle(page, timeout_s=10) is True
+        finally:
+            launched.close()

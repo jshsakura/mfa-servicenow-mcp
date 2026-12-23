@@ -839,9 +839,18 @@ def open_debug_window(
     # Tabs open behind so work never takes the keyboard, but a login or an MFA
     # code only the person can finish must be in front of them, or they never
     # see it (measured: "enter the code in tab 2" for a tab nobody had seen).
-    waiting = show_sign_in(state, driven_url=str(result.get("url") or ""))
-    if waiting:
-        result["sign_in_in_front"] = waiting
+    if login.get("dialog"):
+        shown = login["dialog"]
+        result["page_dialog"] = (
+            f"Closed the page's {shown.get('type')} {shown.get('message')!r} with OK: "
+            "it was holding the page before sign-in."
+        )
+    # A page held by a dialog answers no script, and finding the sign-in tab
+    # reads every tab: it would wait out its whole timeout on this one.
+    if login.get("status") not in ("dialog_open", "page_blocked"):
+        waiting = show_sign_in(state, driven_url=str(result.get("url") or ""))
+        if waiting:
+            result["sign_in_in_front"] = waiting
 
     # Who the window was signed in as, read at arm time. Only attached when
     # auto_login did not run a submit afterwards — a user read BEFORE a login

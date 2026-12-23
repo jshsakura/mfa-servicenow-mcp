@@ -107,7 +107,15 @@ from ..auth._browser_dom import (
 )
 from ..auth._url_predicates import _is_login_page_url
 from ..utils.instances import SSO_LOCATOR_PATH
-from ._offload import cdp_browser, require_playwright, run_off_loop
+from ._offload import (
+    _forget_dialog,
+    blocking_dialog,
+    cdp_browser,
+    dialog_seen_on,
+    require_playwright,
+    run_off_loop,
+    scripts_run,
+)
 from .window import WindowState
 
 logger = logging.getLogger(__name__)
@@ -353,6 +361,14 @@ def _settle(page: Any, timeout_s: Optional[float] = None) -> bool:
         except Exception as exc:  # noqa: BLE001 - still loading at the deadline
             logger.debug("The login page did not finish loading: %s", exc)
             return False
+        if scripts_run(page) is False:
+            # Reading the URL of a page that runs no script waits with no
+            # limit. Held by a dialog that came up meanwhile: the caller says
+            # what is open. Merely busy: look again.
+            if dialog_seen_on(page) or time.time() >= deadline:
+                return False
+            steady, last = 0, None
+            continue
         url = _live_url(page)
         if url is not None and url == last and not _is_session_timeout(url):
             steady += 1
@@ -694,6 +710,39 @@ def _sso_sign_in(
     return {"status": "sso_redirected", "user": user, "via": via, "url": str(page.url)}
 
 
+def _clear_dialog(page: Any) -> Dict[str, Any]:
+    """Before reading the login page: is a dialog holding it?
+
+    An alert has one answer, so it is accepted and reported: it only stood
+    between the window and its sign-in. A confirm or prompt is the person's
+    question and is left alone; the login stops and says what is open.
+
+    A page with no dialog seen on it gets the same patience ``_settle`` would
+    have given it, so a slow login page is still signed in.
+    """
+    held = blocking_dialog(page, patience_ms=PAGE_SETTLE_S * 1000)
+    if held is None:
+        return {}
+    shown = {"type": held["type"], "message": held.get("message", "")}
+    dialog = held.get("dialog")
+    if held["type"] == "alert" and dialog is not None:
+        try:
+            dialog.accept()
+        except Exception as exc:  # noqa: BLE001 - answered by hand meanwhile
+            # Then it is not what holds the page now: claim nothing about it,
+            # and give the page the patience a dialog-free one gets.
+            logger.debug("Could not accept the held alert: %s", exc)
+            _forget_dialog(page)
+            if blocking_dialog(page, patience_ms=PAGE_SETTLE_S * 1000) is None:
+                return {}
+            return {"status": "page_blocked", "url": str(page.url)}
+        if blocking_dialog(page) is None:
+            return {"dialog": shown}
+    if held["type"] == "unknown":
+        return {"status": "page_blocked", "url": str(page.url)}
+    return {"status": "dialog_open", **shown, "url": str(page.url)}
+
+
 def auto_login(
     state: WindowState,
     *,
@@ -733,69 +782,81 @@ def auto_login(
             )
             if page is None:
                 return {"status": refusal}
+            cleared = _clear_dialog(page)
+            if cleared.get("status"):
+                return cleared
+            out = _sign_in(page)
+            if out.get("status") == "not_settled" and not cleared:
+                # The page's own alert can arrive after the first look (it
+                # fires as the page loads) and is what kept it from settling.
+                cleared = _clear_dialog(page)
+                if cleared.get("status"):
+                    return cleared
+                if cleared.get("dialog"):
+                    out = _sign_in(page)
+            if cleared.get("dialog"):
+                out["dialog"] = cleared["dialog"]
+            return out
 
-            if not _settle(page):
-                return {"status": "not_settled", "url": str(page.url)}
-            if not _wait_for_login_form(page):
-                return {"status": "no_login_form", "url": str(page.url)}
+    def _sign_in(page: Any) -> Dict[str, Any]:
+        if not _settle(page):
+            return {"status": "not_settled", "url": str(page.url)}
+        if not _wait_for_login_form(page):
+            return {"status": "no_login_form", "url": str(page.url)}
 
-            # Claimed BEFORE the submit: if this call dies between the
-            # click and the response, the next one must not try again.
-            record_attempt(marker_path, state)
+        # Claimed BEFORE the submit: if this call dies between the
+        # click and the response, the next one must not try again.
+        record_attempt(marker_path, state)
 
-            attempt = 0
-            while True:
-                attempt += 1
-                step_one = _ifl_identifier_step(_login_targets(page))
-                if step_one is not None:
-                    if not _submit_ifl_identifier(step_one, username):
-                        release_attempt(marker_path)
-                        return {"status": "fields_not_found", "url": str(page.url)}
-                    step = _await_ifl_password_step(page, state.instance_host)
-                    if step != "ready":
-                        # Only the username went anywhere: nothing was refused,
-                        # so the attempt is handed back.
-                        release_attempt(marker_path)
-                        return {
-                            "status": f"identifier_{step}",
-                            "user": username,
-                            "url": str(page.url),
-                        }
-                    if not _settle(page):
-                        release_attempt(marker_path)
-                        return {"status": "not_settled", "url": str(page.url)}
-
-                with _Navigations(page) as navigations:
-                    outcome = _fill_and_submit(page, username, password)
-                    if not outcome["filled"]:
-                        return {"status": "fields_not_found", "url": str(page.url)}
-                    if not outcome["submitted"]:
-                        return {"status": "filled", "user": username}
-                    accepted = _credentials_accepted(page)
-
-                if not _submit_expired(page, navigations, accepted):
-                    break
-                # session_timeout.do is not a verdict on the password: the form
-                # was thrown away unread. Not counted as a refusal.
-                logger.info(
-                    "Debug window auto-login: the submit was answered with "
-                    "session_timeout.do (attempt %d)",
-                    attempt,
-                )
-                if (
-                    attempt > _EXPIRED_RETRIES
-                    or not _settle(page)
-                    or not _wait_for_login_form(page)
-                ):
+        attempt = 0
+        while True:
+            attempt += 1
+            step_one = _ifl_identifier_step(_login_targets(page))
+            if step_one is not None:
+                if not _submit_ifl_identifier(step_one, username):
                     release_attempt(marker_path)
-                    return {"status": "expired", "user": username, "url": str(page.url)}
+                    return {"status": "fields_not_found", "url": str(page.url)}
+                step = _await_ifl_password_step(page, state.instance_host)
+                if step != "ready":
+                    # Only the username went anywhere: nothing was refused,
+                    # so the attempt is handed back.
+                    release_attempt(marker_path)
+                    return {
+                        "status": f"identifier_{step}",
+                        "user": username,
+                        "url": str(page.url),
+                    }
+                if not _settle(page):
+                    release_attempt(marker_path)
+                    return {"status": "not_settled", "url": str(page.url)}
 
-            if accepted is None:
-                return {"status": "unverified", "user": username, "via": outcome["via"]}
-            if not accepted:
-                return {"status": "rejected", "user": username, "url": str(page.url)}
-            release_attempt(marker_path)
-            return {"status": "submitted", "user": username, "via": outcome["via"]}
+            with _Navigations(page) as navigations:
+                outcome = _fill_and_submit(page, username, password)
+                if not outcome["filled"]:
+                    return {"status": "fields_not_found", "url": str(page.url)}
+                if not outcome["submitted"]:
+                    return {"status": "filled", "user": username}
+                accepted = _credentials_accepted(page)
+
+            if not _submit_expired(page, navigations, accepted):
+                break
+            # session_timeout.do is not a verdict on the password: the form
+            # was thrown away unread. Not counted as a refusal.
+            logger.info(
+                "Debug window auto-login: the submit was answered with "
+                "session_timeout.do (attempt %d)",
+                attempt,
+            )
+            if attempt > _EXPIRED_RETRIES or not _settle(page) or not _wait_for_login_form(page):
+                release_attempt(marker_path)
+                return {"status": "expired", "user": username, "url": str(page.url)}
+
+        if accepted is None:
+            return {"status": "unverified", "user": username, "via": outcome["via"]}
+        if not accepted:
+            return {"status": "rejected", "user": username, "url": str(page.url)}
+        release_attempt(marker_path)
+        return {"status": "submitted", "user": username, "via": outcome["via"]}
 
     try:
         return run_off_loop(_work, timeout_s=LOGIN_TIMEOUT_S)
@@ -824,7 +885,13 @@ def _auto_login_sso(
             )
             if page is None:
                 return {"status": refusal}
-            return _sso_sign_in(page, state, user=user, locator=locator, marker_path=marker_path)
+            cleared = _clear_dialog(page)
+            if cleared.get("status"):
+                return {**cleared, "mode": "sso"}
+            out = _sso_sign_in(page, state, user=user, locator=locator, marker_path=marker_path)
+            if cleared.get("dialog"):
+                out["dialog"] = cleared["dialog"]
+            return out
 
     try:
         return run_off_loop(_work, timeout_s=LOGIN_TIMEOUT_S)
@@ -1082,6 +1149,19 @@ def describe(result: Dict[str, Any]) -> Optional[str]:
             f"Submitted the credentials for '{result.get('user')}', but the instance answered "
             "with session_timeout.do (the login page had expired). It did not say the password "
             "is wrong. Sign in in the window."
+        )
+    if status == "dialog_open":
+        return (
+            f"A {result.get('type')} dialog opened in the window "
+            f"({result.get('message')!r}) and the page is not running scripts, so no "
+            "password was typed. "
+            "Answer it in the window, then call open_debug_window again."
+        )
+    if status == "page_blocked":
+        return (
+            f"The page ran no script for {int(PAGE_SETTLE_S)} s (a dialog open in the window "
+            "does this), so no password was typed. Look at the window, then call "
+            "open_debug_window again."
         )
     if status == "not_settled":
         return (
