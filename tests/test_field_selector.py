@@ -203,3 +203,72 @@ def test_a_css_selector_never_opens_a_tab(tabbed):
     assert "field" not in step
     with pytest.raises(actions.ActionError):
         actions._run_step(tabbed, step, 1)
+
+
+# The shape of the logged miss: a label span the row takes clicks for
+# (pointer-events:none), and an unrelated overlay that must never be clicked.
+COVERED = """<!doctype html><html><body>
+<ul><li id="row" onclick="window.picked='row'" style="padding:8px">
+  <span id="label" style="pointer-events:none">M.App</span></li></ul>
+<button id="under" onclick="window.picked='under'" style="position:absolute;top:200px;left:10px">Go</button>
+<div id="veil" onclick="window.veiled=true"
+  style="position:absolute;top:180px;left:0;width:400px;height:80px"></div>
+</body></html>"""
+
+
+@pytest.fixture()
+def covered(page) -> Any:
+    page.set_content(COVERED)
+    page.evaluate("() => { window.picked = null; window.veiled = null; }")
+    yield page
+    page.set_content(FORM)
+
+
+def test_a_click_its_container_takes_lands_on_the_container(covered):
+    (step,) = actions.normalize([{"action": "click", "selector": "#label", "timeout_ms": 500}])
+    out = actions._run_step(covered, step, 1)
+    assert "<li" in out["clicked_container"]
+    assert covered.evaluate("window.picked") == "row"
+
+
+def test_an_unrelated_overlay_is_never_clicked_through(covered):
+    (step,) = actions.normalize([{"action": "click", "selector": "#under", "timeout_ms": 500}])
+    with pytest.raises(actions.ActionError, match="covers it"):
+        actions._run_step(covered, step, 1)
+    assert covered.evaluate("window.veiled") is None
+    assert covered.evaluate("window.picked") is None  # nor the button under it
+
+
+# A classic checkbox as measured on PDI: the input sits under its own label.
+CHECKBOX = """<!doctype html><html><body>
+<div style="position:relative;width:200px;height:30px">
+<input id="ni.incident.knowledge" type="checkbox" style="position:absolute;left:0;top:0">
+<label id="label.ni.incident.knowledge" for="ni.incident.knowledge"
+  style="position:absolute;left:0;top:0;width:200px;height:30px">Knowledge</label>
+</div></body></html>"""
+
+
+@pytest.fixture()
+def boxed(page) -> Any:
+    page.set_content(CHECKBOX)
+    yield page
+    page.set_content(FORM)
+
+
+def test_a_checkbox_under_its_own_label_is_checked_through_the_label(boxed):
+    (step,) = actions.normalize(
+        [{"action": "check", "selector": "field=knowledge", "timeout_ms": 500}]
+    )
+    out = actions._run_step(boxed, step, 1)
+    assert "clicked_label" in out
+    assert boxed.is_checked('[id="ni.incident.knowledge"]')
+    (again,) = actions.normalize(
+        [{"action": "check", "selector": "field=knowledge", "timeout_ms": 500}]
+    )
+    actions._run_step(boxed, again, 1)  # already checked: Playwright clicks nothing
+    assert boxed.is_checked('[id="ni.incident.knowledge"]')
+    (off,) = actions.normalize(
+        [{"action": "uncheck", "selector": "field=knowledge", "timeout_ms": 500}]
+    )
+    actions._run_step(boxed, off, 1)
+    assert not boxed.is_checked('[id="ni.incident.knowledge"]')

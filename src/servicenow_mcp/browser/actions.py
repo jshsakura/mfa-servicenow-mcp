@@ -623,6 +623,91 @@ def _cover_of(message: str) -> str:
     return found[-1][:160] if found else ""
 
 
+# What is on top of the element's centre, related to it: "self", "child" (the
+# element's own descendant: the event bubbles through the element, so it is the
+# same click), "container" (an ancestor that takes the pointer for it — a text
+# span inside a clickable <li>), or "other" (a backdrop, an unrelated overlay).
+# Walks shadow roots, since `contains` stops at each one.
+_COVER_RELATION_JS = r"""
+(el) => {
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const root = el.getRootNode();
+  let hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
+  while (hit && hit.shadowRoot) {
+    const deeper = hit.shadowRoot.elementFromPoint(x, y);
+    if (!deeper || deeper === hit) break;
+    hit = deeper;
+  }
+  if (!hit) return {relation: 'other'};
+  const within = (outer, inner) => {
+    for (let n = inner; n; n = n.parentNode || n.host) if (n === outer) return true;
+    return false;
+  };
+  const tag = '<' + hit.tagName.toLowerCase() + (hit.id ? ' id="' + hit.id + '"' : '') + '>';
+  if (hit === el) return {relation: 'self', tag};
+  if (within(el, hit)) return {relation: 'child', tag};
+  // A control's own <label>: clicking it activates the control (HTML), and a
+  // classic checkbox is drawn by its label, which sits on top of the input.
+  if ([...(el.labels || [])].some(l => within(l, hit))) return {relation: 'label', tag};
+  if (within(hit, el)) return {relation: 'container', tag};
+  return {relation: 'other', tag};
+}
+"""
+
+
+def _click_through_own_cover(
+    locator: Any, message: str, checked: Optional[bool] = None
+) -> Optional[Dict[str, Any]]:
+    """Click where a user would, when what covers the element is part of it.
+
+    A user's click lands on whatever is on top. When that is the element's own
+    child, the click reaches the element anyway; when it is its container (a
+    label span with pointer-events:none inside a clickable row), the container
+    is what any user's click there reaches. Either way the same point is
+    clicked, through the real mouse, and the step says which element took it.
+    The control's own <label> (a classic checkbox is drawn by it) activates
+    the control by definition. With ``checked`` (check/uncheck) the state is
+    read back, and a box left in the wrong state is None: the error stands.
+    Anything else on top — a backdrop, an unrelated overlay — is not clicked
+    through: None, and the original error stands.
+    """
+    if "intercepts pointer events" not in (message or "").lower():
+        return None
+    try:
+        found = locator.evaluate(_COVER_RELATION_JS)
+    except Exception as exc:  # noqa: BLE001 - unread relation decides nothing
+        logger.debug("Could not read what covers the element: %s", exc)
+        return None
+    relation = (found or {}).get("relation")
+    if relation not in ("child", "container", "label"):
+        return None
+    if checked is not None and relation == "container":
+        # A container is not proven to toggle the box; only its label is.
+        return None
+    try:
+        if checked is not None and bool(locator.is_checked()) == checked:
+            return {"already": "checked" if checked else "unchecked"}
+        locator.click(force=True, timeout=3000)
+        if checked is not None and bool(locator.is_checked()) != checked:
+            return None
+    except Exception as exc:  # noqa: BLE001 - the original error stands
+        logger.debug("Click through own cover failed: %s", exc)
+        return None
+    tag = str(found.get("tag") or "")
+    if relation == "label":
+        return {"clicked_label": f"{tag}, the control's own label, draws it; clicked it"}
+    if relation == "child":
+        return {"clicked_through": f"{tag}, the element's own child, was on top; same click"}
+    return {
+        "clicked_container": (
+            f"{tag} contains the element and takes its clicks; clicked there, as a user "
+            "would. Check the result if the element had a handler of its own."
+        )
+    }
+
+
 def _text_of_selector(selector: str) -> str:
     found = _TEXT_IN_SELECTOR.search(selector or "") or _ATTR_IN_SELECTOR.search(selector or "")
     if not found:
@@ -1558,7 +1643,15 @@ def _run_step(
 
     try:
         if name == "click":
-            locator.click(timeout=timeout_ms)
+            try:
+                locator.click(timeout=timeout_ms)
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 - re-raised below unless it is a cover of its own
+                through = _click_through_own_cover(locator, str(exc))
+                if through is None:
+                    raise
+                notes.update(through)
         elif name == "double_click":
             locator.dblclick(timeout=timeout_ms)
         elif name == "fill":
@@ -1574,10 +1667,15 @@ def _run_step(
             check = step.get("file_check") or check_upload_file(step["value"] or "", index)
             locator.set_input_files(check["file"], timeout=timeout_ms)
             notes["uploaded"] = check
-        elif name == "check":
-            locator.check(timeout=timeout_ms)
-        elif name == "uncheck":
-            locator.uncheck(timeout=timeout_ms)
+        elif name in ("check", "uncheck"):
+            want = name == "check"
+            try:
+                (locator.check if want else locator.uncheck)(timeout=timeout_ms)
+            except Exception as exc:  # noqa: BLE001 - re-raised below unless its label covers it
+                through = _click_through_own_cover(locator, str(exc), checked=want)
+                if through is None:
+                    raise
+                notes.update(through)
         elif name == "hover":
             locator.hover(timeout=timeout_ms)
         elif name == "focus":
