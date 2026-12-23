@@ -708,6 +708,23 @@ def _click_through_own_cover(
     }
 
 
+def _landed_before_timeout(message: str, action: str) -> Optional[Dict[str, Any]]:
+    """A click that was delivered, then timed out waiting on its own navigation.
+
+    Playwright logs "<action> action done" only after the mouse events went to
+    the element and the hit-target check passed; what it does next is wait for
+    the main-frame navigation the click started. A classic form submit starts
+    one that is replaced before it commits, so that wait ran out every time
+    (8 of 8, the record saved each time) and a submit that worked was reported
+    as a click that failed. The click is ok; where the page went is read by
+    the settle after the step.
+    """
+    text = message or ""
+    if "Timeout" not in text or f"{action} action done" not in text:
+        return None
+    return {"navigating": "clicked; the page was still navigating when the step's wait ended"}
+
+
 def _text_of_selector(selector: str) -> str:
     found = _TEXT_IN_SELECTOR.search(selector or "") or _ATTR_IN_SELECTOR.search(selector or "")
     if not found:
@@ -1648,12 +1665,20 @@ def _run_step(
             except (
                 Exception
             ) as exc:  # noqa: BLE001 - re-raised below unless it is a cover of its own
-                through = _click_through_own_cover(locator, str(exc))
-                if through is None:
+                took = _landed_before_timeout(str(exc), "click") or (
+                    _click_through_own_cover(locator, str(exc))
+                )
+                if took is None:
                     raise
-                notes.update(through)
+                notes.update(took)
         elif name == "double_click":
-            locator.dblclick(timeout=timeout_ms)
+            try:
+                locator.dblclick(timeout=timeout_ms)
+            except Exception as exc:  # noqa: BLE001 - re-raised unless it was delivered
+                took = _landed_before_timeout(str(exc), "dblclick")
+                if took is None:
+                    raise
+                notes.update(took)
         elif name == "fill":
             locator.fill(step["value"], timeout=timeout_ms)
         elif name == "select":

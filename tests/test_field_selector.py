@@ -272,3 +272,39 @@ def test_a_checkbox_under_its_own_label_is_checked_through_the_label(boxed):
     )
     actions._run_step(boxed, off, 1)
     assert not boxed.is_checked('[id="ni.incident.knowledge"]')
+
+
+def test_a_click_delivered_before_its_navigation_wait_ran_out_is_ok(page):
+    import socket
+
+    # A server that accepts and never answers: the navigation the click starts
+    # is requested and never commits, which is what the step's wait runs out on.
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(1)
+    port = silent.getsockname()[1]
+    tab = page.context.browser.new_page()
+    try:
+        tab.set_content(
+            f"<button id='go' onclick=\"location.href = 'http://127.0.0.1:{port}/'\">"
+            "Submit</button><button id='off' disabled>Off</button>"
+        )
+        # Never delivered is still a failure: nothing was clicked.
+        (off,) = actions.normalize([{"action": "click", "selector": "#off", "timeout_ms": 500}])
+        with pytest.raises(actions.ActionError):
+            actions._run_step(tab, off, 1)
+        (step,) = actions.normalize([{"action": "click", "selector": "#go", "timeout_ms": 1500}])
+        out = actions._run_step(tab, step, 2)
+        assert "navigating" in out
+    finally:
+        silent.close()  # the held navigation fails, so the tab can close
+        tab.close()
+
+
+def test_only_a_logged_delivery_counts_as_landed():
+    landed = actions._landed_before_timeout
+    log = "Locator.click: Timeout 5000ms exceeded.\nCall log:\n  - performing click action\n"
+    assert landed(log, "click") is None
+    assert landed(log + "  - click action done\n", "click")
+    assert landed("Locator.click: Error\n  - click action done", "click") is None
+    assert landed(log + "  - click action done\n", "dblclick") is None

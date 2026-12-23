@@ -169,6 +169,8 @@ def test_an_unelevated_session_gets_a_named_refusal(world):
     out = create(confirm_acl="u_widget_log:read")
     assert out["error"] == "ELEVATION_REQUIRED"
     assert "Nothing was written" in out["message"]
+    # Which session: elevating in a debug window does not reach an API write.
+    assert "a debug window is a separate session" in out["message"]
 
 
 def test_update_replaces_the_role_set(world):

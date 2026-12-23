@@ -204,14 +204,16 @@ def _strict(config, auth_manager) -> Optional[bool]:
 def _elevation_refusal(detail: str, wrote: List[str]) -> Dict[str, Any]:
     return _fail(
         "The instance refused the ACL write: changing access controls here needs the "
-        "security_admin role elevated in this session ("
-        f"{_STRICT_PROPERTY}). "
+        "security_admin role elevated in the session that writes ("
+        f"{_STRICT_PROPERTY}). This tool writes with the server's API session; a debug "
+        "window is a separate session, so elevating there does not reach this write. "
         + (
             f"Already written before the refusal: {', '.join(wrote)}. "
             if wrote
             else "Nothing was written. "
         )
-        + "Tell the user; this tool does not elevate roles.",
+        + "Tell the user; this tool does not elevate roles. In a debug window where the "
+        "user has elevated, the same change can be made on the ACL form.",
         error="ELEVATION_REQUIRED",
         detail=detail,
     )
