@@ -6543,7 +6543,9 @@ def test_screen_brief_keeps_messages_buttons_and_form_identity(monkeypatch, tmp_
             "new_record": False,
         },
     }
-    assert result["page_state"] == {"focused": "x"} and (result["steps"] or result["ok_steps"])
+    assert result["page_state"] == {"focused": "x"} and (
+        result.get("steps") or result.get("ok_steps")
+    )
     # The caller did not see the fields, so a later full read must not diff
     # against them.
     assert seen["screen_baseline"] is False
@@ -6552,7 +6554,9 @@ def test_screen_brief_keeps_messages_buttons_and_form_identity(monkeypatch, tmp_
 def test_screen_none_omits_it_but_keeps_steps_and_page_state(monkeypatch, tmp_path):
     result, seen = _act_with_screen(monkeypatch, tmp_path, screen="none")
     assert "screen" not in result
-    assert result["page_state"] == {"focused": "x"} and (result["steps"] or result["ok_steps"])
+    assert result["page_state"] == {"focused": "x"} and (
+        result.get("steps") or result.get("ok_steps")
+    )
     assert seen["screen_baseline"] is False
 
 
@@ -6621,3 +6625,8 @@ def test_a_clean_read_omits_the_artifacts_path_but_still_writes_it(tmp_path):
 
     assert "artifacts" not in result
     assert list((tmp_path / "art").glob("events-*.json"))
+
+
+def test_all_plain_steps_fold_into_ok_steps():
+    block = tools._steps_block([{"step": 1, "action": "click", "ok": True, "ms": 3}])
+    assert block == {"steps": [], "ok_steps": "1"}
