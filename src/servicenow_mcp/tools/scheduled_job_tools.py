@@ -113,7 +113,7 @@ class ManageScheduledJobParams(BaseModel):
 @register_tool(
     name="manage_scheduled_job",
     params=ManageScheduledJobParams,
-    description="Scheduled job schedule (sysauto_script): active, run type/time/day/interval, run-as + next run. Not the script.",
+    description="Scheduled job schedule (sysauto_script): active, run type/time/day/interval, run-as + next run. Script body: manage_portal_component update_code, table=sysauto_script.",
     serialization="raw_dict",
     return_type=Dict[str, Any],
 )

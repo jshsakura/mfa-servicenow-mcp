@@ -300,7 +300,7 @@ The **R/W** column is the tool's full capability when unrestricted. A package sh
 
 | Tool | R/W | Description | Packages |
 |------|-----|-------------|----------|
-| `manage_scheduled_job` | R/W | Scheduled job schedule (sysauto_script): active, run type/time/day/interval, run-as + next run. Not the script. | portal_developer, platform_developer, scripting, full |
+| `manage_scheduled_job` | R/W | Scheduled job schedule (sysauto_script): active, run type/time/day/interval, run-as + next run. Script body: manage_p... | portal_developer, platform_developer, scripting, full |
 
 ### Script Include (1)
 
