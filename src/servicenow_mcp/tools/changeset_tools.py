@@ -59,11 +59,12 @@ class ManageChangesetParams(BaseModel):
       scan:     changeset_id (the Update Set Scan alone, nothing completed)
       move_file:   changeset_id, entry_ids, target_changeset_id
       remove_file: changeset_id, entry_ids, confirm_remove
+      set_parent:  changeset_id (the parent), child_ids
     """
 
-    action: Literal["get", "create", "update", "commit", "scan", "move_file", "remove_file"] = (
-        Field(...)
-    )
+    action: Literal[
+        "get", "create", "update", "commit", "scan", "move_file", "remove_file", "set_parent"
+    ] = Field(...)
     changeset_id: Optional[str] = Field(
         default=None, description="Update set sys_id. For move_file/remove_file, the source set."
     )
@@ -79,6 +80,13 @@ class ManageChangesetParams(BaseModel):
     confirm_remove: Optional[str] = Field(
         default=None,
         description="remove_file: the source update set's name, after the user agrees.",
+    )
+    child_ids: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "set_parent: update set sys_ids to put under changeset_id, "
+            f"max {_cs_svc.MAX_PARENT_BATCH}."
+        ),
     )
     confirm_other_author: Optional[str] = Field(
         default=None,
@@ -146,6 +154,22 @@ class ManageChangesetParams(BaseModel):
         elif self.action in ("commit", "scan"):
             if not self.changeset_id:
                 raise ValueError(f"changeset_id is required for action='{self.action}'")
+        elif self.action == "set_parent":
+            if not self.changeset_id:
+                raise ValueError("changeset_id (the parent set) is required for 'set_parent'")
+            kids = [str(i).strip().lower() for i in (self.child_ids or []) if str(i).strip()]
+            if not kids:
+                raise ValueError("child_ids is required for 'set_parent': update set sys_ids")
+            bad = [i for i in kids if not _SYS_ID_RE.match(i)]
+            if bad:
+                raise ValueError(
+                    "child_ids must be 32-character sys_ids, not names: " + ", ".join(bad[:5])
+                )
+            self.child_ids = list(dict.fromkeys(kids))
+            if len(self.child_ids) > _cs_svc.MAX_PARENT_BATCH:
+                raise ValueError(
+                    f"at most {_cs_svc.MAX_PARENT_BATCH} sets per call; split the batch"
+                )
         elif self.action in ("move_file", "remove_file"):
             if not self.changeset_id:
                 raise ValueError(f"changeset_id (the source set) is required for '{self.action}'")
@@ -179,7 +203,8 @@ class ManageChangesetParams(BaseModel):
     params=ManageChangesetParams,
     description=(
         "Get/create/update/scan/commit an update set (table: sys_update_set). commit scans first. "
-        "move_file/remove_file take wrong entries out; dry_run=true first."
+        "move_file/remove_file take wrong entries out; set_parent batches sets under a parent. "
+        "dry_run=true first."
     ),
     serialization="raw_dict",
     return_type=Dict[str, Any],
@@ -247,6 +272,17 @@ def manage_changeset(
             commit_message=params.commit_message,
             confirm_other_author=params.confirm_other_author,
             confirm_scan=params.confirm_scan,
+            dry_run=params.dry_run,
+        )
+    if params.action == "set_parent":
+        assert params.changeset_id is not None
+        assert params.child_ids is not None
+        return _cs_svc.set_parent(
+            config,
+            auth_manager,
+            parent_id=params.changeset_id.strip().lower(),
+            child_ids=params.child_ids,
+            confirm_other_author=params.confirm_other_author,
             dry_run=params.dry_run,
         )
     # move_file / remove_file

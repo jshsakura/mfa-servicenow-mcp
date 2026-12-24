@@ -1424,3 +1424,219 @@ def change_entries(
         **({"session_restores": switches} if len(switches) > 1 else {}),
         **preview,
     }
+
+
+# ---------------------------------------------------------------------------
+# set_parent: batch update sets under one parent
+# ---------------------------------------------------------------------------
+
+MAX_PARENT_BATCH = 200
+_CHILD_FIELDS = (
+    "sys_id,name,state,application,application.name,sys_created_by,parent,base_update_set"
+)
+_READ_CHUNK = 50
+
+
+def _read_sets(
+    config: ServerConfig, auth_manager: AuthManager, ids: List[str]
+) -> Dict[str, Dict[str, Any]]:
+    found: Dict[str, Dict[str, Any]] = {}
+    for start in range(0, len(ids), _READ_CHUNK):
+        chunk = ids[start : start + _READ_CHUNK]
+        rows, _ = sn_query_page(
+            config,
+            auth_manager,
+            table="sys_update_set",
+            query="sys_idIN" + ",".join(chunk),
+            fields=_CHILD_FIELDS,
+            limit=len(chunk) + 1,
+            offset=0,
+            fail_silently=False,
+        )
+        for row in rows:
+            found[_ref_value(row.get("sys_id"))] = row
+    return found
+
+
+def _patch_parent(
+    config: ServerConfig, auth_manager: AuthManager, child_id: str, parent_id: str
+) -> Dict[str, Any]:
+    """One child's write, judged by what the server stored, not by its 200."""
+    url = f"{config.api_url}/table/sys_update_set/{child_id}"
+    headers = auth_manager.get_headers()
+    headers["Content-Type"] = "application/json"
+    try:
+        response = auth_manager.make_request(
+            "PATCH", url, json={"parent": parent_id}, headers=headers
+        )
+        response.raise_for_status()
+        record = (response.json() or {}).get("result") or {}
+    except Exception as exc:  # noqa: BLE001 - reported per set, the batch goes on
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        return {"ok": False, "why": f"HTTP {status}" if status else str(exc)[:200]}
+    stored = _ref_value(record.get("parent"))
+    if stored != parent_id:
+        return {"ok": False, "why": f"answered 200 but stored parent={stored or 'empty'}"}
+    return {"ok": True, "base_update_set": _ref_value(record.get("base_update_set"))}
+
+
+def set_parent(
+    config: ServerConfig,
+    auth_manager: AuthManager,
+    *,
+    parent_id: str,
+    child_ids: List[str],
+    confirm_other_author: Optional[str] = None,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Put update sets under one parent set (an update set batch)."""
+    from servicenow_mcp.tools.sn_api import _authenticated_user
+
+    ids = list(dict.fromkeys(child_ids))
+    invalidate_query_cache(table="sys_update_set")
+    try:
+        sets = _read_sets(config, auth_manager, [parent_id, *ids])
+    except Exception as exc:
+        return _refuse(f"Could not read the update sets, so nothing was changed: {exc}")
+    parent = sets.get(parent_id)
+    if not parent:
+        return _refuse(f"Parent update set {parent_id} was not found. Nothing was changed.")
+    missing = [i for i in ids if i not in sets]
+    if missing:
+        return _refuse(
+            "These update sets were not found, so the whole batch was refused: "
+            + ", ".join(missing),
+            missing=missing,
+        )
+    if parent_id in ids:
+        return _refuse("The parent is also in child_ids; a set cannot be its own parent.")
+    above = _ref_value(parent.get("parent"))
+    if above in ids:
+        return _refuse(
+            f"'{parent.get('name')}' is itself a child of {above}, which is in child_ids: "
+            "that would make a loop. Nothing was changed.",
+        )
+
+    already = [i for i in ids if _ref_value(sets[i].get("parent")) == parent_id]
+    todo = [i for i in ids if i not in already]
+    me = _authenticated_user(config, auth_manager, allow_live=True)
+    others = sorted(
+        {
+            str(sets[i].get("sys_created_by") or "").strip() or _UNKNOWN_AUTHOR
+            for i in todo
+            if me is None or str(sets[i].get("sys_created_by") or "").strip().lower() != me.lower()
+        },
+        key=str.lower,
+    )
+    columns = ["sys_id", "name", "state", "application", "created_by", "current_parent"]
+    rows = [
+        [
+            i,
+            str(sets[i].get("name") or ""),
+            str(sets[i].get("state") or ""),
+            str(sets[i].get("application.name") or _ref_value(sets[i].get("application"))),
+            str(sets[i].get("sys_created_by") or ""),
+            _ref_value(sets[i].get("parent")),
+        ]
+        for i in todo
+    ]
+    preview: Dict[str, Any] = {
+        "action": "set_parent",
+        "parent": {
+            "sys_id": parent_id,
+            "name": parent.get("name"),
+            "state": parent.get("state"),
+        },
+        "to_change": len(todo),
+        "already_under_parent": len(already),
+        "moving_from_another_parent": sum(1 for r in rows if r[5]),
+        "sets": {"columns": columns, "data": rows},
+    }
+    problems: List[str] = []
+    if others:
+        preview["approvals"] = {"confirm_other_author": ",".join(others)}
+        if any(a.lower() not in _approved_names(confirm_other_author) for a in others):
+            problems.append(
+                (
+                    "Your own user could not be confirmed, so no author can be treated as you. "
+                    if me is None
+                    else ""
+                )
+                + "Some of these sets were created by "
+                + ", ".join(repr(a) for a in others)
+                + ". Ask the user, then pass confirm_other_author='"
+                + ",".join(others)
+                + "'."
+            )
+    if dry_run or not todo:
+        return {
+            "success": True,
+            "dry_run": dry_run,
+            "written": False,
+            "message": (
+                "Nothing to change: every set is already under this parent."
+                if not todo
+                else "dry_run: nothing was written. Show the user the sets below."
+            ),
+            **preview,
+            **({"needs": problems} if problems else {}),
+        }
+    if problems:
+        return _refuse(" ".join(problems), **preview)
+
+    # One app switch per application, not per set: a cross-app write to a set
+    # is refused (measured on state), and 180 sets must not mean 360 switches.
+    by_app: Dict[str, List[str]] = {}
+    for i in todo:
+        by_app.setdefault(_ref_value(sets[i].get("application")), []).append(i)
+    done: List[str] = []
+    failed: List[Dict[str, str]] = []
+    bases: Dict[str, int] = {}
+    session_notes: List[Dict[str, Any]] = []
+    for app, members in by_app.items():
+        entered = _enter_set_app(config, auth_manager, members[0], app or None, "these sets")
+        if "refusal" in entered:
+            failed += [
+                {"sys_id": i, "name": str(sets[i].get("name") or ""), "why": "app switch failed"}
+                for i in members
+            ]
+            session_notes.append(entered["refusal"])
+            continue
+        for i in members:
+            out = _patch_parent(config, auth_manager, i, parent_id)
+            if out["ok"]:
+                done.append(i)
+                base = out["base_update_set"] or "empty"
+                bases[base] = bases.get(base, 0) + 1
+            else:
+                failed.append(
+                    {"sys_id": i, "name": str(sets[i].get("name") or ""), "why": out["why"]}
+                )
+        if entered.get("switched"):
+            left = _leave_set_app(config, auth_manager, entered)
+            if left.get("restored") is not True:
+                session_notes.append(left)
+    invalidate_query_cache(table="sys_update_set")
+    result: Dict[str, Any] = {
+        "success": not failed,
+        "written": bool(done),
+        "message": (
+            f"{len(done)} of {len(todo)} update sets now have parent '{parent.get('name')}'"
+            + (f"; {len(failed)} did not (see failed)." if failed else ".")
+        ),
+        "parent": preview["parent"],
+        "changed": len(done),
+        "already_under_parent": len(already),
+        # Read from each write's own response: what the server stored as the
+        # batch root, counted by value. Nothing here is inferred.
+        "base_update_set_stored": bases,
+    }
+    if failed:
+        result["failed"] = failed
+        result["next"] = [
+            "Retry only the failed sys_ids: manage_changeset(action='set_parent', "
+            f"changeset_id='{parent_id}', child_ids=[...failed...])"
+        ]
+    if session_notes:
+        result["session"] = session_notes
+    return result
