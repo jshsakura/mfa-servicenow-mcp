@@ -313,3 +313,30 @@ def test_a_dialog_only_the_person_can_answer_is_brought_in_front_of_them():
     page.bring_to_front = lambda: setattr(page, "fronted", page.fronted + 1)
     assert _clear_dialog(page)["status"] == "dialog_open"
     assert page.fronted == 1
+
+
+def test_the_session_timeout_confirm_is_accepted_so_the_login_goes_on():
+    from servicenow_mcp.browser.login import _clear_dialog
+
+    class _Held(_FakePage):
+        url = "https://test.service-now.com/session_timeout.do"
+
+        def wait_for_function(self, _expr, timeout=0):
+            self.asked.append(timeout)
+            if not self.dialog.accepted:
+                raise _Timeout("blocked")
+
+    page = _Held([])
+    page.dialog = _FakeDialog("confirm")
+    page._mcp_held_dialog = page.dialog
+    out = _clear_dialog(page)
+    assert page.dialog.accepted == 1
+    assert out == {"dialog": {"type": "confirm", "message": "Hello"}}
+
+
+def test_a_confirm_on_any_other_page_is_still_the_persons():
+    from servicenow_mcp.browser.login import _clear_dialog
+
+    held = _FakeDialog("confirm")
+    out = _clear_dialog(_FakePage([False, False], held=held))
+    assert out["status"] == "dialog_open" and held.accepted == 0

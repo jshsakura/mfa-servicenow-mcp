@@ -714,8 +714,11 @@ def _clear_dialog(page: Any) -> Dict[str, Any]:
     """Before reading the login page: is a dialog holding it?
 
     An alert has one answer, so it is accepted and reported: it only stood
-    between the window and its sign-in. A confirm or prompt is the person's
-    question and is left alone; the login stops and says what is open.
+    between the window and its sign-in. So is the confirm the instance shows
+    on session_timeout.do, whose OK is "go to the login page" — judged by the
+    page's address, never by the (translated) wording. Any other confirm or
+    prompt is the person's question and is left alone; the login stops and
+    says what is open.
 
     A page with no dialog seen on it gets the same patience ``_settle`` would
     have given it, so a slow login page is still signed in.
@@ -725,7 +728,10 @@ def _clear_dialog(page: Any) -> Dict[str, Any]:
         return {}
     shown = {"type": held["type"], "message": held.get("message", "")}
     dialog = held.get("dialog")
-    if held["type"] == "alert" and dialog is not None:
+    ours = held["type"] == "alert" or (
+        held["type"] == "confirm" and _is_session_timeout(str(page.url))
+    )
+    if ours and dialog is not None:
         try:
             dialog.accept()
         except Exception as exc:  # noqa: BLE001 - answered by hand meanwhile
