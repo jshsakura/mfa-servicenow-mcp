@@ -305,6 +305,50 @@ class TestFieldChecks:
         )
         assert "tab_name" in out["message"]
 
+    @pytest.mark.parametrize(
+        "value, expect",
+        [
+            ("incident", None),
+            ("no_such_table", "no sys_db_object record with name='no_such_table'"),
+            ("aaaa1111bbbb2222cccc3333dddd0031", "not a sys_id: pass 'incident'"),
+        ],
+    )
+    def test_a_keyed_reference_takes_its_key_not_a_sys_id(self, cfg, value, expect):
+        # Measured: sys_number.category references sys_db_object with
+        # reference_key=name and the shipped rows hold the table NAME.
+        server = FakeServer(
+            _rows(
+                more=[
+                    (
+                        "sys_dictionary",
+                        _dict_row(
+                            "category",
+                            "reference",
+                            reference="sys_db_object",
+                            reference_key="name",
+                        ),
+                    ),
+                    (
+                        "sys_db_object",
+                        {"sys_id": "aaaa1111bbbb2222cccc3333dddd0031", "name": "incident"},
+                    ),
+                ]
+            )
+        )
+        out = _call(
+            server,
+            cfg,
+            action="create",
+            table=TABLE,
+            scope="x_myapp",
+            fields={**NEW_TAB, "category": value},
+        )
+        if expect is None:
+            assert out["success"] is True, out
+        else:
+            assert out["success"] is False and expect in out["message"]
+            assert server.writes == []
+
     @pytest.mark.parametrize("value, ok", [("incident", True), ("no_such_table", False)])
     def test_a_table_name_column_is_checked_against_the_tables(self, cfg, value, ok):
         # Measured: ticket_configuration.table is table_name with choice=1 and no

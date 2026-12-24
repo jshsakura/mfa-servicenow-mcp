@@ -365,7 +365,8 @@ def _dictionary(config, auth_manager, ancestry: List[str]) -> Dict[str, Dict[str
         auth_manager,
         "sys_dictionary",
         f"nameIN{','.join(ancestry)}^elementISNOTEMPTY",
-        "name,element,internal_type,reference,mandatory,default_value,choice,display,read_only",
+        "name,element,internal_type,reference,reference_key,mandatory,default_value,choice,"
+        "display,read_only",
         2000,
     )
     if not rows:
@@ -424,6 +425,31 @@ def _choices(config, auth_manager, ancestry: List[str], column: str) -> List[str
     return sorted({_raw(r.get("value")) for r in rows})
 
 
+def _keyed_reference(
+    config, auth_manager, column: str, target: str, key: str, value: str
+) -> Optional[str]:
+    """None when *value* is the key of a *target* row; else why not.
+
+    A reference whose dictionary row names a ``reference_key`` stores that
+    column's value, not a sys_id: sys_number.category holds the table NAME.
+    Demanding a sys_id there refused the right value and accepted a wrong one.
+    The match is compared here, not trusted to the query: a key column the
+    server does not know has its condition dropped and any row comes back.
+    """
+    rows = _read(config, auth_manager, target, f"{key}={value}", f"sys_id,{key}", 5)
+    if any(_raw(r.get(key)) == value for r in rows):
+        return None
+    if _SYS_ID.match(value):
+        by_id = _read(config, auth_manager, target, f"sys_id={value}", f"sys_id,{key}", 1)
+        stored = _raw(by_id[0].get(key)) if by_id else ""
+        if stored:
+            return (
+                f"{column} stores {target}.{key}, not a sys_id: pass '{stored}' "
+                f"(the {key} of {target} {value})."
+            )
+    return f"{column}: no {target} record with {key}='{value}'."
+
+
 def _check_fields(
     config, auth_manager, desc: Dict[str, Any], body: Dict[str, str], creating: bool
 ) -> Optional[str]:
@@ -477,6 +503,13 @@ def _check_fields(
             continue
         if d.get("internal_type") == "reference" and d.get("reference"):
             target = d["reference"]
+            if d.get("reference_key"):
+                problem = _keyed_reference(
+                    config, auth_manager, column, target, d["reference_key"], value
+                )
+                if problem:
+                    return problem
+                continue
             if not _SYS_ID.match(value):
                 return f"{column} references {target}: pass a sys_id, not '{value}'."
             if not _read(config, auth_manager, target, f"sys_id={value}", "sys_id", 1):
