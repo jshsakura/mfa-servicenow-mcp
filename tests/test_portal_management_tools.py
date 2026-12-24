@@ -624,6 +624,39 @@ class TestGetWidgetInstance:
         assert result["success"] is False
 
 
+class TestPageStylesheetSize:
+    @staticmethod
+    def _page(css):
+        return {
+            "success": True,
+            "results": [{"sys_id": "aaaa1111bbbb2222cccc3333dddd4444", "id": "pg", "css": css}],
+        }
+
+    @patch("servicenow_mcp.tools.portal_management_tools.sn_query")
+    def test_a_short_page_stylesheet_is_returned_inline(
+        self, mock_sn_query, mock_config, mock_auth_manager
+    ):
+        mock_sn_query.return_value = self._page(".a { color: red; }")
+        result = get_page(
+            mock_config, mock_auth_manager, GetPageParams(page_id="pg", include_layout=False)
+        )
+        assert result["page"]["css"] == ".a { color: red; }"
+
+    @patch("servicenow_mcp.tools.portal_management_tools.sn_query")
+    def test_a_long_page_stylesheet_is_named_with_its_size_and_the_call_that_reads_it(
+        self, mock_sn_query, mock_config, mock_auth_manager
+    ):
+        mock_sn_query.return_value = self._page(".a { color: red; }\n" * 400)
+        result = get_page(
+            mock_config, mock_auth_manager, GetPageParams(page_id="pg", include_layout=False)
+        )
+        css = result["page"]["css"]
+        assert css["withheld"] is True
+        assert css["lines"] == 400
+        assert "sys_id=aaaa1111bbbb2222cccc3333dddd4444" in css["get_all"]
+        assert "fields='css'" in css["get_all"]
+
+
 # ---------------------------------------------------------------------------
 # Param Validation Tests
 # ---------------------------------------------------------------------------

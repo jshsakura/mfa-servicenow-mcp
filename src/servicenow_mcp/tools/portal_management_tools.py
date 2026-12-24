@@ -397,7 +397,14 @@ def get_page(
             "internal": r.get("internal") == "true",
             "public": r.get("public") == "true",
             "draft": r.get("draft") == "true",
-            "css": r.get("css"),
+            # A page stylesheet can run to thousands of lines, and the question
+            # is usually the layout: a long one is named with its size and the
+            # call that reads it, the same as an instance's CSS in the layout.
+            "css": _inline_or_withheld(
+                r.get("css"),
+                f"sn_query(table='{PAGE_TABLE}', query='sys_id={r.get('sys_id')}', "
+                "fields='css', limit=1)",
+            ),
             "scope": r.get("sys_scope"),
         }
         if params.include_layout:

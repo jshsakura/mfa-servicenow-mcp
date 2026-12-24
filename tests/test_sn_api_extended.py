@@ -480,6 +480,44 @@ class TestSnSchema:
         assert result["count"] == 1
         assert result["fields"][0]["field"] == "number"
 
+    @staticmethod
+    def _two_columns():
+        auth = MagicMock()
+        auth.make_request.return_value = _mock_response(
+            {
+                "result": [
+                    {"element": "number", "column_label": "Number", "internal_type": "string"},
+                    {"element": "email", "column_label": "Email", "internal_type": "email"},
+                ]
+            }
+        )
+        return auth
+
+    def test_fields_returns_only_the_named_columns(self):
+        result = sn_schema(
+            _make_config(), self._two_columns(), SchemaParams(table="tbl_a", fields=" Email ")
+        )
+        assert result["count"] == 1
+        assert [f["field"] for f in result["fields"]] == ["email"]
+        assert "not_on_table" not in result
+
+    def test_a_named_column_this_table_does_not_define_is_listed_not_dropped(self):
+        result = sn_schema(
+            _make_config(),
+            self._two_columns(),
+            SchemaParams(table="tbl_b", fields="email,priority"),
+        )
+        assert [f["field"] for f in result["fields"]] == ["email"]
+        assert result["not_on_table"] == ["priority"]
+        assert "parent" in result["note"]
+
+    def test_a_narrowed_read_leaves_the_next_full_read_whole(self):
+        config, auth = _make_config(), self._two_columns()
+        sn_schema(config, auth, SchemaParams(table="tbl_c", fields="email"))
+        full = sn_schema(config, auth, SchemaParams(table="tbl_c"))
+        assert full["count"] == 2
+        assert "not_on_table" not in full
+
     def test_requests_raw_values_not_display_objects(self):
         # display_value=true wrapped internal_type/reference in {display_value,
         # link} objects — a ~110-char sys_glide_object URL per field (measured:

@@ -1300,6 +1300,9 @@ def _is_timeout(exc: Exception) -> bool:
 class SchemaParams(BaseModel):
     table: str = Field(..., description="Table name for schema lookup")
     limit: int = Field(default=500, description="Maximum schema rows (max 1000)")
+    fields: Optional[str] = Field(
+        default=None, description="Comma-separated column names to return (omit for all)"
+    )
 
 
 class DiscoverParams(BaseModel):
@@ -2611,6 +2614,32 @@ def sn_aggregate(
     return_type=Dict[str, Any],
 )
 def sn_schema(
+    config: ServerConfig, auth_manager: AuthManager, params: SchemaParams
+) -> Dict[str, Any]:
+    return _only_columns(_table_schema(config, auth_manager, params), params.fields)
+
+
+def _only_columns(result: Dict[str, Any], wanted: Optional[str]) -> Dict[str, Any]:
+    """Narrow a schema result to the named columns; the cached full result is not touched."""
+    names = [n.strip().lower() for n in (wanted or "").split(",") if n.strip()]
+    if not names or not result.get("success"):
+        return result
+    kept = [f for f in result.get("fields", []) if str(f.get("field", "")).lower() in names]
+    narrowed = {**result, "count": len(kept), "fields": kept}
+    have = {str(f.get("field", "")).lower() for f in kept}
+    missing = [n for n in names if n not in have]
+    if missing:
+        # Absent from this table's own rows is not "does not exist": a column
+        # defined on a parent table (incident.priority lives on task) is not listed here.
+        narrowed["not_on_table"] = missing
+        narrowed["note"] = (
+            "not_on_table: not defined on this table itself. A column inherited from a "
+            "parent table is listed under the parent (sn_discover shows the parent)."
+        )
+    return narrowed
+
+
+def _table_schema(
     config: ServerConfig, auth_manager: AuthManager, params: SchemaParams
 ) -> Dict[str, Any]:
     url = f"{config.instance_url}/api/now/table/sys_dictionary"
