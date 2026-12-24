@@ -855,6 +855,8 @@ def _delete_plan(config, auth_manager, params: ManageConfigRecordParams) -> Dict
         "success": True,
         "item": item,
         "scope": _raw(row.get("sys_scope")) or "global",
+        # Read before the delete: afterwards the row that names its entry is gone.
+        "update_name": _raw(row.get("sys_update_name")) or f"{table}_{rid}",
         "referrers": referrers,
         "token": _token(
             config.instance_url, "delete", [[rid, table, _raw(row.get("sys_mod_count"))]]
@@ -862,14 +864,14 @@ def _delete_plan(config, auth_manager, params: ManageConfigRecordParams) -> Dict
     }
 
 
-def _delete_captured(config, auth_manager, table: str, rid: str, expected_set_id: str):
+def _delete_captured(config, auth_manager, update_name: str, expected_set_id: str):
     """(set name, problem) for the DELETE entry this delete wrote."""
     try:
         rows = _read(
             config,
             auth_manager,
             "sys_update_xml",
-            f"name={table}_{rid}^action=DELETE^ORDERBYDESCsys_updated_on",
+            f"name={update_name}^action=DELETE^ORDERBYDESCsys_updated_on",
             "update_set,update_set.name",
             5,
         )
@@ -936,7 +938,7 @@ def _delete(config, auth_manager, params: ManageConfigRecordParams) -> Dict[str,
     except Exception as e:  # noqa: BLE001
         problems.append(f"could not read back ({e})")
     expected = str((gate.get("update_set_verified") or {}).get("sys_id") or "")
-    captured, capture_problem = _delete_captured(config, auth_manager, table, rid, expected)
+    captured, capture_problem = _delete_captured(config, auth_manager, p["update_name"], expected)
     if capture_problem:
         problems.append(capture_problem)
     return {

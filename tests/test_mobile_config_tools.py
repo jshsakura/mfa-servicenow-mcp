@@ -59,6 +59,9 @@ class FakeServer:
         return resp
 
 
+ENTRY_ID = "eeee5555aaaa1111bbbb2222cccc3333"
+
+
 @pytest.fixture
 def cfg():
     return ServerConfig(
@@ -107,6 +110,7 @@ def _call(
             table = url.split("/api/now/table/")[1].split("/")[0]
             server.tables.setdefault("sys_update_xml", []).append(
                 {
+                    "sys_id": ENTRY_ID,
                     "name": f"{table}_{row['sys_id']}",
                     "update_set": landed["sys_id"],
                     "update_set.name": landed["name"],
@@ -372,6 +376,50 @@ class TestUpdate:
         assert r["success"] and not r["complete"]
         assert r["update_set"] is None
         assert any("no sys_update_xml entry was written" in m for m in r["missing"])
+
+    def test_the_capture_is_found_under_the_records_own_update_name(self, cfg):
+        # A field label is captured as sys_documentation_<table>_<element>_<lang>,
+        # not <table>_<sys_id>; the lookup by sys_id called a captured write uncaptured.
+        rows = _rows()
+        rows[1][1]["sys_update_name"] = "sys_sg_data_item_tbl_a_col_b_en"
+        s = FakeServer(rows=rows)
+        s.tables["sys_update_xml"] = [
+            {
+                "sys_id": ENTRY_ID,
+                "name": "sys_sg_data_item_tbl_a_col_b_en",
+                "update_set": WORK_SET["sys_id"],
+                "update_set.name": WORK_SET["name"],
+                "sys_updated_on": "2026-12-02 10:59:59",
+            }
+        ]
+        r = _call(
+            s,
+            cfg,
+            captured_set=None,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"condition": "active=false"},
+        )
+        assert r["complete"] and r["update_set"] == WORK_SET["name"]
+        assert "next" not in r
+
+    def test_a_capture_in_another_set_names_the_call_that_moves_it(self, cfg):
+        other = {"sys_id": "ffff6666aaaa7777bbbb8888cccc9999", "name": "Other session"}
+        r = _call(
+            FakeServer(rows=_rows()),
+            cfg,
+            captured_set=other,
+            action="update",
+            table="sys_sg_data_item",
+            record_id=MINE_ID,
+            fields={"condition": "active=false"},
+        )
+        assert not r["complete"] and r["update_set"] == "Other session"
+        assert r["next"] == [
+            f"manage_changeset(action='move_file', changeset_id='{other['sys_id']}', "
+            f"entry_ids=['{ENTRY_ID}'], target_changeset_id='{WORK_SET['sys_id']}')"
+        ]
 
     def test_missing_record(self, cfg):
         s = FakeServer(rows=_rows())

@@ -235,43 +235,90 @@ def _gate_update_set(config, auth_manager, update_set: Optional[str], scope: str
     return extras
 
 
-def _captured_in(
-    config, auth_manager, table: str, sys_id: str, expected_set_id: str
-) -> Tuple[Optional[str], Optional[str]]:
-    """(update set name, problem) for the capture of THIS write.
+def _capture(config, auth_manager, table: str, sys_id: str, expected_set_id: str) -> Dict[str, Any]:
+    """Where THIS write was captured: ``{"name", "problem", "stray"}``.
 
     Proof is an entry stamped no earlier than the record's own write, in the set
     the gate verified. The newest entry alone was not: an entry left by last
     week's edit in another set read as "this write was captured there".
+
+    The entry is found by the record's own ``sys_update_name``. ``<table>_<sys_id>``
+    is only the common form: a field label is captured as
+    ``sys_documentation_<table>_<element>_<language>``, and looking that up by
+    sys_id found nothing and reported a captured write as uncaptured.
+
+    ``stray`` lists the entries of this write that sit in another set, so the
+    caller can name the call that moves them.
     """
     try:
-        record = _read(config, auth_manager, table, f"sys_id={sys_id}", "sys_updated_on", 1)
+        record = _read(
+            config, auth_manager, table, f"sys_id={sys_id}", "sys_updated_on,sys_update_name", 1
+        )
+        entry_name = (_raw(record[0].get("sys_update_name")) if record else "") or (
+            f"{table}_{sys_id}"
+        )
         rows = _read(
             config,
             auth_manager,
             "sys_update_xml",
-            f"name={table}_{sys_id}^ORDERBYDESCsys_updated_on",
-            "update_set,update_set.name,sys_updated_on",
+            f"name={entry_name}^ORDERBYDESCsys_updated_on",
+            "sys_id,update_set,update_set.name,sys_updated_on",
             10,
         )
     except Exception as e:  # noqa: BLE001
         logger.warning("Could not read sys_update_xml for %s %s: %s", table, sys_id, e)
-        return None, f"could not read the update set capture: {e}"
+        return {"name": None, "problem": f"could not read the update set capture: {e}"}
     written_at = _raw(record[0].get("sys_updated_on")) if record else ""
     if not written_at:
-        return (
-            None,
-            "could not read the record's sys_updated_on, so no capture is tied to this write",
-        )
+        return {
+            "name": None,
+            "problem": (
+                "could not read the record's sys_updated_on, so no capture is tied to this write"
+            ),
+        }
     # ServiceNow stamps are "YYYY-MM-DD HH:MM:SS" UTC: string order is time order.
     fresh = [r for r in rows if _raw(r.get("sys_updated_on")) >= written_at]
     if not fresh:
-        return None, "no sys_update_xml entry was written by this write"
+        return {
+            "name": None,
+            "problem": (
+                "no sys_update_xml entry was written by this write "
+                f"(looked for name={entry_name})"
+            ),
+        }
     for row in fresh:
         if expected_set_id and _raw(row.get("update_set")) == expected_set_id:
-            return _raw(row.get("update_set.name")), None
+            return {"name": _raw(row.get("update_set.name")), "problem": None}
     names = sorted({_raw(r.get("update_set.name")) or _raw(r.get("update_set")) for r in fresh})
-    return names[0], f"captured in {', '.join(names)}, not in the verified update set"
+    return {
+        "name": names[0],
+        "problem": f"captured in {', '.join(names)}, not in the verified update set",
+        "stray": [
+            {"entry": _raw(r.get("sys_id")), "set": _raw(r.get("update_set"))}
+            for r in fresh
+            if _raw(r.get("sys_id")) and _raw(r.get("update_set"))
+        ],
+    }
+
+
+def _captured_in(
+    config, auth_manager, table: str, sys_id: str, expected_set_id: str
+) -> Tuple[Optional[str], Optional[str]]:
+    """(update set name, problem) for the capture of THIS write."""
+    found = _capture(config, auth_manager, table, sys_id, expected_set_id)
+    return found["name"], found["problem"]
+
+
+def _move_calls(stray: List[Dict[str, str]], expected_set_id: str) -> List[str]:
+    """One move_file call per set that holds an entry of this write."""
+    by_set: Dict[str, List[str]] = {}
+    for item in stray:
+        by_set.setdefault(item["set"], []).append(item["entry"])
+    return [
+        f"manage_changeset(action='move_file', changeset_id='{source}', "
+        f"entry_ids={entries}, target_changeset_id='{expected_set_id}')"
+        for source, entries in by_set.items()
+    ]
 
 
 def _get(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str, Any]:
@@ -289,10 +336,15 @@ def _get(config, auth_manager, params: ManageMobileConfigParams) -> Dict[str, An
 def _write_result(config, auth_manager, table, sys_id, body, verb, extras) -> Dict[str, Any]:
     problems = _verify(config, auth_manager, table, sys_id, body)
     expected_set_id = str((extras.get("update_set_verified") or {}).get("sys_id") or "")
-    captured, capture_problem = _captured_in(config, auth_manager, table, sys_id, expected_set_id)
+    found = _capture(config, auth_manager, table, sys_id, expected_set_id)
+    captured, capture_problem = found["name"], found["problem"]
     if capture_problem:
         problems.append(capture_problem)
+    # Another session of the same account can switch the current set between
+    # this tool's switch and its write; the entry then sits in that set.
+    moves = _move_calls(found.get("stray") or [], expected_set_id) if expected_set_id else []
     return {
+        **({"next": moves} if moves else {}),
         "success": True,
         "complete": not problems,
         "message": (
