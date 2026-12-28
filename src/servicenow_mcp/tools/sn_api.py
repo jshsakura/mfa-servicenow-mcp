@@ -1337,7 +1337,8 @@ def _generate_query_hint(query: str, error_msg: str) -> Optional[str]:
         or "does not exist" in error_lower
     ):
         hints.append("The table may not exist — verify the name with sn_discover or sn_schema.")
-    if "timeout" in error_lower or "timed out" in error_lower:
+    # A login window that timed out is not a slow query: the error names its own fix.
+    if ("timeout" in error_lower or "timed out" in error_lower) and "login" not in error_lower:
         hints.append(
             "Request timed out. Try reducing limit, adding more specific filters, "
             "or querying by sys_id instead of name."

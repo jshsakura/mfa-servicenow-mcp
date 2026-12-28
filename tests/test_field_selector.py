@@ -274,6 +274,65 @@ def test_a_checkbox_under_its_own_label_is_checked_through_the_label(boxed):
     assert not boxed.is_checked('[id="ni.incident.knowledge"]')
 
 
+# The other classic layout: the field's own wrapper is what sits over the input.
+WRAPPED = """<!doctype html><html><body>
+<div class="form-field" style="position:relative;width:200px;height:30px">
+<input id="ni.incident.u_done" type="checkbox" {attrs}
+  style="position:absolute;left:0;top:0;pointer-events:none">
+</div>
+<input id="ni.incident.u_veiled" type="checkbox" style="position:absolute;left:0;top:100px">
+<div style="position:absolute;left:0;top:90px;width:300px;height:60px"></div>
+</body></html>"""
+
+
+def _tick(page, action, field):
+    (step,) = actions.normalize(
+        [{"action": action, "selector": f"field={field}", "timeout_ms": 500}]
+    )
+    return actions._run_step(page, step, 1)
+
+
+def test_a_checkbox_under_its_own_wrapper_is_ticked_with_space(page):
+    page.set_content(WRAPPED.format(attrs=""))
+    try:
+        assert "pressed_space" in _tick(page, "check", "u_done")
+        assert page.is_checked('[id="ni.incident.u_done"]')
+        assert _tick(page, "check", "u_done")["already"] == "checked"
+        assert "pressed_space" in _tick(page, "uncheck", "u_done")
+        assert not page.is_checked('[id="ni.incident.u_done"]')
+        # Something unrelated on top is not worked around by the keyboard.
+        with pytest.raises(actions.ActionError, match="covers it"):
+            _tick(page, "check", "u_veiled")
+        assert not page.is_checked('[id="ni.incident.u_veiled"]')
+    finally:
+        page.set_content(FORM)
+
+
+def test_a_disabled_box_under_its_wrapper_is_reported_not_called_ticked(page):
+    page.set_content(WRAPPED.format(attrs="disabled"))
+    try:
+        with pytest.raises(actions.ActionError, match="disabled"):
+            _tick(page, "check", "u_done")
+        assert not page.is_checked('[id="ni.incident.u_done"]')
+    finally:
+        page.set_content(FORM)
+
+
+def test_a_failure_with_no_known_reason_ends_on_what_it_was_waiting_for():
+    said = actions._log_tail(
+        "Locator.click: Timeout 5000ms exceeded.\nCall log:\n"
+        '  - waiting for locator("#go").first\n'
+        "    - locator resolved to <button id=go>\n"
+        "  - attempting click action\n"
+        "    - waiting for element to be visible, enabled and stable\n"
+        "    - waiting for element to be visible, enabled and stable\n"
+    )
+    assert said.startswith("Locator.click: Timeout 5000ms exceeded. Last: ")
+    assert said.endswith("waiting for element to be visible, enabled and stable")
+    assert said.count("visible, enabled and stable") == 1
+    assert actions._log_tail("boom") == "boom"
+
+
 def test_a_click_delivered_before_its_navigation_wait_ran_out_is_ok(page):
     import socket
 

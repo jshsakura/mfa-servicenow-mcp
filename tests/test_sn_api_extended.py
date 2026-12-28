@@ -899,3 +899,11 @@ class TestApplyScopeNamespace:
             new, resolution = apply_scope_namespace(_make_config(), MagicMock(), P(scope="TestApp"))
         assert new.scope == "TestApp"
         assert "not found" in resolution
+
+
+def test_a_login_window_that_timed_out_is_not_called_a_slow_query():
+    from servicenow_mcp.tools.sn_api import _generate_query_hint
+
+    login = "LOGIN_CANCELLED_BY_USER: the login window waited until its time limit"
+    assert "reducing limit" not in (_generate_query_hint("sys_id=x", login) or "")
+    assert "reducing limit" in _generate_query_hint("sys_id=x", "Read timed out.")

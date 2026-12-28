@@ -708,6 +708,58 @@ def _click_through_own_cover(
     }
 
 
+def _tick_own_covered_box(locator: Any, want: bool, timeout_ms: int) -> Optional[Dict[str, Any]]:
+    """check/uncheck a box that its own label or wrapper sits on top of.
+
+    A classic form draws the checkbox with its label, and some layouts leave
+    the field's own wrapper over the input instead. Playwright's check waits
+    its whole timeout on either, then fails. The label takes a click (HTML);
+    past a wrapper the box takes Space on focus, as it does for a keyboard
+    user (measured: every miss was then ticked that way by hand). The state is
+    read back: a box not in the wanted state is None, and the normal check
+    runs and reports. Something unrelated on top is never worked around.
+    """
+    try:
+        found = locator.evaluate(_COVER_RELATION_JS, timeout=timeout_ms)
+        relation = (found or {}).get("relation")
+        if relation not in ("label", "container"):
+            return None
+        if bool(locator.is_checked()) == want:
+            return {"already": "checked" if want else "unchecked"}
+        if relation == "label":
+            locator.click(force=True, timeout=3000)
+        else:
+            locator.focus(timeout=3000)
+            locator.press("Space", timeout=3000)
+        if bool(locator.is_checked()) != want:
+            return None
+    except Exception as exc:  # noqa: BLE001 - the normal check decides
+        logger.debug("Could not tick past the box's own cover: %s", exc)
+        return None
+    tag = str(found.get("tag") or "")
+    if relation == "label":
+        return {"clicked_label": f"{tag}, the control's own label, draws it; clicked it"}
+    return {"pressed_space": f"{tag}, the box's own wrapper, covers it; focused it, Space"}
+
+
+def _log_tail(message: str) -> str:
+    """Playwright's last word on a failed action: the end of its call log.
+
+    The head of the log repeats the selector; what it was still waiting for
+    when the time ran out is at the end.
+    """
+    head, _, log = (message or "").partition("Call log:")
+    lines: List[str] = []
+    for raw in log.splitlines():
+        line = raw.strip().lstrip("- ").strip()
+        if line and (not lines or lines[-1] != line):
+            lines.append(line)
+    first = head.strip().splitlines()[0][:120] if head.strip() else ""
+    if not lines:
+        return first
+    return f"{first} Last: {' | '.join(lines[-3:])[:320]}".strip()
+
+
 def _landed_before_timeout(message: str, action: str) -> Optional[Dict[str, Any]]:
     """A click that was delivered, then timed out waiting on its own navigation.
 
@@ -1694,13 +1746,17 @@ def _run_step(
             notes["uploaded"] = check
         elif name in ("check", "uncheck"):
             want = name == "check"
-            try:
-                (locator.check if want else locator.uncheck)(timeout=timeout_ms)
-            except Exception as exc:  # noqa: BLE001 - re-raised below unless its label covers it
-                through = _click_through_own_cover(locator, str(exc), checked=want)
-                if through is None:
-                    raise
-                notes.update(through)
+            ticked = _tick_own_covered_box(locator, want, timeout_ms)
+            if ticked is not None:
+                notes.update(ticked)
+            else:
+                try:
+                    (locator.check if want else locator.uncheck)(timeout=timeout_ms)
+                except Exception as exc:  # noqa: BLE001 - re-raised unless its label covers it
+                    through = _click_through_own_cover(locator, str(exc), checked=want)
+                    if through is None:
+                        raise
+                    notes.update(through)
         elif name == "hover":
             locator.hover(timeout=timeout_ms)
         elif name == "focus":
@@ -1728,7 +1784,7 @@ def _run_step(
             f"{name} on '{selector}' failed"
             + (f": {reason}" if reason else "")
             + (f" — {cover} is on top of it; close or wait it out first" if cover else "")
-            + f". {str(exc)[:200]}",
+            + f". {str(exc)[:200] if reason else _log_tail(str(exc))}",
             index=index,
             near=near_matches(page, selector) if reason else None,
         ) from exc
