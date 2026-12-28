@@ -1444,3 +1444,87 @@ def test_each_browser_write_question_and_the_notice_exist_in_every_language():
     for question in text.QUESTIONS:
         for line in text.localized(question, "qa").values():
             assert any(quoted in line for quoted in ('"qa"', "「qa」", "“qa”"))
+
+
+class _BatchParams(BaseModel):
+    action: str
+    dry_run: bool = False
+
+
+def _register_batch_tool(server):
+    seen = {}
+
+    def _impl(config, auth_manager, params):
+        seen["instance_url"] = config.instance_url
+        seen["action"] = params.action
+        return {"ok": True}
+
+    server.tool_definitions["manage_changeset"] = (_impl, _BatchParams, dict, "desc", "raw_dict")
+    if "manage_changeset" not in server.enabled_tool_names:
+        server.enabled_tool_names.append("manage_changeset")
+    return seen
+
+
+def _batch_call(server, **arguments):
+    return asyncio.run(server._call_tool_impl("manage_changeset", dict(arguments)))
+
+
+def test_grouping_update_sets_on_a_read_only_instance_asks_the_owner(monkeypatch, tmp_path):
+    server = _build_multi_server(monkeypatch, tmp_path, test_allow_writes=False)
+    seen = _register_batch_tool(server)
+
+    with pytest.raises(ValueError) as err:
+        _batch_call(server, action="set_parent", instance="test", confirm="approve")
+    assert "confirm_instance='test'" in str(err.value) and "dry_run=true" in str(err.value)
+    assert seen == {}
+
+
+def test_the_preview_runs_on_a_read_only_instance_without_approval(monkeypatch, tmp_path):
+    server = _build_multi_server(monkeypatch, tmp_path, test_allow_writes=False)
+    seen = _register_batch_tool(server)
+
+    _batch_call(server, action="set_parent", instance="test", dry_run=True)
+    assert seen["instance_url"] == "https://test.service-now.com"
+
+
+@pytest.mark.parametrize("action", ["create", "set_parent"])
+def test_naming_the_read_only_instance_lets_that_one_call_through(monkeypatch, tmp_path, action):
+    server = _build_multi_server(monkeypatch, tmp_path, test_allow_writes=False)
+    seen = _register_batch_tool(server)
+
+    _batch_call(server, action=action, instance="test", confirm_instance="test", confirm="approve")
+    assert seen == {"instance_url": "https://test.service-now.com", "action": action}
+    # Nothing is remembered: the next call is asked again.
+    with pytest.raises(ValueError, match="READ-ONLY"):
+        _batch_call(server, action=action, instance="test", confirm="approve")
+
+
+@pytest.mark.parametrize("action", ["update", "commit", "move_file", "remove_file"])
+def test_every_other_update_set_write_stays_refused_there(monkeypatch, tmp_path, action):
+    server = _build_multi_server(monkeypatch, tmp_path, test_allow_writes=False)
+    seen = _register_batch_tool(server)
+
+    with pytest.raises(ValueError, match="read-only"):
+        _batch_call(
+            server,
+            action=action,
+            instance="test",
+            confirm_instance="test",
+            confirm="approve",
+            confirm_publish="approve",
+        )
+    assert seen == {}
+
+
+def test_the_active_read_only_instance_takes_the_same_approval(monkeypatch, tmp_path):
+    server = _build_multi_server(monkeypatch, tmp_path)
+    seen = _register_batch_tool(server)
+    server.active_instance_meta = {**server.active_instance_meta, "allow_writes": False}
+
+    with pytest.raises(ValueError, match="confirm_instance='dev'"):
+        _batch_call(server, action="set_parent", confirm="approve")
+    with pytest.raises(ValueError, match="read-only"):
+        _batch_call(server, action="update", confirm_instance="dev", confirm="approve")
+    assert seen == {}
+    _batch_call(server, action="set_parent", confirm_instance="dev", confirm="approve")
+    assert seen["action"] == "set_parent"

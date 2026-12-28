@@ -227,6 +227,12 @@ CONFIRM_INSTANCE_FIELD = "confirm_instance"
 # that screen would, when the call names the instance in confirm_instance. The
 # API never writes there.
 BROWSER_WRITE_TOOLS = frozenset({"act_in_debug_window", "inspect_debug_window"})
+# Writes a read-only instance takes when its owner agrees to that one call.
+# Grouping update sets for the move changes no source: an empty set, and the
+# parent pointer on existing ones. Nothing else of the tool is opened.
+OWNER_APPROVED_ACTIONS: Dict[str, frozenset] = {
+    "manage_changeset": frozenset({"create", "set_parent"}),
+}
 
 # Reserved arg: route a single read-only call to a named non-active instance.
 # Stripped before the tool's Pydantic model sees it (like CONFIRM_FIELD).
@@ -1540,7 +1546,11 @@ class ServiceNowMCP:
         # either advertised a path that does not exist, on every write tool.
         # With no such target the field is absent, which is the truth: the
         # route to a read-only instance is export_record_xml, not this field.
-        targets = self._cross_instance_write_targets(browser=tool_name in BROWSER_WRITE_TOOLS)
+        # A tool with owner-approved actions lists read-only aliases too: for
+        # those actions the field is the owner's approval of that one call.
+        targets = self._cross_instance_write_targets(
+            browser=tool_name in BROWSER_WRITE_TOOLS or tool_name in OWNER_APPROVED_ACTIONS
+        )
         if writable and targets:
             properties[CONFIRM_INSTANCE_FIELD] = {"type": "string", "enum": targets}
         schema_with_instance["properties"] = properties
@@ -1966,7 +1976,12 @@ class ServiceNowMCP:
                     and not ctx["definition"].allow_writes
                 ):
                     raise ValueError(self._browser_write_question(target_alias))
-                if confirm_instance != target_alias and not switched_on:
+                owner_call = not ctx["definition"].allow_writes and self._is_owner_action(
+                    name, arguments
+                )
+                if owner_call and not self._owner_approved(name, arguments, target_alias):
+                    raise ValueError(self._owner_question(name, arguments, target_alias))
+                if not owner_call and confirm_instance != target_alias and not switched_on:
                     # A read flipped to a write by one argument (evaluate) must say
                     # so, or "would write" reads as a wrong refusal and the caller
                     # drops the read instead of passing the approval.
@@ -1984,7 +1999,11 @@ class ServiceNowMCP:
                         "write goes there. Do NOT edit config/env to switch instances. For "
                         "promoting many records, prefer an Update Set."
                     )
-                if not ctx["definition"].allow_writes and name not in BROWSER_WRITE_TOOLS:
+                if (
+                    not ctx["definition"].allow_writes
+                    and name not in BROWSER_WRITE_TOOLS
+                    and not owner_call
+                ):
                     raise ValueError(
                         f"Instance '{target_alias}' is read-only (allow_writes=false); "
                         "cannot write to it. To ship a change there, export it from the "
@@ -2023,6 +2042,12 @@ class ServiceNowMCP:
             if name in BROWSER_WRITE_TOOLS:
                 raise ValueError(
                     self._browser_write_question(str(self.active_instance_meta.get("alias")))
+                )
+            if self._is_owner_action(name, arguments):
+                raise ValueError(
+                    self._owner_question(
+                        name, arguments, str(self.active_instance_meta.get("alias"))
+                    )
                 )
             raise ValueError(
                 f"Active instance '{self.active_instance_meta.get('alias')}' is read-only "
@@ -2460,10 +2485,34 @@ class ServiceNowMCP:
             return True
         if self.active_instance_meta.get("allow_writes", True):
             return True
-        # The debug window may write on a read-only instance once it is named.
         alias = str(self.active_instance_meta.get("alias") or "")
+        if self._is_owner_action(tool_name, arguments):
+            return self._owner_approved(tool_name, arguments, alias)
+        # The debug window may write on a read-only instance once it is named.
         return self._browser_write_switch(
             tool_name, alias, str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip()
+        )
+
+    @staticmethod
+    def _is_owner_action(tool_name: str, arguments: Dict[str, Any]) -> bool:
+        return arguments.get("action") in OWNER_APPROVED_ACTIONS.get(tool_name, frozenset())
+
+    def _owner_approved(self, tool_name: str, arguments: Dict[str, Any], alias: str) -> bool:
+        """A preview writes nothing; the write needs the instance named for this call."""
+        if self._is_guarded_dry_run(tool_name, arguments):
+            return True
+        return bool(alias) and str(arguments.get(CONFIRM_INSTANCE_FIELD, "")).strip() == alias
+
+    @staticmethod
+    def _owner_question(tool_name: str, arguments: Dict[str, Any], alias: str) -> str:
+        return (
+            f"'{alias}' is READ-ONLY to this MCP (allow_writes=false). {tool_name} "
+            f"action='{arguments.get('action')}' may still run there for this one call, "
+            "because it only groups update sets and changes no source. Run it with "
+            "dry_run=true first (no approval needed), show the user what it would write "
+            f"on '{alias}', and ask. Only on a yes that names {alias}, retry with "
+            f"{CONFIRM_INSTANCE_FIELD}='{alias}'. Never answer for them; every call is "
+            "asked again."
         )
 
     # Each yes is a separate call the tool refuses until the last, so switching
