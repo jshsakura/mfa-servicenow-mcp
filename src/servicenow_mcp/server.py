@@ -70,6 +70,9 @@ from servicenow_mcp.version import get_version
 
 logger = logging.getLogger(__name__)
 
+# A query that is nothing but sys_ids: the records are already named by their key.
+_SYS_ID_QUERY = re.compile(r"sys_id(?:=|IN)[0-9a-f]{32}(?:,[0-9a-f]{32})*")
+
 FastMCP = Server
 
 # The in-flight request's context for the code under the tools/call handler.
@@ -2810,6 +2813,8 @@ class ServiceNowMCP:
         key_field = str(arguments.get("key_field") or "").strip()
         fields = str(arguments.get("fields") or "").strip()
         query = str(arguments.get("query") or "").strip()
+        if not key_field and _SYS_ID_QUERY.fullmatch(query):
+            key_field = "sys_id"  # the query names the records by it; the reply says so
         limit = min(max(int(arguments.get("limit") or 100), 1), 500)
         output = str(arguments.get("output") or "compact").strip().lower()
         normalize_strings = coerce_bool(arguments.get("normalize_strings"), True)

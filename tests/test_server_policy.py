@@ -656,6 +656,24 @@ def test_compare_instances_reports_changed_and_missing(monkeypatch: pytest.Monke
     assert result["changed"][0]["key"] == "x_app.A"
 
 
+def test_compare_instances_keys_on_sys_id_when_the_query_names_sys_ids(monkeypatch, tmp_path):
+    server = _build_multi_server(monkeypatch, tmp_path)
+    one, two = "aaaa1111bbbb2222cccc3333dddd4444", "bbbb1111cccc2222dddd3333eeee4444"
+    monkeypatch.setattr(
+        "servicenow_mcp.tools.sn_api.sn_query_page",
+        lambda config, _auth, **kw: ([{"sys_id": one, "name": "a"}], 1),
+    )
+    base = {"source": "dev", "target": "test", "table": "sp_widget", "fields": "name"}
+
+    for query in (f"sys_id={one}", f"sys_idIN{one},{two}"):
+        result = server._compare_instances_impl({**base, "query": query})
+        assert result["key_field"] == "sys_id" and result["matched"] == 1
+
+    for query in ("", "name=a", f"sys_id={one}^ORname=a"):
+        with pytest.raises(ValueError, match="key_field is required"):
+            server._compare_instances_impl({**base, "query": query})
+
+
 def test_compare_instances_short_page_with_hidden_rows_is_not_complete(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):

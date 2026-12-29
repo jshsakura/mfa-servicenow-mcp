@@ -91,6 +91,7 @@ from .capture import (
 from .evaluate import _frame_label, run_in_frames, run_in_page
 from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, restore
 from .journal import FOCUSED_JS, FORM_RECORD_EXPR, TARGET_JS
+from .keep_awake import AFTER_LAST_BATCH_S, hold
 from .login import _live_url, sign_in_state
 from .page_state import read_page_state, read_page_state_raw
 from .painting import not_drawing
@@ -2004,7 +2005,12 @@ def act(
                 except Exception:  # noqa: BLE001 - page may be gone
                     pass
 
-    return run_off_loop(_work, timeout_s=budget_seconds(steps) + settle_s)
+    budget_s = budget_seconds(steps) + settle_s
+    hold(budget_s + AFTER_LAST_BATCH_S)
+    try:
+        return run_off_loop(_work, timeout_s=budget_s)
+    finally:
+        hold(AFTER_LAST_BATCH_S)
 
 
 __all__ = [

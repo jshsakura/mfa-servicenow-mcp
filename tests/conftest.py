@@ -120,6 +120,17 @@ def _isolate_write_journal(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_display_hold(monkeypatch):
+    """No test may start a real caffeinate; the original stays on ``.real``."""
+    from servicenow_mcp.browser import keep_awake
+
+    stub = MagicMock()
+    stub.real = keep_awake._spawn
+    monkeypatch.setattr(keep_awake, "_spawn", stub)
+    monkeypatch.setattr(keep_awake, "_held", None)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_auth_cache(tmp_path, monkeypatch, request):
     """Redirect the auth cache root — session JSON, login locks, Chromium
     profiles — to a per-test dir.
