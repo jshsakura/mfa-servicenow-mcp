@@ -343,7 +343,7 @@ class ActInDebugWindowParams(BaseModel):
     )
     confirm_impersonate: Optional[str] = Field(
         default=None,
-        description="Required for impersonate: the user the user approved becoming, by name.",
+        description="Required for impersonate: the user(s) the user approved becoming, by name: 'a, b'.",
     )
     discard_unsaved_input: bool = Field(
         default=False,

@@ -93,6 +93,7 @@ from .impersonate import END_IMPERSONATION_ACTION, IMPERSONATE_ACTION, become, r
 from .journal import FOCUSED_JS, FORM_RECORD_EXPR, TARGET_JS
 from .login import _live_url, sign_in_state
 from .page_state import read_page_state, read_page_state_raw
+from .painting import not_drawing
 from .probe import busy_script
 from .server_scripts import ACTIVATING_ACTIONS, ServerScriptBlocked
 from .server_scripts import rejection as script_rejection
@@ -1919,6 +1920,9 @@ def act(
                     except ActionError as exc:
                         entry["ok"] = False
                         entry["error"] = str(exc)
+                        stalled = not_drawing(page)
+                        if stalled:
+                            entry["not_drawing"] = stalled
                         if exc.near:
                             entry["near_matches"] = exc.near
                         failure = entry

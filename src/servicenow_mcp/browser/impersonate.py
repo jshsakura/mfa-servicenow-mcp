@@ -313,35 +313,43 @@ def calls_endpoint(source: Any) -> bool:
     return _ENDPOINT in str(source or "").lower()
 
 
+def _names(confirm: Any) -> List[str]:
+    """The users an approval names: one, or several separated by commas."""
+    return [name.strip().lower() for name in str(confirm or "").split(",") if name.strip()]
+
+
 def approval_problem(targets: List[str], sources: List[str], confirm: Any) -> Optional[str]:
     """Why this batch may not switch users yet, or None when it may.
 
     ``targets`` are the values of the impersonate steps; ``sources`` are eval /
     evaluate bodies that call the endpoint by hand. The approval must name the
     user: a bare 'approve' is the thing a model types without asking anyone,
-    and a name it has to copy from the user's answer is not.
+    and a name it has to copy from the user's answer is not. A batch that
+    becomes several users needs every one of them named.
     """
     hand_made = [src for src in sources if calls_endpoint(src)]
     if not targets and not hand_made:
         return None
     approved = str(confirm or "").strip()
     wanted = ", ".join(repr(t) for t in targets) or "the user in that script"
+    everyone = ", ".join(dict.fromkeys(t.strip() for t in targets)) or "<that user>"
     ask = (
         "Everything done while impersonating is recorded as THAT person "
         "(sys_created_by / sys_updated_by), in every MCP session sharing this window. "
         "Ask the user first: say who and why, and wait for a yes — if it is a real "
-        f"colleague, their consent too. Then retry with {CONFIRM_FIELD}='<that user>'."
+        f"colleague, their consent too. Then retry with {CONFIRM_FIELD}='{everyone}'."
     )
-    if not approved or approved.lower() in ("approve", "yes", "true"):
+    named = _names(confirm)
+    if not named or any(name in ("approve", "yes", "true") for name in named):
         return f"Switching this window to {wanted} needs a named approval. " + ask
-    mismatched = [repr(t) for t in targets if not _same(t, approved)]
+    mismatched = [repr(t) for t in targets if t.strip().lower() not in named]
     mismatched += [
-        "the user in an eval" for src in hand_made if approved.lower() not in src.lower()
+        "the user in an eval" for src in hand_made if not any(name in src.lower() for name in named)
     ]
     if mismatched:
         return (
             f"{CONFIRM_FIELD}={approved!r} does not name {', '.join(mismatched)}. "
-            "One approval covers one user. " + ask
+            "Every user the batch becomes must be named. " + ask
         )
     return None
 

@@ -28,6 +28,7 @@ from .badge import (
 )
 from .evaluate import run_in_frames
 from .login import _live_url, bring_forward_for_sign_in, sign_in_state
+from .painting import not_drawing
 from .probe import PROBE_SCRIPT, dirty_script, drain_script, presence_script
 from .quiet_tab import open_tab, show_if_watched
 from .session import read_effective_user
@@ -609,21 +610,23 @@ def _screenshot(
     """
     if mode == "none":
         return None, None
+    if mode == "element" and not selector:
+        raise ValueError("screenshot='element' needs a selector.")
 
     os.makedirs(os.path.dirname(destination), exist_ok=True)
 
     hidden = _hide_badge(page)
     try:
         if mode == "element":
-            if not selector:
-                raise ValueError("screenshot='element' needs a selector.")
-            raw, why_not = _element_shot(page, selector)
+            raw, why_not = _element_shot(page, str(selector))
             if raw is not None:
                 path, size = _write_image(raw, destination)
                 return path, (size or None)
             # The steps already ran; a picture of the wrong size is not worth
             # their results. The viewport is shot instead and labelled as such.
-            path, size = _write_image(page.screenshot(full_page=False), destination)
+            path, size = _write_image(
+                page.screenshot(full_page=False, timeout=PAGE_SHOT_TIMEOUT_MS), destination
+            )
             return path, {"element_not_captured": why_not, "only_viewport": True, **size}
 
         if mode == "full" and not scroll_shot.page_scrolls(page):
@@ -633,11 +636,21 @@ def _screenshot(
             # Nothing better was possible here (no inner scroller, no Pillow, a
             # frame that would not answer). The ordinary shot is taken, and it is
             # NOT described as a full-page capture.
-            path, size = _write_image(page.screenshot(full_page=False), destination)
+            path, size = _write_image(
+                page.screenshot(full_page=False, timeout=PAGE_SHOT_TIMEOUT_MS), destination
+            )
             return path, {"only_viewport": _why_one_screen(page), **size}
 
-        path, size = _write_image(page.screenshot(full_page=(mode == "full")), destination)
+        path, size = _write_image(
+            page.screenshot(full_page=(mode == "full"), timeout=PAGE_SHOT_TIMEOUT_MS), destination
+        )
         return path, (size or None)
+    except Exception as exc:  # noqa: BLE001 - the steps already ran; their results must survive
+        # Raising here threw away what every step did, so the caller could not
+        # tell a click had landed and pressed the same button again.
+        first_line = (str(exc).splitlines() or [""])[0][:120]
+        why = " ".join(part for part in (first_line, not_drawing(page)) if part)
+        return None, {"not_captured": why}
     finally:
         if hidden:
             _show_badge(page)
@@ -647,6 +660,8 @@ def _screenshot(
 # Playwright's own default is 30s, and on a hidden or off-frame element it
 # spends all of it and then raises — taking every step's result down with it.
 ELEMENT_SHOT_TIMEOUT_MS = 5_000
+# A page shot that takes longer than this is stuck, not slow (see painting.py).
+PAGE_SHOT_TIMEOUT_MS = 15_000
 
 
 def _element_shot(page: Any, selector: str) -> Tuple[Optional[bytes], str]:

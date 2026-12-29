@@ -563,6 +563,9 @@ def compact(raw: Dict[str, Any], *, artifacts_dir: str) -> Dict[str, Any]:
             report["screenshot_cost"] = SCREENSHOT_COST_NOTE
         else:
             report["screenshot_cost"] = SCREENSHOT_COST_SHORT
+    elif raw.get("screenshot_note"):
+        # Asked for and not taken: silence would read as "no picture requested".
+        report["screenshot_note"] = raw["screenshot_note"]
     if raw.get("sign_in"):
         # Decided in the tool (login.sign_in_state), never left to a reading of
         # the url and title: a leftover MFA page in a signed-in window stopped

@@ -4117,6 +4117,21 @@ def test_an_approval_for_one_user_does_not_cover_another(monkeypatch, tmp_path):
     assert ran == []
 
 
+def test_one_approval_may_name_every_user_the_batch_becomes(monkeypatch, tmp_path):
+    ran = _act_that_impersonates(monkeypatch, tmp_path)
+    steps = [{"action": "impersonate", "value": "bob"}, {"action": "impersonate", "value": "alice"}]
+
+    refused = _act_call(steps, confirm_impersonate="bob")
+    assert refused["success"] is False
+    assert "does not name 'alice'" in refused["error"]
+    assert "confirm_impersonate='bob, alice'" in refused["error"]
+    assert _act_call(steps, confirm_impersonate="bob, approve")["success"] is False
+    assert ran == []
+
+    assert _act_call(steps, confirm_impersonate="Bob,alice")["success"] is True
+    assert len(ran) == 1
+
+
 def test_the_named_approval_lets_the_switch_run(monkeypatch, tmp_path):
     ran = _act_that_impersonates(monkeypatch, tmp_path)
 
@@ -5316,6 +5331,53 @@ def test_a_batch_never_falls_through_onto_another_instances_tab(monkeypatch):
 
     assert "somebody else's session" in str(raised.value)
     assert theirs.calls == []
+
+
+def test_a_stalled_window_is_named_on_the_failed_step_and_done_steps_survive(monkeypatch, tmp_path):
+    class _Dark(CdpTab):
+        frames = ()
+        main_frame = None
+
+        def on(self, *a):
+            pass
+
+        remove_listener = on
+
+        def title(self):
+            return "t"
+
+        def evaluate(self, script, *args):
+            if "requestAnimationFrame(() => done" in script:
+                return False
+            return super().evaluate(script, *args)
+
+        def screenshot(self, **kwargs):
+            raise RuntimeError("Page.screenshot: Timeout 15000ms exceeded.")
+
+    monkeypatch.setattr("servicenow_mcp.browser.painting.display_asleep", lambda: True)
+    _attach(monkeypatch, actions, CdpContext([_Dark("https://dev.example.com/incident.do")]))
+
+    def _step(page, step, index, *args):
+        if index == 2:
+            raise actions.ActionError("click on '#b' failed", index=index)
+        return {}
+
+    monkeypatch.setattr(actions, "_run_step", _step)
+
+    out = actions.act(
+        _state(),
+        profile="dev",
+        actions=actions.normalize(
+            [{"action": "click", "selector": "#a"}, {"action": "click", "selector": "#b"}]
+        ),
+        screenshot="viewport",
+        screenshot_path=str(tmp_path / "s.png"),
+    )
+
+    assert [step["ok"] for step in out["steps"]] == [True, False]
+    assert "not_drawing" not in out["steps"][0]
+    assert "display is off" in out["steps"][1]["not_drawing"]
+    assert out["screenshot"] is None and "not_captured" in out["screenshot_note"]
 
 
 def test_reusing_a_window_gives_this_instance_a_tab_of_its_own(monkeypatch, tmp_path):
