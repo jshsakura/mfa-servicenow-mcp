@@ -119,6 +119,60 @@ def test_dialogs_are_answered_in_the_page_so_no_native_one_is_drawn():
             launched.close()
 
 
+_LEAVE_HANDLERS = {
+    "listener": "addEventListener('beforeunload', e => { sessionStorage.ran = 1; e.preventDefault(); })",
+    "return_value": "addEventListener('beforeunload', e => { sessionStorage.ran = 1; e.returnValue = 'x'; })",
+    "attribute": "onbeforeunload = () => { sessionStorage.ran = 1; return 'x'; }",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(_LEAVE_HANDLERS))
+@pytest.mark.parametrize("framed", [False, True])
+def test_leaving_an_edited_page_draws_no_native_dialog(tmp_path, kind, framed):
+    # The native "Leave site?" pulled the window in front of the user's work.
+    from servicenow_mcp.browser.actions import quiet_dialogs, take_dialogs
+
+    sync_api = _page()
+    form = f"<input id=i><script>{_LEAVE_HANDLERS[kind]}</script>"
+    (tmp_path / "form.html").write_text(form)
+    (tmp_path / "shell.html").write_text("<iframe src='form.html'></iframe>")
+    (tmp_path / "next.html").write_text("<p>next</p>")
+    start = (tmp_path / ("shell.html" if framed else "form.html")).as_uri()
+    with sync_api.sync_playwright() as p:
+        try:
+            launched = p.chromium.launch(headless=True)
+        except Exception as exc:  # noqa: BLE001
+            pytest.skip(f"Chromium not available: {exc}")
+        try:
+            page = launched.new_page()
+            native = []
+            page.on("dialog", lambda d: (native.append(d.type), d.accept()))
+
+            def edit():
+                page.goto(start)
+                page.frames[-1].locator("#i").click()
+                page.keyboard.type("a")
+
+            edit()
+            quiet_dialogs(page)
+            page.goto((tmp_path / "next.html").as_uri())
+            assert native == []
+            got = take_dialogs(page, restore=True)
+            assert [(d["type"], d["accepted"]) for d in got] == [("beforeunload", True)]
+            assert take_dialogs(page) == []
+            if not framed:
+                assert page.evaluate("sessionStorage.ran") == "1"
+
+            # Given back: the person leaving by hand is asked again.
+            edit()
+            quiet_dialogs(page)
+            take_dialogs(page, restore=True)
+            page.goto((tmp_path / "next.html").as_uri())
+            assert native == ["beforeunload"]
+        finally:
+            launched.close()
+
+
 def _held_by_a_dialog(kind):
     """A window whose page a dialog holds, seen from a second (server) connection."""
     from servicenow_mcp.browser._offload import blocking_dialog

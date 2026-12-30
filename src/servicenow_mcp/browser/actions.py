@@ -57,7 +57,8 @@ just requested — so dialogs are ACCEPTED and reported. The window is on the
 user's screen and the click was explicit; pretending it did not happen is the
 one option that helps nobody.
 
-They are answered INSIDE the page (alert/confirm/prompt wrapped in every frame
+They are answered INSIDE the page (alert/confirm/prompt and the "leave site?" of
+a beforeunload handler, wrapped in every frame
 for the length of the batch, then given back), so the browser never draws its
 own dialog: a native one pulls the window in front of the user's work, and any
 other session's connection could cancel it before this one accepted. The CDP
@@ -1148,23 +1149,71 @@ _QUIET_DIALOGS = """(() => {
   const log = [], orig = {alert: window.alert, confirm: window.confirm, prompt: window.prompt};
   const note = (type, m) => log.push({type, message: String(m === undefined ? '' : m).slice(0, 200),
     accepted: true, answered: 'in page'});
-  window.__snQuietDialogs = {log, orig};
+  // "Leave site?" too: the page's own handlers still run, but what they ask is
+  // noted instead of drawn. The document is on its way out by then, so the note
+  // goes to sessionStorage for the next one to hand over.
+  const undo = [];
+  try {
+    const proto = BeforeUnloadEvent.prototype;
+    const value = Object.getOwnPropertyDescriptor(proto, 'returnValue');
+    const handler = Object.getOwnPropertyDescriptor(window, 'onbeforeunload');
+    const asked = new WeakSet();
+    const ask = (e, m) => {
+      if (asked.has(e) || !navigator.userActivation.hasBeenActive) return;
+      asked.add(e);
+      try {
+        const had = JSON.parse(sessionStorage.getItem('__snLeaveAsked') || '[]');
+        had.push({type: 'beforeunload', message: typeof m === 'string' ? m.slice(0, 200) : '',
+          accepted: true, answered: 'in page'});
+        sessionStorage.setItem('__snLeaveAsked', JSON.stringify(had));
+      } catch (err) {}
+    };
+    let own = window.onbeforeunload;
+    Object.defineProperty(proto, 'preventDefault', {configurable: true, writable: true,
+      value: function () { ask(this); }});
+    undo.push(() => { delete proto.preventDefault; });
+    Object.defineProperty(proto, 'returnValue', {configurable: true, enumerable: true,
+      get() { return ''; }, set(m) { if (m !== undefined && String(m) !== '') ask(this, m); }});
+    undo.push(() => Object.defineProperty(proto, 'returnValue', value));
+    if (handler && handler.configurable) {
+      handler.set.call(window, function (e) {
+        const m = typeof own === 'function' ? own.call(window, e) : undefined;
+        if (m !== undefined && m !== null) ask(e, m);
+      });
+      Object.defineProperty(window, 'onbeforeunload', {configurable: true, enumerable: true,
+        get: () => own, set: (f) => { own = typeof f === 'function' ? f : null; }});
+      undo.push(() => {
+        Object.defineProperty(window, 'onbeforeunload', handler);
+        window.onbeforeunload = own;
+      });
+    }
+  } catch (err) {}
+  window.__snQuietDialogs = {log, orig, undo};
   window.alert = function (m) { note('alert', m); };
   window.confirm = function (m) { note('confirm', m); return true; };
   window.prompt = function (m, d) { note('prompt', m); return d === undefined ? '' : String(d); };
 })()"""
 
 _TAKE_DIALOGS = """(restore) => {
+  let out = [];
+  try {
+    out = JSON.parse(sessionStorage.getItem('__snLeaveAsked') || '[]');
+    sessionStorage.removeItem('__snLeaveAsked');
+  } catch (err) {}
   const q = window.__snQuietDialogs;
-  if (!q) return [];
-  const out = q.log.splice(0);
-  if (restore) { Object.assign(window, q.orig); delete window.__snQuietDialogs; }
+  if (!q) return out;
+  out.push(...q.log.splice(0));
+  if (restore) {
+    Object.assign(window, q.orig);
+    q.undo.forEach((f) => { try { f(); } catch (err) {} });
+    delete window.__snQuietDialogs;
+  }
   return out;
 }"""
 
 
 def quiet_dialogs(page: Any) -> None:
-    """Answer alert/confirm/prompt inside every frame until :func:`take_dialogs` restores them."""
+    """Answer alert/confirm/prompt/beforeunload in every frame until :func:`take_dialogs` restores them."""
     for frame in list(page.frames):
         try:
             frame.evaluate(_QUIET_DIALOGS)
