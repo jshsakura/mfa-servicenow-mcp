@@ -239,8 +239,9 @@ KINDS: Dict[str, _Kind] = {
         label="table",
     ),
     # A translated_text field's value in one language (e.g. a filter's ko name).
-    # No sys_scope column and no update_synch attribute (measured): a translation is
-    # NOT captured in any update set, so it has to travel by XML export.
+    # No sys_scope column and no update_synch attribute: it gets no update set entry
+    # of its own. It travels INSIDE the entry of the record it translates (measured:
+    # the parent variable's payload carried the ko row).
     "translation": _Kind(
         "sys_translated_text",
         ("tablename", "fieldname", "documentkey", "language", "value"),
@@ -1037,10 +1038,11 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         "undo": undo,
         **(
             {
-                "not_in_update_set": (
-                    "sys_translated_text is not captured in update sets; move it to another "
-                    f"instance with export_record_xml table='{kind.table}' sys_ids=['{sys_id}']. "
-                    "The record it translates may be captured in the current set."
+                "update_set_note": (
+                    "A translation has no update set entry of its own. It travels inside the "
+                    "entry of the record it translates, captured again in the current set: do "
+                    "not remove that entry as a stray. If no such entry appears, use "
+                    f"export_record_xml table='{kind.table}' sys_ids=['{sys_id}']."
                 )
             }
             if params.kind == "translation"

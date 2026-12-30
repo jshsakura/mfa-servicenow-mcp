@@ -1009,7 +1009,10 @@ class TestTranslation:
         r = _call(s, cfg, action="create", kind="translation", scope="global", fields=self._FIELDS)
         assert r["complete"] is True, r["missing"]
         assert r["_align"].call_args.kwargs["scope"] == "global"
-        assert "export_record_xml" in r["not_in_update_set"]
+        note = r["update_set_note"]
+        assert "export_record_xml" in note
+        # Removing the parent entry as a stray would lose the translation with it.
+        assert "inside the entry of the record it translates" in note
 
     def test_a_named_set_is_switched_to_without_a_scope(self, cfg):
         """The insert captures the translated record, so the named set must hold."""
