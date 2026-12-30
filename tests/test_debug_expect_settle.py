@@ -97,6 +97,8 @@ def test_an_unread_page_is_neither_there_nor_gone():
 def test_expect_is_validated_before_the_browser_is_touched():
     with pytest.raises(ValueError, match="needs a value"):
         actions.normalize([{"action": "expect"}])
+    with pytest.raises(ValueError, match="pass value=''"):
+        actions.normalize([{"action": "fill", "selector": "#a"}])
     with pytest.raises(ValueError, match="any, focused, listed, gone"):
         actions.normalize([{"action": "expect", "value": "x", "state": "visible"}])
     step = _expect("x")

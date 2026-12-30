@@ -990,7 +990,8 @@ def normalize(raw_actions: Sequence[Any]) -> List[Dict[str, Any]]:
                 "timeout_ms": raw.get("timeout_ms") or EXPECT_DEFAULT_TIMEOUT_MS,
             }
         if name in ACTIONS_NEEDING_VALUE and raw.get("value") is None:
-            raise ValueError(f"Action {index} ('{name}') needs a value.")
+            how = " To empty the field pass value=''." if name == "fill" else ""
+            raise ValueError(f"Action {index} ('{name}') needs a value.{how}")
         file_check: Optional[Dict[str, Any]] = None
         if name == UPLOAD_ACTION:
             file_check = check_upload_file(str(raw.get("value")), index)

@@ -899,7 +899,7 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
             "message": f"kind='{params.kind}' is created with {kind.create_via}; "
             "update and delete it here. Nothing was created.",
         }
-    if kind.scoped:
+    if kind.scoped or params.update_set:
         refused = scope_from_update_set(config, auth_manager, params)
         if refused:
             return refused
@@ -932,7 +932,10 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
         return {"success": True, "dry_run": True, "operation": "create", **plan}
 
     aligned: Dict[str, Any] = {}
-    if kind.scoped or params.scope:
+    # A named set is honoured for an unscoped table too: inserting a translation
+    # makes the platform capture the record it translates into the current set
+    # (measured: the parent variable landed there a second later).
+    if kind.scoped or params.scope or params.update_set:
         aligned = align_session_for_create(
             config, auth_manager, scope=params.scope, update_set=params.update_set
         )
@@ -1036,7 +1039,8 @@ def _create(config, auth_manager, params: ManagePortalActionParams) -> Dict[str,
             {
                 "not_in_update_set": (
                     "sys_translated_text is not captured in update sets; move it to another "
-                    f"instance with export_record_xml table='{kind.table}' sys_ids=['{sys_id}']."
+                    f"instance with export_record_xml table='{kind.table}' sys_ids=['{sys_id}']. "
+                    "The record it translates may be captured in the current set."
                 )
             }
             if params.kind == "translation"

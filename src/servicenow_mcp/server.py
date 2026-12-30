@@ -2179,7 +2179,8 @@ class ServiceNowMCP:
                 )
         except Exception as e:
             logger.error(f"Error executing tool '{name}': {e}", exc_info=True)
-            error_str = str(e)
+            # A bare assert has no text, and an empty error tells the caller nothing.
+            error_str = str(e) or f"{type(e).__name__} inside {name}, with no message"
             if requires_confirmation:
                 record_write(
                     call_config.instance_url,

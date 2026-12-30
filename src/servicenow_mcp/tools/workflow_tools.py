@@ -1269,14 +1269,16 @@ def get_workflow_activities(
     params = _unwrap_params(params, GetWorkflowActivitiesParams)
 
     workflow_id = params.get("workflow_id")
-    if not workflow_id:
-        return {"success": False, "error": "Workflow ID is required"}
+    version_id = params.get("version_id")
+    if not workflow_id and not version_id:
+        return {"success": False, "error": "workflow_id or version_id is required"}
 
     try:
         result = _fetch_workflow_activities(
-            server_config, auth_manager, workflow_id, params.get("version_id")
+            server_config, auth_manager, workflow_id or "", version_id
         )
-        result["workflow_id"] = workflow_id
+        if workflow_id:
+            result["workflow_id"] = workflow_id
         return result
     except Exception as e:
         logger.error(f"Error getting workflow activities: {e}")
@@ -1404,9 +1406,14 @@ class ManageWorkflowParams(BaseModel):
     @model_validator(mode="after")
     def _validate_per_action(self) -> "ManageWorkflowParams":
         a = self.action
-        if a in ("list", "get", "list_versions", "get_activities"):
+        if a == "list":
             pass
-        elif a in ("export", "verify"):
+        elif a == "get_activities":
+            if not self.workflow_id and not self.version_id:
+                raise ValueError(
+                    "workflow_id or version_id is required for action='get_activities'"
+                )
+        elif a in ("get", "list_versions", "export", "verify"):
             if not self.workflow_id:
                 raise ValueError(f"workflow_id is required for action='{a}'")
         elif a == "create":
@@ -1500,7 +1507,6 @@ def manage_workflow(
             },
         )
     if a == "get_activities":
-        assert params.workflow_id is not None
         return get_workflow_activities(
             config,
             auth_manager,

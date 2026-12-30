@@ -1011,6 +1011,43 @@ class TestTranslation:
         assert r["_align"].call_args.kwargs["scope"] == "global"
         assert "export_record_xml" in r["not_in_update_set"]
 
+    def test_a_named_set_is_switched_to_without_a_scope(self, cfg):
+        """The insert captures the translated record, so the named set must hold."""
+        s = FakeServer()
+        s.scope_lands = ""
+
+        def from_set(_config, _auth, params):
+            params.scope = "global"
+
+        with patch.object(pa, "scope_from_update_set", side_effect=from_set):
+            r = _call(
+                s,
+                cfg,
+                action="create",
+                kind="translation",
+                update_set="Sprint 12 fixes",
+                fields=self._FIELDS,
+            )
+        assert r["complete"] is True, r["missing"]
+        assert r["_align"].call_args.kwargs == {
+            "scope": "global",
+            "update_set": "Sprint 12 fixes",
+        }
+
+    def test_a_named_set_that_cannot_be_read_writes_nothing(self, cfg):
+        s = FakeServer()
+        refusal = {"success": False, "error": "scope_required"}
+        with patch.object(pa, "scope_from_update_set", return_value=refusal):
+            r = _call(
+                s,
+                cfg,
+                action="create",
+                kind="translation",
+                update_set="Sprint 12 fixes",
+                fields=self._FIELDS,
+            )
+        assert r["success"] is False and s.writes == []
+
     def test_existing_language_row_is_refused(self, cfg):
         s = FakeServer(rows=[("sys_translated_text", {"sys_id": TEXT_ID, **self._FIELDS})])
         r = _call(

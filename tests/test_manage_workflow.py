@@ -194,6 +194,27 @@ class TestDispatch:
             assert isinstance(mock_fn.call_args[0][2], dict)
 
 
+class TestReadActionsNameWhatIsMissing:
+    # A bare assert answered these with an empty error.
+    @pytest.mark.parametrize("action", ["get", "list_versions", "get_activities"])
+    def test_missing_id_is_named(self, action):
+        with pytest.raises(ValueError, match="workflow_id"):
+            ManageWorkflowParams(action=action)
+
+    def test_activities_by_version_alone(self):
+        with patch(
+            "servicenow_mcp.tools.workflow_tools.sn_query_all", return_value=[{"sys_id": "a1"}]
+        ) as read:
+            r = manage_workflow(
+                _config(),
+                MagicMock(),
+                ManageWorkflowParams(action="get_activities", version_id="v1"),
+            )
+        assert r["activities"] == [{"sys_id": "a1"}] and r["version_id"] == "v1"
+        assert read.call_args.kwargs["query"] == "workflow_version=v1"
+        assert "workflow_id" not in r
+
+
 class TestConfirmGate:
     def test_requires_confirm(self):
         from servicenow_mcp.server import ServiceNowMCP
