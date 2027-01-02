@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from servicenow_mcp.setup_skills import TARGETS, install_skills, remove_skills
+from servicenow_mcp.utils.login_browser import BROWSER_ENV_VAR, BrowserConfigError, selected_browser
 
 
 @dataclass(frozen=True)
@@ -394,9 +395,10 @@ def build_env(args: argparse.Namespace) -> dict[str, str]:
         "SERVICENOW_BROWSER_HEADLESS": args.browser_headless,
         "MCP_TOOL_PACKAGE": args.tool_package,
     }
-    browser_channel = os.environ.get("SERVICENOW_BROWSER_CHANNEL", "").strip()
-    if args.auth_type == "browser" and browser_channel:
-        env["SERVICENOW_BROWSER_CHANNEL"] = browser_channel
+
+    browser_name = os.environ.get(BROWSER_ENV_VAR, "").strip()
+    if args.auth_type == "browser" and browser_name:
+        env[BROWSER_ENV_VAR] = browser_name
 
     if args.username:
         env["SERVICENOW_USERNAME"] = args.username
@@ -782,12 +784,16 @@ def _install_chromium_if_needed(args: argparse.Namespace) -> str | None:
         return "skipped (--skip-chromium)"
     if getattr(args, "auth_type", "browser") != "browser":
         return "skipped (auth_type != browser)"
-    if os.environ.get("SERVICENOW_BROWSER_CHANNEL", "").strip():
-        return "skipped (SERVICENOW_BROWSER_CHANNEL set)"
+    try:
+        browser = selected_browser()
+        if not browser.playwright_build:
+            return f"not needed, using {browser.label} at {browser.find_executable()}"
+    except BrowserConfigError as exc:
+        return f"failed: {exc}"
 
     import subprocess
 
-    cmd = [sys.executable, "-m", "playwright", "install", "chromium"]
+    cmd = [sys.executable, "-m", "playwright", "install", browser.playwright_build]
     cmd_text = " ".join(cmd)
     print(
         "Installing Playwright Chromium with the current Python environment "

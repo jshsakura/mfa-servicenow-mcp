@@ -11,6 +11,7 @@ import time
 from typing import Any, Optional, Sequence
 from urllib.parse import urlparse
 
+from ..utils.login_browser import selected_browser
 from ._process import _is_pid_alive
 
 logger = logging.getLogger("servicenow_mcp.auth.auth_manager")
@@ -23,17 +24,6 @@ def _is_debug_mode() -> bool:
     manager auto-closing the window mid-investigation."""
     val = (os.environ.get("SERVICENOW_BROWSER_DEBUG") or "").strip().lower()
     return val in ("1", "true", "yes", "on")
-
-
-def browser_channel() -> Optional[str]:
-    """Playwright channel from SERVICENOW_BROWSER_CHANNEL (e.g. "msedge", "chrome"); None = bundled Chromium."""
-    val = (os.environ.get("SERVICENOW_BROWSER_CHANNEL") or "").strip()
-    return val or None
-
-
-def browser_channel_kwargs() -> dict:
-    channel = browser_channel()
-    return {"channel": channel} if channel else {}
 
 
 def _ensure_private_dir(path: str, *, chmod_existing: bool) -> None:
@@ -130,8 +120,9 @@ def _launch_persistent_with_retry(chromium, user_data_dir: str, *, headless: boo
     debug = _is_debug_mode()
     if debug:
         headless = False
-    launch_kwargs: dict = {"headless": headless, **browser_channel_kwargs()}
-    if debug:
+    browser = selected_browser()
+    launch_kwargs: dict = {"headless": headless, **browser.launch_options()}
+    if debug and browser.speaks_cdp:
         launch_kwargs["args"] = ["--auto-open-devtools-for-tabs"]
 
     # A sibling tab (possibly an older-version server without the probe lock)

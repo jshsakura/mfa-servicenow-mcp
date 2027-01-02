@@ -13,6 +13,12 @@ import logging
 import os
 from typing import Optional, Tuple
 
+from servicenow_mcp.utils.login_browser import (
+    BrowserConfigError,
+    browser_engine,
+    selected_browser,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,15 +55,12 @@ def chromium_status() -> Tuple[str, Optional[str]]:
     exact install command goes out through every user-visible channel (MCP
     `instructions` + sn_health), so the LLM can guide the user immediately.
     """
-    channel = (os.environ.get("SERVICENOW_BROWSER_CHANNEL") or "").strip()
-    if channel:
-        # A system browser (msedge, chrome) is used instead of the bundled
-        # Chromium — nothing to install, and its presence is checked at launch.
-        return (
-            "undetermined",
-            f"SERVICENOW_BROWSER_CHANNEL={channel}: system browser used, "
-            "bundled Chromium not checked",
-        )
+    try:
+        browser = selected_browser()
+        if not browser.playwright_build:
+            browser.find_executable()
+    except BrowserConfigError as exc:
+        return "missing", str(exc)
 
     try:
         import playwright.sync_api  # type: ignore[import-not-found]  # noqa: F401
@@ -68,6 +71,9 @@ def chromium_status() -> Tuple[str, Optional[str]]:
             "`uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp …` "
             "or install it manually (`pip install playwright`).",
         )
+
+    if not browser.playwright_build:
+        return "ready", None  # its executable was found above
 
     # The Sync API cannot run on a thread that already has a RUNNING asyncio
     # loop — MCP dispatches tools on the event-loop thread (see server.py), so a
@@ -177,7 +183,7 @@ def _probe_chromium() -> Tuple[str, Optional[str]]:
 def _probe_chromium_unfiltered(sync_playwright) -> Tuple[str, Optional[str]]:  # type: ignore[no-untyped-def]
     try:
         with sync_playwright() as pw:
-            path = pw.chromium.executable_path
+            path = browser_engine(pw).executable_path
     except Exception as exc:  # noqa: BLE001
         msg = str(exc).lower()
         if "executable" in msg or "browser" in msg or "doesn't exist" in msg:

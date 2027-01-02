@@ -16,6 +16,13 @@ from urllib.parse import parse_qsl, urljoin, urlparse
 import requests
 
 from ..utils.config import AuthConfig, AuthType, BrowserAuthConfig
+from ..utils.login_browser import (
+    BROWSER_ENV_VAR,
+    BrowserConfigError,
+    browser_engine,
+    profile_prefix,
+    selected_browser,
+)
 from ._browser_dom import (  # noqa: F401
     _PROFILE_LOCK_HINTS,
     PASSWORD_SELECTORS,
@@ -30,8 +37,6 @@ from ._browser_dom import (  # noqa: F401
     _launch_persistent_with_retry,
     _selector_exists,
     _target_label,
-    browser_channel,
-    browser_channel_kwargs,
 )
 from ._cookies import (  # noqa: F401
     _cookie_header_to_dict,
@@ -575,6 +580,8 @@ class AuthManager:
                 "• dev:  uv pip install -e '.[browser]'"
             ) from None
 
+        launch_options = selected_browser().launch_options()
+
         # 2. Ensure the Chromium browser binary is present.
         # Probe by launching headless Chromium briefly; raises if the binary
         # is missing or its version doesn't match the installed Playwright.
@@ -582,16 +589,13 @@ class AuthManager:
             from playwright.sync_api import sync_playwright
 
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(headless=True, **browser_channel_kwargs())
+                browser = browser_engine(pw).launch(headless=True, **launch_options)
                 browser.close()
         except Exception as exc:
             exc_msg = str(exc).lower()
-            channel = browser_channel()
-            if channel:
+            if launch_options:
                 raise RuntimeError(
-                    f"Browser channel '{channel}' (SERVICENOW_BROWSER_CHANNEL) could not be "
-                    "launched. Install that browser locally or unset SERVICENOW_BROWSER_CHANNEL.\n"
-                    f"{exc}"
+                    f"{selected_browser().label} ({BROWSER_ENV_VAR}) could not be launched: {exc}"
                 ) from None
             if "executable doesn't exist" in exc_msg or "browser" in exc_msg:
                 raise RuntimeError(
@@ -627,11 +631,12 @@ class AuthManager:
         import subprocess
         import sys
 
-        if browser_channel():
-            logger.info(
-                "SERVICENOW_BROWSER_CHANNEL=%s — skipping bundled Chromium auto-install.",
-                browser_channel(),
-            )
+        try:
+            build = selected_browser().playwright_build
+        except BrowserConfigError:
+            build = None
+        if build is None:
+            logger.info("%s is set; no Playwright browser to install.", BROWSER_ENV_VAR)
             return
 
         opt_out = os.getenv(_AUTO_INSTALL_CHROMIUM_ENV_VAR, "").strip().lower()
@@ -667,7 +672,7 @@ class AuthManager:
             logger.info("Auto-installing Playwright Chromium in background…")
             try:
                 result = subprocess.run(
-                    [sys.executable, "-m", "playwright", "install", "chromium"],
+                    [sys.executable, "-m", "playwright", "install", build],
                     capture_output=True,
                     text=True,
                     timeout=_AUTO_INSTALL_CHROMIUM_TIMEOUT_SECONDS,
@@ -793,7 +798,9 @@ class AuthManager:
         re-login is silent when the ServiceNow session expires. Different
         instances/users get isolated profiles.
         """
-        return os.path.join(self._get_cache_dir(), f"profile_{self._get_instance_user_suffix()}")
+        return os.path.join(
+            self._get_cache_dir(), f"profile_{profile_prefix()}{self._get_instance_user_suffix()}"
+        )
 
     def _resolve_user_data_dir(self, browser_config: BrowserAuthConfig) -> str:
         """Per-instance Playwright profile dir, ALWAYS scoped by host+user.
@@ -2365,7 +2372,7 @@ class AuthManager:
                 # no user interaction needed.  Avoids a visible browser flash
                 # that looks like a second login prompt.
                 context = _launch_persistent_with_retry(
-                    playwright.chromium,
+                    browser_engine(playwright),
                     effective_user_data_dir,
                     headless=True,
                 )
@@ -2814,7 +2821,7 @@ class AuthManager:
         try:
             with sync_playwright() as playwright:
                 context = _launch_persistent_with_retry(
-                    playwright.chromium,
+                    browser_engine(playwright),
                     effective_user_data_dir,
                     headless=True,  # invisible — we are just inspecting cookies
                 )
@@ -3060,7 +3067,7 @@ class AuthManager:
         effective_user_data_dir = self._resolve_user_data_dir(browser_config)
         with sync_playwright() as playwright:
             context = _launch_persistent_with_retry(
-                playwright.chromium,
+                browser_engine(playwright),
                 effective_user_data_dir,
                 headless=use_headless,
             )

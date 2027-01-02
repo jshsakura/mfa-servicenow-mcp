@@ -422,7 +422,7 @@ The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses 
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Override the Chromium profile path. Rarely needed; see the sandbox note below before setting it. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | user-specific `sys_user` lookup when a username is known, otherwise `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | Custom login page URL |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | Use an installed system browser instead of the bundled Chromium (`msedge` or `chrome`). The Chromium auto-install is skipped while it is set. |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Use an installed Microsoft Edge (`msedge`) or Google Chrome (`chrome`) instead of the bundled Chromium, for login and the debug window. No Chromium is downloaded while it is set, and each browser keeps its own profile, so the first login after a switch asks again. |
 
 #### Login sharing across hosts and instances: how it actually works
 
@@ -716,28 +716,13 @@ Disable the whole layer with `SERVICENOW_WRITE_GUARDS=off`. In multi-instance mo
 
 #### Retry a recently edited record without waiting
 
-For an existing record, read its modification count and the fields you intend to
-change, then pass that count as the write tool's optional version precondition.
-For example, read `incident.sys_mod_count` and pass its integer value as
-`sn_write.base_mod_count` or `manage_incident.base_mod_count` when changing that
-same incident. The option is advertised by tools whose single-record targets
-are covered by G3/G8, including updates, comment appends and deletes.
+Re-reading a record does not end the 10-minute window by itself. To write straight away, read the record's `sys_mod_count` with the fields you are changing and pass it as `base_mod_count` (an integer) on the write, for example `sn_write(..., base_mod_count=7)` or `manage_incident(..., base_mod_count=7)`.
 
-The guard reads the live version again immediately before dispatch. A matching
-version permits the write even if another user or System recently edited the
-record. A changed version blocks: re-read the affected fields, reapply the
-intended change to that current data, and retry with its new version. Never
-automatically retry an old whole-record payload against a new version.
-Calls without a version keep the existing recent-editor protection.
+- **Unchanged**: the live count is read again just before the write. If it still matches, the write goes through even though someone else edited the record minutes ago.
+- **Changed**: the write is refused. Re-read the fields, reapply your change to the current data, and retry with the new count. Never resend an old payload with a new count.
+- **Could not be checked**: refused as well. That covers a failed read, an action with no single existing record, and a disabled guard.
 
-An explicit version always fails closed if the record/version cannot be read,
-the action has no supported existing-record target, or the guard is disabled.
-Other approval, identity and update-set checks still apply. The version argument
-is consumed by the guard, not sent as a ServiceNow field update.
-
-This is a **pre-write version check, not an atomic compare-and-write**. Another
-transaction can still change the record between the check and the actual
-write; server-side conditional writes would be needed to close that race.
+Every other approval still applies, and the count is never sent to ServiceNow as a field. This is a check before the write, not an atomic lock: an edit that lands between the check and the write is not caught.
 
 ### Portal Investigation Safety
 

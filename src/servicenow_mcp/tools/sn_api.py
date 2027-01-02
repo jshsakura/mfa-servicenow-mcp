@@ -1781,9 +1781,13 @@ def _chromium_health_fields(config: ServerConfig) -> Dict[str, Any]:
     if not (config.auth and config.auth.type.value == "browser"):
         return {}
     from servicenow_mcp.utils.chromium import chromium_status
+    from servicenow_mcp.utils.login_browser import BUNDLED_CHROMIUM, selected_browser
 
     state, detail = chromium_status()
     if state == "ready":
+        browser = selected_browser()
+        if browser is not BUNDLED_CHROMIUM:
+            return {"chromium": "ready", "browser": browser.label}
         return {"chromium": "ready"}
     if state == "missing":
         return {"chromium": "missing", "chromium_install_hint": detail}

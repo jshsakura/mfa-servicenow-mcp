@@ -33,8 +33,9 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from ..auth._browser_dom import _singleton_holder_pid, browser_channel
+from ..auth._browser_dom import _singleton_holder_pid
 from ..auth._process import _is_pid_alive
+from ..utils.login_browser import BrowserConfigError, profile_prefix, selected_browser
 from ..utils.state_dir import state_dir
 from . import window_slot
 from ._launch_lock import launch_claim
@@ -583,7 +584,9 @@ def window_profile_dir(auth_manager: Any) -> str:
     it stayed open, and every later login or probe would wait 8s and then fail.
     See auth/_browser_dom.py::_wait_for_profile_singleton.
     """
-    return os.path.join(_cache_root(auth_manager), f"debug_profile_{_window_key(auth_manager)}")
+    return os.path.join(
+        _cache_root(auth_manager), f"debug_profile_{profile_prefix()}{_window_key(auth_manager)}"
+    )
 
 
 def _legacy_profile_dir(auth_manager: Any) -> str:
@@ -593,6 +596,8 @@ def _legacy_profile_dir(auth_manager: Any) -> str:
     instance the account uses — and picking among them would be a guess; picking
     the one this call is about is not.
     """
+    if profile_prefix():
+        return ""  # those jars were written by the bundled Chromium
     host = _window_host(auth_manager)
     account = _window_account(auth_manager)
     if not host or not account:
@@ -882,46 +887,15 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-_CHANNEL_EXECUTABLES: Dict[str, Dict[str, list[str]]] = {
-    "msedge": {
-        "darwin": ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
-        "win32": [
-            r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
-            r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
-            r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe",
-        ],
-        "linux": ["/opt/microsoft/msedge/msedge", "/usr/bin/microsoft-edge"],
-    },
-    "chrome": {
-        "darwin": ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
-        "win32": [
-            r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
-            r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
-            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
-        ],
-        "linux": ["/opt/google/chrome/chrome", "/usr/bin/google-chrome"],
-    },
-}
-
-
-def _channel_executable(channel: str) -> str:
-    platform = "linux" if sys.platform.startswith("linux") else sys.platform
-    candidates = _CHANNEL_EXECUTABLES.get(channel, {}).get(platform, [])
-    for candidate in candidates:
-        path = os.path.expandvars(candidate)
-        if os.path.isfile(path):
-            return path
-    raise RuntimeError(
-        f"Browser for SERVICENOW_BROWSER_CHANNEL={channel!r} not found (looked in: "
-        f"{', '.join(candidates) or 'no known locations'})."
-    )
-
-
 def _chromium_executable() -> str:
-    """Path to the Chromium binary Playwright manages, without launching it."""
-    channel = browser_channel()
-    if channel:
-        return _channel_executable(channel)
+    """Path to the browser binary the window runs, without launching it."""
+    browser = selected_browser()
+    if not browser.speaks_cdp:
+        raise BrowserConfigError(
+            f"The debug window needs a Chromium-based browser; {browser.label} is not one."
+        )
+    if not browser.playwright_build:
+        return browser.find_executable()
     require_playwright()
 
     def _resolve() -> str:

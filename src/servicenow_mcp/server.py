@@ -1497,9 +1497,8 @@ class ServiceNowMCP:
                 "type": "integer",
                 "minimum": 0,
                 "description": (
-                    "Optional last-read version for one existing record. A matching fresh "
-                    "server version avoids the recent-editor wait; a stale or unverifiable "
-                    "version blocks. Pre-write check, not an atomic lock."
+                    "sys_mod_count you last read: write only if unchanged, "
+                    "without the recent-editor wait."
                 ),
             }
 
