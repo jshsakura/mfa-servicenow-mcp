@@ -8,7 +8,7 @@ Una sola herramienta, `manage_change`, cubre las solicitudes de cambio (`change_
 
 | Paquete | Acciones |
 |---|---|
-| `platform_developer`, `full` | todas las acciones |
+| `platform_developer`, `itsm_developer`, `full` | todas las acciones |
 
 Las acciones de escritura necesitan `confirm='approve'`, como cualquier escritura en este servidor. Para listas largas o filtradas también sirve `sn_query` con `table=change_request`.
 
@@ -17,17 +17,22 @@ Las acciones de escritura necesitan `confirm='approve'`, como cualquier escritur
 | Acción | Obligatorio | Opcional |
 |---|---|---|
 | `action="get"` | `change_id` para un registro; nada para una lista | `limit`, `offset`, `timeframe`, `query`, `state`, `type`, `category`, `assignment_group`, `count_only` |
-| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date` |
-| `action="update"` | `change_id` y al menos un campo | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes` |
+| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="list_templates"` | nada | `query`, `limit` |
+| `action="create_standard"` | `template_id` | `short_description`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="update"` | `change_id` y al menos un campo | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes`, `parent` |
 | `action="add_task"` | `change_id`, `task_short_description` | `task_description`, `task_assigned_to`, `task_planned_start_date`, `task_planned_end_date` |
 | `action="submit"` | `change_id` | `state` (por defecto Assess), `work_notes` (comentario de la solicitud) |
-| `action="approve"` | `change_id` | `approver_id`, `state` (por defecto Implement), `work_notes` (comentario) |
-| `action="reject"` | `change_id`, `work_notes` (el motivo) | `approver_id`, `state` (por defecto Canceled) |
+| `action="approve"` | `change_id` | `approver_id`, `confirm_on_behalf`, `state` (por defecto Implement), `work_notes` (comentario) |
+| `action="reject"` | `change_id`, `work_notes` (el motivo) | `approver_id`, `confirm_on_behalf`, `state` (por defecto Canceled) |
+
+`action="create_standard"` crea un cambio a partir de una plantilla de cambio estándar. Busca la plantilla con `action="list_templates"`; `template_id` admite un sys_id o el nombre exacto. `parent` vincula el cambio con el RITM o SCTASK del que procede.
 
 ## Aprobaciones
 
 - `action="submit"` lleva el cambio al estado objetivo y crea un registro de aprobación en estado requested.
 - `action="approve"` y `action="reject"` actúan sobre el registro de aprobación de `approver_id` (un sys_id o un nombre). Sin él, actúan sobre el primer registro que siga pendiente. Después llevan el cambio al estado objetivo.
+- Si la aprobación corresponde a otra persona, indica también su user_name en `confirm_on_behalf`. Sin él, la llamada se rechaza.
 - Submit y approve también necesitan `confirm_publish='approve'`, porque mueven un cambio con el que trabajan otras personas.
 
 ## Valores de elección

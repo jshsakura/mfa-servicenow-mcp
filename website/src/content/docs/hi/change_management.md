@@ -8,7 +8,7 @@ slug: hi/change_management
 
 | पैकेज | एक्शन |
 |---|---|
-| `platform_developer`, `full` | हर एक्शन |
+| `platform_developer`, `itsm_developer`, `full` | हर एक्शन |
 
 इस सर्वर के हर write की तरह write एक्शन के लिए `confirm='approve'` चाहिए। लंबी या फ़िल्टर की गई सूचियों के लिए `table=change_request` के साथ `sn_query` भी काम करता है।
 
@@ -17,17 +17,22 @@ slug: hi/change_management
 | एक्शन | ज़रूरी | वैकल्पिक |
 |---|---|---|
 | `action="get"` | एक रिकॉर्ड के लिए `change_id`; सूची के लिए कुछ नहीं | `limit`, `offset`, `timeframe`, `query`, `state`, `type`, `category`, `assignment_group`, `count_only` |
-| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date` |
-| `action="update"` | `change_id` और कम से कम एक फ़ील्ड | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes` |
+| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="list_templates"` | कुछ नहीं | `query`, `limit` |
+| `action="create_standard"` | `template_id` | `short_description`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="update"` | `change_id` और कम से कम एक फ़ील्ड | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes`, `parent` |
 | `action="add_task"` | `change_id`, `task_short_description` | `task_description`, `task_assigned_to`, `task_planned_start_date`, `task_planned_end_date` |
 | `action="submit"` | `change_id` | `state` (डिफ़ॉल्ट Assess), `work_notes` (अप्रूवल अनुरोध की टिप्पणी) |
-| `action="approve"` | `change_id` | `approver_id`, `state` (डिफ़ॉल्ट Implement), `work_notes` (टिप्पणी) |
-| `action="reject"` | `change_id`, `work_notes` (कारण) | `approver_id`, `state` (डिफ़ॉल्ट Canceled) |
+| `action="approve"` | `change_id` | `approver_id`, `confirm_on_behalf`, `state` (डिफ़ॉल्ट Implement), `work_notes` (टिप्पणी) |
+| `action="reject"` | `change_id`, `work_notes` (कारण) | `approver_id`, `confirm_on_behalf`, `state` (डिफ़ॉल्ट Canceled) |
+
+`action="create_standard"` स्टैंडर्ड चेंज टेम्पलेट से चेंज बनाता है। टेम्पलेट `action="list_templates"` से खोजें; `template_id` में sys_id या सटीक नाम दें। `parent` चेंज को उस RITM या SCTASK से जोड़ता है जिससे वह शुरू हुआ।
 
 ## अप्रूवल
 
 - `action="submit"` चेंज को लक्ष्य state में ले जाता है और requested state में एक अप्रूवल रिकॉर्ड बनाता है।
 - `action="approve"` और `action="reject"` `approver_id` (sys_id या नाम) के अप्रूवल रिकॉर्ड पर लागू होते हैं। यह न दिया हो तो वे पहले लंबित रिकॉर्ड पर लागू होते हैं। फिर चेंज को लक्ष्य state में ले जाते हैं।
+- अप्रूवल किसी और का हो, तो उसका user_name `confirm_on_behalf` में भी दें। न देने पर कॉल अस्वीकार हो जाती है।
 - submit और approve के लिए `confirm_publish='approve'` भी चाहिए, क्योंकि वे ऐसे चेंज को आगे बढ़ाते हैं जिस पर दूसरे लोग काम करते हैं।
 
 ## चॉइस मान
