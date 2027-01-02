@@ -39,7 +39,7 @@ uvx --with playwright playwright install chromium
 }
 ```
 
-같은 버전의 Chromium이 이미 Playwright 캐시에 있으면 다시 내려받지 않습니다.
+**Edge나 Chrome이 설치되어 있으면 Chromium 설치 명령은 건너뛰어도 됩니다.** 서버가 그 브라우저를 전용 프로필로 엽니다. 나중에 Chromium을 내려받으면 Chromium을 쓰게 되므로 한 번 더 로그인해야 합니다.
 
 **업데이트:** `uvx`는 한 번 받은 버전을 계속 사용하므로, 새 버전은 직접 내려받아야 합니다:
 

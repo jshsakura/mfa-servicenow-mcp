@@ -21,6 +21,7 @@ from ..utils.login_browser import (
     BrowserConfigError,
     browser_engine,
     profile_prefix,
+    reject_automatic_browser,
     selected_browser,
 )
 from ._browser_dom import (  # noqa: F401
@@ -594,8 +595,11 @@ class AuthManager:
         except Exception as exc:
             exc_msg = str(exc).lower()
             if launch_options:
+                label = selected_browser().label
+                reject_automatic_browser()
                 raise RuntimeError(
-                    f"{selected_browser().label} ({BROWSER_ENV_VAR}) could not be launched: {exc}"
+                    f"{label} could not be launched: {exc}\n"
+                    f"Set {BROWSER_ENV_VAR}=chromium to use the bundled Chromium."
                 ) from None
             if "executable doesn't exist" in exc_msg or "browser" in exc_msg:
                 raise RuntimeError(
@@ -636,7 +640,7 @@ class AuthManager:
         except BrowserConfigError:
             build = None
         if build is None:
-            logger.info("%s is set; no Playwright browser to install.", BROWSER_ENV_VAR)
+            logger.info("An installed browser is in use; no Playwright browser to install.")
             return
 
         opt_out = os.getenv(_AUTO_INSTALL_CHROMIUM_ENV_VAR, "").strip().lower()

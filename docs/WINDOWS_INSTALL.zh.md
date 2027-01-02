@@ -35,7 +35,7 @@ uvx --with playwright playwright install chromium
 }
 ```
 
-如果标准 Playwright 缓存中已有匹配的 Chromium，`uvx` 会复用它；如果 Chromium 缺失，请先运行上面的安装命令。
+**如果已安装 Edge 或 Chrome，可以跳过 Chromium 安装命令。** 服务器会用独立的配置文件打开该浏览器。之后如果下载了 Chromium，服务器会改用 Chromium，需要再登录一次。
 
 **更新：** `uvx` 会缓存它下载过的版本并一直复用，因此必须显式拉取新的发布版：
 

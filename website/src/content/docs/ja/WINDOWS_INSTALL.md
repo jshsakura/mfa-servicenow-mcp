@@ -39,7 +39,7 @@ uvx --with playwright playwright install chromium
 }
 ```
 
-`uvx` は標準の Playwright キャッシュ内に一致する Chromium が既にあれば再利用します。Chromium がない場合は、まず上記のインストールコマンドを実行してください。
+**Edge または Chrome がインストール済みなら、Chromium のインストールコマンドは省略できます。** サーバーはそのブラウザーを専用プロファイルで開きます。後から Chromium をダウンロードすると Chromium が使われるため、もう一度ログインが必要です。
 
 **更新:** `uvx` はダウンロード済みのバージョンをキャッシュして使い続けるため、新しいリリースを取り込むには明示的な操作が必要です:
 

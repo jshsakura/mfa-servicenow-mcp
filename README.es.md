@@ -55,6 +55,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
+**Si tienes Edge o Chrome instalado, puedes omitir el comando que instala Chromium.** El servidor abre ese navegador con un perfil propio. Si más adelante descargas Chromium, pasará a usarlo y tendrás que iniciar sesión una vez más.
+
 **Para actualizar**: uvx guarda en caché la última versión que descargó y la sigue reutilizando, así que una release nueva hay que traerla explícitamente con `--refresh`:
 
 ```bash
@@ -421,7 +423,7 @@ El comando de [Configuración](https://github.com/jshsakura/mfa-servicenow-mcp#s
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Carpeta base para las sesiones y los perfiles del navegador. Rara vez es necesaria; consulta la nota de abajo antes de definirla. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | URL de página de inicio de sesión personalizada |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | Usa Microsoft Edge (`msedge`) o Google Chrome (`chrome`) ya instalado en lugar del Chromium incluido, tanto para el inicio de sesión como para la ventana de depuración. Mientras esté definido no se descarga Chromium. Cada navegador tiene su propio perfil, así que tras cambiarlo habrá que iniciar sesión de nuevo. |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Navegador para el inicio de sesión y la ventana de depuración: `msedge`, `chrome` o `chromium` (el incluido). Si no se define, se usa el Chromium incluido si ya está descargado; si no, un Edge o Chrome instalado, con preferencia por tu navegador predeterminado; y si no hay ninguno, se descarga Chromium. Cada navegador tiene su propio perfil, así que tras cambiarlo habrá que iniciar sesión de nuevo. |
 
 #### Compartir el inicio de sesión entre hosts e instancias: cómo funciona realmente
 
@@ -694,7 +696,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 Por eso los comandos de actualización de arriba ejecutan `playwright install chromium` cada vez.
 
-> **Qué hace el servidor si falta Chromium:** arranca igualmente y descarga en segundo plano la versión que corresponde, así que el handshake de MCP nunca se retrasa. Hasta que termina, el inicio de sesión por navegador falla con un mensaje que lo explica. Instalarlo por adelantado evita la espera. Desactiva la descarga con `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
+> **Qué hace el servidor si falta Chromium:** arranca igualmente. Si Edge o Chrome está instalado, usa ese navegador, con preferencia por el predeterminado. Si no, descarga en segundo plano la versión que corresponde, así que el handshake de MCP nunca se retrasa. Hasta que termina, el inicio de sesión por navegador falla con un mensaje que lo explica. Instalarlo por adelantado evita la espera. Desactiva la descarga con `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
 
 ---
 

@@ -39,7 +39,7 @@ Eso instala `uv`, descarga y verifica el servidor, y descarga Chromium. Luego a�
 }
 ```
 
-`uvx` reutiliza un Chromium compatible que ya esté en la caché estándar de Playwright; si falta Chromium, ejecuta primero el comando de instalación anterior.
+**Si tienes Edge o Chrome instalado, puedes omitir el comando que instala Chromium.** El servidor abre ese navegador con un perfil propio. Si más adelante descargas Chromium, pasará a usarlo y tendrás que iniciar sesión una vez más.
 
 **Actualizar:** `uvx` guarda en caché la versión que descargó y la sigue reutilizando, así que hay que traer explícitamente cada nueva versión:
 

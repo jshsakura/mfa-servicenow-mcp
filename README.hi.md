@@ -55,6 +55,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
+**Edge या Chrome install है, तो Chromium install करने वाली कमांड छोड़ सकते हैं।** सर्वर उसी ब्राउज़र को अलग प्रोफ़ाइल में खोलता है। बाद में Chromium डाउनलोड करने पर सर्वर Chromium इस्तेमाल करेगा और एक बार फिर लॉगिन करना होगा।
+
 **अपडेट करने के लिए**: uvx अपने द्वारा डाउनलोड किए गए अंतिम version को cache करके उसी का पुनः उपयोग करता रहता है, इसलिए हर नए release को `--refresh` के साथ स्पष्ट रूप से खींचना पड़ता है:
 
 ```bash
@@ -421,7 +423,7 @@ production कनेक्शन को read-only रखने के लिए 
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | sessions और browser प्रोफ़ाइल रखने का मूल फ़ोल्डर। शायद ही कभी आवश्यक; सेट करने से पहले नीचे का नोट देखें। |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | सत्र सत्यापन endpoint (non-admin सत्रों पर 401 से बचता है) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | कस्टम लॉगिन पेज URL |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | लॉगिन और डिबग विंडो के लिए साथ आने वाले Chromium के बजाय पहले से install Microsoft Edge (`msedge`) या Google Chrome (`chrome`) का उपयोग करें। सेट होने पर Chromium डाउनलोड नहीं होता। हर ब्राउज़र की अपनी प्रोफ़ाइल होती है, इसलिए बदलने के बाद पहली बार फिर से लॉगिन करना होगा। |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | लॉगिन और डिबग विंडो के लिए ब्राउज़र: `msedge`, `chrome` या `chromium` (साथ आने वाला)। सेट न होने पर, पहले से डाउनलोड किया हुआ Chromium इस्तेमाल होता है; वह न हो, तो install किया हुआ Edge या Chrome, जिसमें आपका डिफ़ॉल्ट ब्राउज़र पहले चुना जाता है; दोनों न हों, तो Chromium डाउनलोड होता है। हर ब्राउज़र की अपनी प्रोफ़ाइल होती है, इसलिए बदलने के बाद पहली बार फिर से लॉगिन करना होगा। |
 
 #### hosts और instances के बीच लॉगिन साझाकरण: यह वास्तव में कैसे काम करता है
 
@@ -694,7 +696,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 इसीलिए ऊपर दिए गए अपग्रेड कमांड हर बार `playwright install chromium` भी चलाते हैं।
 
-> **Chromium न होने पर सर्वर क्या करता है:** सर्वर फिर भी शुरू होता है और सही build को background में डाउनलोड करता है, इसलिए MCP handshake नहीं रुकता। डाउनलोड पूरा होने तक browser लॉगिन विफल रहता है और कारण बताता है। पहले से install करने पर प्रतीक्षा नहीं करनी पड़ती। इसे बंद करने के लिए `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` सेट करें।
+> **Chromium न होने पर सर्वर क्या करता है:** सर्वर फिर भी शुरू होता है। Edge या Chrome install हो, तो वही ब्राउज़र इस्तेमाल करता है, डिफ़ॉल्ट वाला पहले। वरना सही build को background में डाउनलोड करता है, इसलिए MCP handshake नहीं रुकता। डाउनलोड पूरा होने तक browser लॉगिन विफल रहता है और कारण बताता है। पहले से install करने पर प्रतीक्षा नहीं करनी पड़ती। इसे बंद करने के लिए `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` सेट करें।
 
 ---
 

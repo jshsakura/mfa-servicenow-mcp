@@ -37,6 +37,8 @@ uvx --with playwright playwright install chromium                               
 
 最初のコマンドは、クライアントが使用するのとまったく同じ `--with playwright` 環境でサーバーを事前取得・検証するため、初回起動が即座になります。2 番目のコマンドは Chromium をダウンロードします。`uvx` は標準キャッシュ内に一致する Chromium が既にあれば再利用します。
 
+**Edge または Chrome がインストール済みなら、Chromium のインストールコマンドは省略できます。** サーバーはそのブラウザーを専用プロファイルで開きます。後から Chromium をダウンロードすると Chromium が使われるため、もう一度ログインが必要です。
+
 #### uvx がブロックされる場合：`pip`
 
 Windows の Smart App Control は `uvx` の実行そのものを止めます: uvx は実行のたびに署名されていない一時実行ファイルを展開するため、SAC がそれをブロックします。Windows Update の直後から uvx が動かなくなったのなら、ほぼ確実にこれが原因です。代わりに pip でインストールしてください:

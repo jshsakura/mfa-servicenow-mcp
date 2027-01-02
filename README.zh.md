@@ -55,6 +55,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # 用于 MFA/SSO 登录的 Chromium
 ```
 
+**如果已安装 Edge 或 Chrome，可以跳过 Chromium 安装命令。** 服务器会用独立的配置文件打开该浏览器。之后如果下载了 Chromium，服务器会改用 Chromium，需要再登录一次。
+
 **更新时**：uvx 会缓存它下载的最后一个版本并持续复用，因此新发布版本必须用 `--refresh` 显式拉取：
 
 ```bash
@@ -421,7 +423,7 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 保存会话和浏览器配置文件的基础文件夹。很少需要，设置前请参阅下面的说明。 |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 会话验证端点（避免在非管理员会话上出现 401） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | 自定义登录页面 URL |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | 登录和调试窗口使用已安装的 Microsoft Edge（`msedge`）或 Google Chrome（`chrome`），而不是内置的 Chromium。设置后不会下载 Chromium。每个浏览器使用各自的配置文件，因此切换后首次需要重新登录。 |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 登录和调试窗口使用的浏览器：`msedge`、`chrome` 或 `chromium`（内置）。未设置时，如果已下载内置 Chromium 就使用它；否则使用已安装的 Edge 或 Chrome，并优先选择默认浏览器；两者都没有时才下载 Chromium。每个浏览器使用各自的配置文件，因此切换后首次需要重新登录。 |
 
 #### 跨主机和跨实例的登录共享：它实际如何工作
 
@@ -694,7 +696,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 这正是上面的升级命令每次都要跑 `playwright install chromium` 的原因。
 
-> **缺少 Chromium 时服务器的行为：** 服务器照常启动，并在后台下载匹配的版本，因此不会拖慢 MCP 握手。下载完成前，浏览器登录会失败并说明原因。提前安装可以避免等待。如需关闭自动下载，请设置 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`。
+> **缺少 Chromium 时服务器的行为：** 服务器照常启动。如果已安装 Edge 或 Chrome，就使用该浏览器，并优先选择默认浏览器；否则在后台下载匹配的版本，因此不会拖慢 MCP 握手。下载完成前，浏览器登录会失败并说明原因。提前安装可以避免等待。如需关闭自动下载，请设置 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`。
 
 ---
 
