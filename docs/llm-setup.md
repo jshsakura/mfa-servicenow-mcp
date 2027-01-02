@@ -111,23 +111,31 @@ Set `$INSTALL_METHOD=pip`.
 
 > On macOS/Linux, Homebrew and distro-packaged Pythons refuse global pip installs under [PEP 668](https://peps.python.org/pep-0668/) (`externally-managed-environment`). Use a python.org Python, or a virtualenv, or simply stay on uvx; pip is a Windows-driven fallback, not a general recommendation.
 
-### Step 2: Install Playwright Chromium (MANDATORY, do NOT skip)
+### Step 2: Make sure there is a browser (MANDATORY, do NOT skip)
 
-> Hard dependency. Skipping this is the #1 reason setups fail in the field.
-> Do not assume it's already installed. Do not let the user defer it.
+> The server needs Playwright Chromium, Microsoft Edge, or Google Chrome. Skipping this check is the #1 reason setups fail in the field.
+> Do not assume one is installed. Do not let the user defer it.
 > Do not proceed to Step 3 until this succeeds.
 
-**2.1: Check whether Chromium is already installed**
+**2.1: Check what is already installed**
+
+Playwright Chromium:
 
 - macOS: `ls ~/Library/Caches/ms-playwright/chromium-*/chrome-mac/Chromium.app/Contents/MacOS/Chromium 2>/dev/null`
 - Linux: `ls ~/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null`
 - Windows (PowerShell): `Get-ChildItem "$env:USERPROFILE\AppData\Local\ms-playwright\chromium-*\chrome-win\chrome.exe" -ErrorAction SilentlyContinue`
 
-If a path is printed, Chromium is already installed, so skip to Step 3.
+Microsoft Edge or Google Chrome:
+
+- macOS: `ls -d "/Applications/Microsoft Edge.app" "/Applications/Google Chrome.app" 2>/dev/null`
+- Linux: `ls /opt/microsoft/msedge/msedge /usr/bin/microsoft-edge /opt/google/chrome/chrome /usr/bin/google-chrome 2>/dev/null`
+- Windows (PowerShell): `Get-Item "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe","${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe","$env:ProgramFiles\Google\Chrome\Application\chrome.exe","${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe","$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" -ErrorAction SilentlyContinue`
+
+If any path is printed, skip to Step 3. The server uses Playwright Chromium when it is there, otherwise the installed Edge or Chrome (the default browser first), in a profile of its own. Tell the user which one will open and that the first login is not carried over from their everyday browser.
 
 **2.2: Install Chromium**
 
-If 2.1 found nothing, install Chromium using the same execution style as `$INSTALL_METHOD`, so Playwright resolves the same way the MCP server will:
+If 2.1 found no browser at all, install Chromium using the same execution style as `$INSTALL_METHOD`, so Playwright resolves the same way the MCP server will:
 
 - **`$INSTALL_METHOD=uvx`:**
   ```bash
@@ -137,7 +145,7 @@ If 2.1 found nothing, install Chromium using the same execution style as `$INSTA
   ```powershell
   python -m playwright install chromium
   ```
-  (Step 1.2 already ran this. Run it again only if 2.1 found nothing.)
+  (Step 1.2 may have run this already. Run it again only if 2.1 found nothing.)
 
 This downloads ~150 MB the first time. On a slow link it can take several minutes. That is normal. Do not abort early. Show the user a progress message ("Downloading Chromium for ServiceNow MFA login. This can take a few minutes on slow networks…") so they understand the wait.
 
@@ -152,9 +160,9 @@ Re-run the check from 2.1. If the binary is still missing, **STOP the setup** an
 - Antivirus quarantining the Chromium archive
 - Disk full
 
-Do **not** continue to Step 3 with Chromium missing. The MCP server will appear to start, the first tool call will hang, and the user's login window will never open. That is exactly the failure mode this step exists to prevent.
+Do **not** continue to Step 3 without any of the three browsers. The MCP server will appear to start, the first tool call will hang, and the user's login window will never open. That is exactly the failure mode this step exists to prevent.
 
-**Why this matters (context for the agent; do not surface to the user unless asked):** the runtime tries to fall back to "install on demand" when Chromium is absent, but on slow connections that download exceeds the MCP host's tool-call timeout. The user sees no login window, no error UI, and assumes the server is broken. Pre-installing here makes the first tool call subsecond.
+**Why this matters (context for the agent; do not surface to the user unless asked):** the runtime tries to fall back to "install on demand" when no browser is found, but on slow connections that download exceeds the MCP host's tool-call timeout. The user sees no login window, no error UI, and assumes the server is broken. Pre-installing here makes the first tool call subsecond.
 
 ### Step 3: Collect user configuration
 

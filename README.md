@@ -55,6 +55,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
+**You can skip the Chromium line if Edge or Chrome is installed.** The server then uses that browser, in a profile of its own. Once Chromium has been downloaded, the server uses Chromium and you sign in once more.
+
 **To update**: uvx caches the last version it downloaded and keeps reusing it, so a new release has to be pulled in explicitly with `--refresh`:
 
 ```bash
@@ -421,7 +423,7 @@ The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses 
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Base folder for sessions and browser profiles. Rarely needed; see the note below before setting it. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | Custom login page URL |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | Use an installed Microsoft Edge (`msedge`) or Google Chrome (`chrome`) instead of the bundled Chromium, for login and the debug window. No Chromium is downloaded while it is set, and each browser keeps its own profile, so the first login after a switch asks again. |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Browser for login and the debug window: `msedge`, `chrome`, or `chromium` (the bundled one). Without it, the bundled Chromium is used if it is already downloaded; otherwise an installed Edge or Chrome, your default browser first; if there is none, Chromium is downloaded. Each browser keeps its own profile, so the first login after a switch asks again. |
 
 #### Login sharing across hosts and instances: how it actually works
 
@@ -694,7 +696,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 That's why the upgrade commands above run `playwright install chromium` every time.
 
-> **What the server does when Chromium is missing:** it starts anyway and downloads the matching build in the background, so the MCP handshake is never held up. Until the download finishes, browser login fails with a message saying so. Installing ahead of time avoids that wait. Turn the download off with `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
+> **What the server does when Chromium is missing:** it starts anyway. If Edge or Chrome is installed, it uses that browser, your default one first. Otherwise it downloads the matching build in the background, so the MCP handshake is never held up. Until the download finishes, browser login fails with a message saying so. Installing ahead of time avoids that wait. Turn the download off with `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
 
 ---
 

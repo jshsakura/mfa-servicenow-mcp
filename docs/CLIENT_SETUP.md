@@ -33,6 +33,8 @@ uvx --with playwright playwright install chromium                               
 
 The first command pre-fetches and verifies the server in the exact `--with playwright` env the client uses, so the first start is instant. The second downloads Chromium; `uvx` reuses a matching Chromium already in the standard cache.
 
+**You can skip the Chromium line if Edge or Chrome is installed.** The server then uses that browser, in a profile of its own. Once Chromium has been downloaded, the server uses Chromium and you sign in once more.
+
 #### If uvx is blocked: `pip`
 
 Windows Smart App Control stops `uvx` from running at all: uvx unpacks an unsigned temporary executable on every run, and SAC blocks it. If uvx stopped working right after a Windows update, this is almost certainly why. Install with pip instead:

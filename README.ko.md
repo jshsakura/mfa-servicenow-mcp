@@ -54,6 +54,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # MFA/SSO 로그인용 Chromium
 ```
 
+**Edge나 Chrome이 설치되어 있으면 Chromium 설치 명령은 건너뛰어도 됩니다.** 서버가 그 브라우저를 전용 프로필로 엽니다. 나중에 Chromium을 내려받으면 Chromium을 쓰게 되므로 한 번 더 로그인해야 합니다.
+
 **업데이트할 때:** uvx는 마지막으로 받은 버전을 저장해 두고 계속 사용합니다. 새 버전을 받으려면 `--refresh`를 붙여 실행하세요.
 
 ```bash
@@ -422,7 +424,7 @@ pip으로 설치했다면 `command`는 `python`, `args`는 `["-m", "servicenow_m
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 세션과 브라우저 프로필을 저장할 기본 폴더. 거의 필요하지 않으며, 설정하기 전에 아래 설명을 확인하세요. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 세션이 유효한지 확인하는 주소. 관리자가 아닌 계정에서도 401이 나지 않는 값을 기본으로 사용 |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | 로그인 페이지 주소를 직접 지정 |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | 내장 Chromium 대신 PC에 설치된 Microsoft Edge(`msedge`)나 Google Chrome(`chrome`)을 로그인과 디버그 창에 사용합니다. 설정하면 Chromium을 내려받지 않습니다. 브라우저마다 프로필이 따로 있어서, 브라우저를 바꾼 뒤 첫 로그인은 다시 해야 합니다. |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 로그인과 디버그 창에 쓸 브라우저: `msedge`, `chrome`, `chromium`(내장). 지정하지 않으면 이미 내려받은 내장 Chromium을 씁니다. 내장 Chromium이 없으면 PC에 설치된 Edge나 Chrome을 쓰며, 기본 브라우저를 먼저 고릅니다. 둘 다 없으면 Chromium을 내려받습니다. 브라우저마다 프로필이 따로 있어서, 브라우저를 바꾼 뒤 첫 로그인은 다시 해야 합니다. |
 
 #### 로그인을 공유하는 방식
 
@@ -688,7 +690,7 @@ python -m servicenow_mcp --version                       # pip
 
 Playwright의 새 버전은 다른 Chromium 빌드를 요구합니다. 미리 받아 두지 않으면 로그인하기 전에 약 150 MB를 내려받아야 합니다. 그래서 위의 업데이트 명령에는 항상 `playwright install chromium`이 포함되어 있습니다.
 
-> **Chromium이 없을 때 서버의 동작:** 서버는 그대로 시작하고, 필요한 빌드를 백그라운드에서 내려받습니다. 그래서 MCP 핸드셰이크가 지연되지 않습니다. 다운로드가 끝나기 전에는 브라우저 로그인이 실패하고 그 이유를 알려 줍니다. 미리 설치해 두면 기다릴 필요가 없습니다. 자동 다운로드를 끄려면 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`로 설정합니다.
+> **Chromium이 없을 때 서버의 동작:** 서버는 그대로 시작합니다. Edge나 Chrome이 설치되어 있으면 그 브라우저를 쓰고, 기본 브라우저를 먼저 고릅니다. 둘 다 없으면 필요한 빌드를 백그라운드에서 내려받습니다. 그래서 MCP 핸드셰이크가 지연되지 않습니다. 다운로드가 끝나기 전에는 브라우저 로그인이 실패하고 그 이유를 알려 줍니다. 미리 설치해 두면 기다릴 필요가 없습니다. 자동 다운로드를 끄려면 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`로 설정합니다.
 
 ---
 

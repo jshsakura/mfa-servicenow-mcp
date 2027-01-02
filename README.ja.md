@@ -55,6 +55,8 @@ uvx --refresh --with playwright --from mfa-servicenow-mcp servicenow-mcp --versi
 uvx --with playwright playwright install chromium                                   # Chromium for MFA/SSO login
 ```
 
+**Edge または Chrome がインストール済みなら、Chromium のインストールコマンドは省略できます。** サーバーはそのブラウザーを専用プロファイルで開きます。後から Chromium をダウンロードすると Chromium が使われるため、もう一度ログインが必要です。
+
 **更新するとき**：uvx は最後にダウンロードしたバージョンをキャッシュして再利用し続けるため、新しいリリースは `--refresh` で明示的に引き寄せる必要があります:
 
 ```bash
@@ -421,7 +423,7 @@ ServiceNow 環境に応じて認証モードを選択してください。
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | セッションとブラウザプロファイルを保存する基準フォルダー。ほとんど不要です。設定する前に下記の説明を参照してください。 |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | カスタムログインページの URL |
-| - | `SERVICENOW_BROWSER_CHANNEL` | - | 同梱の Chromium の代わりに、インストール済みの Microsoft Edge（`msedge`）または Google Chrome（`chrome`）をログインとデバッグウィンドウに使います。設定中は Chromium をダウンロードしません。プロファイルはブラウザごとに別なので、切り替え後の最初のログインはやり直しになります。 |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | ログインとデバッグウィンドウに使うブラウザー：`msedge`、`chrome`、`chromium`（同梱版）。指定しない場合、ダウンロード済みの同梱 Chromium があればそれを使います。なければインストール済みの Edge または Chrome を使い、既定のブラウザーを優先します。どちらもなければ Chromium をダウンロードします。プロファイルはブラウザーごとに別なので、切り替え後の最初のログインはやり直しになります。 |
 
 #### ホストとインスタンスをまたいだログイン共有の実際の仕組み
 
@@ -694,7 +696,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 上記のアップグレードコマンドが毎回 `playwright install chromium` を実行しているのはそのためです。
 
-> **Chromium がない場合のサーバーの動作:** サーバーはそのまま起動し、対応するビルドをバックグラウンドでダウンロードするため、MCP ハンドシェイクは遅れません。完了するまでブラウザログインは失敗し、その理由が表示されます。事前にインストールしておけば待つ必要はありません。自動ダウンロードは `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` で無効にできます。
+> **Chromium がない場合のサーバーの動作:** サーバーはそのまま起動します。Edge または Chrome があればそのブラウザーを使い、既定のブラウザーを優先します。どちらもなければ、対応するビルドをバックグラウンドでダウンロードするため、MCP ハンドシェイクは遅れません。完了するまでブラウザログインは失敗し、その理由が表示されます。事前にインストールしておけば待つ必要はありません。自動ダウンロードは `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` で無効にできます。
 
 ---
 

@@ -31,6 +31,19 @@ def _reset_query_cache():
 
 
 @pytest.fixture(autouse=True)
+def _bundled_chromium_is_present(monkeypatch):
+    """Which browser is picked depends on what the machine has installed, and a CI
+    runner has Chrome. Tests get the bundled Chromium unless they say otherwise."""
+    from servicenow_mcp.utils import login_browser
+
+    monkeypatch.setattr(login_browser, "_has_bundled_chromium", lambda: True)
+    monkeypatch.setattr(login_browser, "_automatic_rejected", False)
+    login_browser._automatic_browser.cache_clear()
+    yield
+    login_browser._automatic_browser.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _isolate_workspace_roots(tmp_path, monkeypatch):
     """Redirect the download-root auto-registry to a per-test file.
 

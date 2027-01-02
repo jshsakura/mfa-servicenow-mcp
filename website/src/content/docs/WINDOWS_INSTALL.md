@@ -39,7 +39,7 @@ That installs `uv`, fetches+verifies the server, and downloads Chromium. Then ad
 }
 ```
 
-`uvx` reuses a matching Chromium already in the standard Playwright cache; if Chromium is missing, run the install command above first.
+**You can skip the Chromium line if Edge or Chrome is installed.** The server then uses that browser, in a profile of its own. Once Chromium has been downloaded, the server uses Chromium and you sign in once more.
 
 **Updating:** `uvx` caches the version it downloaded and keeps reusing it, so a new release has to be pulled in explicitly:
 
