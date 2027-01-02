@@ -836,9 +836,8 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 - **How it works:** each run first reads a light list from the instance (`sys_id`, `sys_updated_on`,
   `sys_mod_count`, no source bodies) and compares every record with its own entry in `_sync_meta.json`.
   Records that differ, or whose local file is missing or edited, are fetched; the rest are left alone.
-- **Deletions:** not reported by default. Add `reconcile_deletions=True`
-  to list records present locally but gone on the instance, reported as warnings under
-  `deletion_candidates`, **never deleted automatically**.
+- **Deletions:** when a download is proven complete, the local copy of a record the server has deleted is removed, unless you edited it.
+  `reconcile_deletions=True` also lists records that exist only locally under `deletion_candidates`.
 - **First run / no prior data:** falls back to a full download automatically.
 - Run a full (non-incremental) download periodically to stay fully in sync.
 

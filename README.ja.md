@@ -199,7 +199,7 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 - **Streamable HTTP トランスポート**：デフォルトとして stdio を維持しつつ、HTTP 対応クライアントやブリッジ向けに `/mcp` を公開可能
 - HTML レポート、相互参照グラフ、デッドコード検出、自動生成されるドメイン知識を備えた **ローカルソース監査**
 - **ディスク上の信頼できる関係グラフ**：`_graph.json`（widget→Angular Provider、ライブ M2M 由来）と `_page_graph.json`（page→widget、`sp_instance` 由来）により、LLM はインスタンスへ再クエリすることなくオフラインで依存関係の質問に答えられます
-- **増分同期**（`incremental=True`）：前回の同期以降に変更されたレコードのみを再ダウンロード（`sys_updated_on` ウォーターマーク）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
+- **増分同期**（`incremental=True`）：前回の同期以降に変更されたレコードのみを再ダウンロード（レコードごとにサーバーと照合）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
 - `download_app_sources` における **スコープ横断の依存関係自動解決**：アプリが参照する global スコープの Script Include、Widget、Angular Provider、UI Macro を取得し、ローカルバンドルを分析用に自己完結させます
 - **添付ファイルのダウンロード**（`download_attachment`）：添付ファイルをローカルに保存して `saved_path` を返します。小さなファイルには短期間有効な MCP `ResourceLink` も付くため、分離されたクライアントは初回の LLM コンテキストへ base64 を入れず、必要な時だけ binary resource として取得できます
 - **定型コードなしの Excel**（`manage_workbook`）：シート一覧・行読み取り・正規表現検索で管理台帳を照会し、データ仕様を渡すだけで書式（ヘッダー・罫線・折り返し）はサーバー側が適用してシートを生成、会社の様式は**コピーに**値とスクリーンショットを差し込みます。検収確認書や引き継ぎ資料のための機能で、元の様式は入力として扱われ上書きされません
@@ -211,6 +211,10 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 - 開発者の生産性ツール: アクティビティ追跡、未コミットの変更、依存関係マッピング、日次サマリー
 - ServiceNow のコアなアーティファクトテーブルの完全なカバレッジ（[Supported Tables](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables) を参照）
 - 自動タグ付け、PyPI への公開、Docker マルチプラットフォームビルドを備えた CI/CD
+
+#### 分離された環境での添付ファイルの受け渡し
+
+`download_attachment` は必ず最初にファイルをディスクへ保存します。ローカルのエージェントやボリュームを共有するコンテナーは `saved_path` を読み取ってください。10 MiB 以下のファイルには MCP `ResourceLink` も付き、リモートクライアントは 15 分以内に `resources/read` を呼び出すと同じファイルをバイナリで受け取れます。最初の応答に base64 は含まれません。上限は `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB` で変更でき、最大 25 MiB です。リンクは発行したサーバープロセスでのみ有効で、再起動すると失効します。上限を超えるファイルも正常にダウンロードされ、`saved_path` とリンクが付かない理由が返されます。
 
 ### Supported ServiceNow Tables
 
@@ -542,6 +546,7 @@ dev/test/prod を比較したり、選んだインスタンスにデプロイし
 - **ツールの面はグローバル**：`MCP_TOOL_PACKAGE` で一度設定します。サーバープロセスごとにアクティブなインスタンスは常に 1 つだけなので、インスタンスごとのツールパッケージはありません。
 - **書き込み権限はインスタンスごと**：各エイリアスが `allow_writes` を持ちます。これは呼び出し時にアクティブなインスタンスに対して強制されます: 書き込みツールはロードできても、アクティブなインスタンスが `allow_writes: false` であれば拒否されます。書き込みはオプトインです: `allow_writes` を省略するとインスタンスは読み取り専用になります。
 - **認証情報はインスタンスごと、グローバルフォールバックあり**：エイリアスに `username` / `password` / `api_key`（および `auth_type`）を付けて上書きします。省略すると、エイリアスはグローバルな `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` などを継承します。したがって、すべてのインスタンスが 1 つのログインを共有する場合は、グローバルに一度設定し、エイリアスのエントリは認証情報なしのままにしてください。
+- **SSO ページからログインするインスタンス**には `auth_type: "sso"` と `username` だけを書きます。詳しくは「SSO ページからのログイン」を参照してください。
 
 その他のルール:
 
@@ -569,6 +574,8 @@ export SERVICENOW_INSTANCE_CONFIG='{
 ```json
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
+
+読み取り専用のインスタンス（`allow_writes: false`）でも、デバッグウィンドウでは人が画面を操作するようにクリックや入力ができます。ただし、ユーザーの承認が 3 回必要です。`act_in_debug_window` または `inspect_debug_window` を `confirm_instance=<alias>` 付きで 3 回に分けて呼び出し、3 回目までは拒否されて次の質問が表示されます。許可はその MCP セッションが終わるまで（`/mcp` での再接続またはターミナルの終了まで）有効で、呼び出しごとに `browser_writes_on` で示されます。API による書き込みは引き続き拒否されます。
 
 dev/test のドリフトチェックには `compare_instances` を使用してください。**多数の** レコードを昇格させる場合（特に Service Portal / scoped テーブル）は、レコードごとのインスタンス横断書き込みよりも Update Set（ソースで commit → ターゲットの UI で retrieve + commit）を推奨します。単一の Table-API 書き込みが引っかかる per-table/SP ACL を回避できます。
 
@@ -707,12 +714,14 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 confirm ゲートに加えて、すべての書き込みは決定論的なガードを通過し、安全でない書き込みが ServiceNow に到達する *前* にブロックします。同時編集と重複作成のチェックは confirm ゲートの **後** に実行されるため、未確認の書き込みがネットワークに触れることは決してありません。各ガードは、拒否/失敗した事前読み取りに対して **フェイルオープン** します。先に確認できなかったというだけで正当な書き込みをブロックすることはありません。意図はシンプルです: **チームメイトの変更を黙って上書きできてはならない**。他の誰かがレコードに触れていた場合、書き込みは停止してそれを通知し、上書きして進むことはありません。
 
+> **確認できなかった場合:** ネットワークエラーや ACL のために事前の読み取りができないと、既定では書き込みが続行され、同時編集を検出できないことがあります。確認できない書き込みを拒否するには `SERVICENOW_WRITE_GUARDS_FAIL=closed` を設定してください。`base_mod_count` を指定した書き込みは、この設定に関係なく、確認できなければ拒否されます。
+
 | Guard | Protects against | Override / toggle |
 |---|---|---|
 | 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
 | ソースプッシュのドリフト（ライブアンカー + update-set HOLD） | 編集したソースを `update_remote_from_local` で書き戻す際、時間ウィンドウでは捕捉できない 2 つのチェックを追加します: リモートの現在の `sys_updated_on` を、ダウンロード時に記録された値と **時間に依存せず** 比較すること（数時間後、あるいは数 **日** 後の上書きを捕捉）、およびそのレコードが **別ユーザーの未コミット update set に保持されている** かのライブチェック。 | 検出されたドリフトを押し通すには `force=true` |
 | 重複作成 (G9) | ServiceNow が一意性を保証しないテーブル（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）で、既に存在する名前の 2 つ目のレコードを黙って作成すること。 | それでも作成するには `allow_duplicate='true'` を渡す |
-| 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。 | `confirm_update_set='<セット名>'`（セッション中セットごとに記憶、`Default` は記憶しない） |
+| 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。`manage_session_context(action='set_update_set')` で選んだセットは回答済みとして扱います。`update_set` を受け取るツール（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）は、その呼び出しだけを指定したセットに記録し、セッションを元のアプリとセットに戻します。 | `confirm_update_set='<セット名>'`（セットごとに 12 時間記憶し、再接続後も有効。`Default` は記憶しない）、または書き込みに `update_set='<セット>'` |
 | Flow Designer の生書き込み (G6) | フロースナップショットを破損させる `sys_hub_*` テーブルへの生の `sn_write`。代わりに `manage_flow_designer` を強制します。 | - |
 | Publish 系 (G7) | 偶発的な publish/commit/push。2 つ目の `confirm_publish='approve'` が必要です。 | - |
 | インスタンス横断プッシュ | インスタンス A からダウンロードしたローカルソースをインスタンス B にプッシュすること（origin は `_settings.json` / `_manifest.json` から読み取り）。 | 正しいインスタンスから再ダウンロードする |
@@ -759,6 +768,7 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 ### Network
 
 - **デフォルトでブラウザ相当の TLS**: HTTP レイヤーは Chrome のインパーソネーションプロファイル（デフォルト `chrome120`）を備えた `curl_cffi` を経由するため、TLS ハンドシェイクは実際のブラウザとバイト単位で同一になります。Cloudflare/Akamai や JA3 ボット検出の背後にあり、標準の Python `requests` を拒否するインスタンスでも追加設定なしで動作します。`SERVICENOW_TLS_IMPERSONATE=off` でオプトアウトします。
+- **セッションの維持（ブラウザ認証）**: 作業中は 5 分ごとに軽いリクエストを送り、ServiceNow のアイドルタイムアウトでセッションが切れないようにします。ブラウザを開くことはなく、実際の操作が 6 時間なければ停止します。`SERVICENOW_SESSION_KEEPALIVE=off` で無効にでき、`SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S`（既定 300 秒、最小 60 秒）と `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S`（既定 21600 秒）で調整できます。
 - **HTTP セッションプーリング**: TCP keep-alive と gzip/deflate 圧縮を備えた永続セッション（大きな JSON でペイロードを 60〜80% 削減）。標準 `requests` のオプトアウトパスは 20 接続の `HTTPAdapter` をマウントします。
 - **並列ページネーション**: `sn_query_all` は合計件数のために最初のページを逐次的に取得し、残りのページを `ThreadPoolExecutor`（最大 4 ワーカー）で並行取得します。
 - **デバッグブラウザーの常時接続**: 共有デバッグウィンドウは、ツール呼び出しごとにドライバーのサブプロセスと新しい WebSocket を作るのではなく、Playwright ドライバーとエンドポイント別 CDP 接続を保持する 1 本の長寿命ワーカースレッドで駆動されます。実際の Chromium での実測で、ウォーム呼び出しは約 2ms（従来方式は約 750ms）。キャッシュされた接続は再利用のたびにウィンドウ自身の DevTools エンドポイントで検証されるため、閉じられたウィンドウは古いハンドルで応答せず再接続します。
@@ -805,12 +815,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **仕組み:** 最初のダウンロードで各レコードの `sys_updated_on` を `_sync_meta.json` に記録します。増分実行では、
-  すべてのソースファミリーが `sys_updated_on >= <latest seen>`（サーバー側タイムスタンプ、クロックスキューなし）を
-  クエリし、それらのレコードだけを再ダウンロードし、変更されていないローカルファイルはそのままにします。
-- **削除:** タイムスタンプの差分では削除されたレコードを認識できません。`reconcile_deletions=True` を追加すると、
-  ローカルには存在するがインスタンス上では消えているレコードを列挙します。これは `deletion_candidates` の下に警告として
-  報告され、**自動的に削除されることはありません**。
+- **変更の見つけ方:** まずサーバーから `sys_id`、`sys_updated_on`、`sys_mod_count` だけの軽い一覧を読み、レコードごとに `_sync_meta.json` の記録と比べます。値が異なるもの、ローカルファイルがないもの、編集されたものを取得し、残りはそのままにします。
+- **削除:** 一覧をすべて読めたと確認できた場合に限り、サーバーで削除されたレコードのローカルコピーを削除します。編集したファイルは残します。`reconcile_deletions=True` を付けると、ローカルにだけあるレコードを `deletion_candidates` に表示します。
 - **初回実行 / 過去データなし:** 自動的に完全ダウンロードにフォールバックします。
 - 完全に同期した状態を保つため、定期的に完全（非増分）ダウンロードを実行してください。
 
@@ -839,7 +845,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 | `_execution_order.json` | テーブルごとの BR/CS/ACL 実行シーケンス（順序番号付き） |
 | `_domain_knowledge.md` | 自動生成されたアプリプロファイル：テーブルマップ、ハブスクリプト、警告 |
 | `_schema/*.json` | 参照されるすべてのテーブルのフィールド定義 |
-| `_sync_meta.json` | 増分同期を支えるファミリーごとの `sys_updated_on` ウォーターマーク |
+| `_sync_meta.json` | ダウンロード時点のレコードの状態（`sys_updated_on`、`sys_mod_count`、内容のハッシュ）。増分同期とプッシュ前の確認で比較に使用 |
 
 ### Individual Download Tools
 

@@ -576,6 +576,8 @@ export SERVICENOW_INSTANCE_CONFIG='{
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
+읽기 전용 인스턴스(`allow_writes: false`)에서도 디버그 브라우저로는 사람이 화면을 조작하듯 클릭하고 입력할 수 있습니다. 단, 사용자가 세 번 승인해야 합니다. `act_in_debug_window`나 `inspect_debug_window`를 `confirm_instance=<alias>`와 함께 세 번 따로 호출하며, 세 번째 승인 전까지는 거부하고 다음 질문을 보여 줍니다. 한번 허용하면 그 MCP 세션이 끝날 때까지(`/mcp`로 다시 연결하거나 터미널을 닫을 때까지) 유지되고, 호출할 때마다 `browser_writes_on`으로 알려 줍니다. API를 통한 쓰기는 계속 거부합니다.
+
 인스턴스 간 차이는 `compare_instances`로 확인하세요. **여러 레코드**를 옮길 때, 특히 Service Portal이나 scoped 테이블이라면 레코드를 하나씩 쓰는 것보다 업데이트 세트를 권장합니다. 원본에서 완료한 뒤 대상 인스턴스에서 가져와 커밋하면, Table API로 직접 쓸 때 걸리는 테이블별 ACL 문제를 피할 수 있습니다.
 
 현재 패키지에 없는 도구를 호출하면 그 도구가 들어 있는 패키지를 알려 줍니다.
@@ -769,6 +771,7 @@ Playwright의 새 버전은 다른 Chromium 빌드를 요구합니다. 미리 �
 ### 네트워크
 
 - **브라우저와 같은 TLS**: `curl_cffi`의 Chrome 프로파일(기본 `chrome120`)을 사용하므로 TLS 핸드셰이크가 실제 브라우저와 같습니다. Cloudflare, Akamai, JA3 검사가 Python `requests`를 차단하는 인스턴스에서도 따로 설정하지 않고 사용할 수 있습니다. 끄려면 `SERVICENOW_TLS_IMPERSONATE=off`로 설정합니다.
+- **로그인 세션 유지(브라우저 인증)**: 작업하는 동안 5분마다 가벼운 요청을 보내 ServiceNow의 유휴 시간 초과로 세션이 끊기지 않게 합니다. 브라우저를 새로 열지는 않으며, 6시간 동안 실제 작업이 없으면 멈춥니다. `SERVICENOW_SESSION_KEEPALIVE=off`로 끄고, `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S`(기본 300초, 최소 60초)와 `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S`(기본 21600초)로 조정합니다.
 - **연결 재사용**: 연결을 유지하고 응답을 압축해 큰 JSON 응답의 전송량을 60~80% 줄입니다.
 - **병렬 조회**: `sn_query_all`은 첫 페이지에서 전체 개수를 확인한 뒤 나머지를 최대 4개씩 동시에 가져옵니다.
 - **디버그 브라우저 연결 유지**: 호출할 때마다 연결을 새로 만들지 않습니다. Chromium에서 측정했을 때 호출 준비 시간이 약 750ms에서 2ms로 줄었습니다. 사용하기 전에 창이 살아 있는지 확인하고, 닫혀 있으면 다시 연결합니다.

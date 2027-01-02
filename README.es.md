@@ -199,7 +199,7 @@ Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a P
 - **Transporte Streamable HTTP**: mantén stdio como predeterminado, o expón `/mcp` para clientes y puentes con capacidad HTTP
 - **Auditoría de fuentes locales** con informe HTML, grafo de referencias cruzadas, detección de código muerto y conocimiento de dominio autogenerado
 - **Grafos de relaciones autoritativos en disco**: `_graph.json` (widget→Angular Provider, desde el M2M en vivo) y `_page_graph.json` (página→widget, desde `sp_instance`) permiten al LLM responder preguntas de dependencia sin conexión en lugar de volver a consultar la instancia
-- **Sincronización incremental** (`incremental=True`): vuelve a descargar solo los registros cambiados desde la última sincronización (marca de agua `sys_updated_on`), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
+- **Sincronización incremental** (`incremental=True`): vuelve a descargar solo los registros cambiados desde la última sincronización (comparando cada registro con la instancia), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
 - **Resolución automática de dependencias entre ámbitos (cross-scope)** en `download_app_sources`: extrae Script Includes, Widgets, Angular Providers y UI Macros del ámbito global que la aplicación referencia, de modo que el paquete local sea autocontenido para el análisis
 - **Descarga de adjuntos** (`download_attachment`): guarda localmente los adjuntos y devuelve `saved_path`; las descargas pequeñas correctas también incluyen un `ResourceLink` MCP temporal para que clientes aislados obtengan el archivo sólo cuando lo necesiten, sin incluir base64 en el contexto LLM inicial
 - **Excel sin código repetitivo** (`manage_workbook`): lista hojas, lee filas y busca por regex en un libro de seguimiento; escribe hojas con estilo a partir de una simple especificación de datos (cabecera, bordes y ajuste de texto los aplica el servidor); o rellena una COPIA de un formulario corporativo con capturas incrustadas. Pensado para actas de aceptación y documentos de entrega; el formulario original es una entrada y nunca se sobrescribe
@@ -211,6 +211,10 @@ Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a P
 - Herramientas de productividad para desarrolladores: seguimiento de actividad, cambios no confirmados, mapeo de dependencias, resumen diario
 - Cobertura completa de las tablas de artefactos centrales de ServiceNow (ver [Tablas compatibles](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables))
 - CI/CD con etiquetado automático, publicación en PyPI y builds multiplataforma de Docker
+
+#### Entrega de adjuntos en entornos aislados
+
+`download_attachment` siempre guarda primero el archivo en disco. Los agentes locales y los contenedores con un volumen compartido deben leer `saved_path`. Los archivos de hasta 10 MiB incluyen además un `ResourceLink` MCP: un cliente remoto puede llamar a `resources/read` durante 15 minutos para recibir ese mismo archivo en binario. La primera respuesta nunca contiene el base64. El límite se cambia con `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB`, hasta un máximo de 25 MiB. Los enlaces solo valen en el proceso que los emitió y caducan al reiniciar el servidor. Los archivos más grandes también se descargan: la respuesta conserva `saved_path` y explica por qué no hay enlace.
 
 ### Tablas de ServiceNow compatibles
 
@@ -542,6 +546,7 @@ Dos cosas son globales, una es por instancia:
 - **La superficie de herramientas es global**: se establece una vez con `MCP_TOOL_PACKAGE`. Solo una instancia está activa por proceso de servidor, por lo que no hay paquete de herramientas por instancia.
 - **El permiso de escritura es por instancia**: cada alias lleva `allow_writes`. Se aplica en el momento de la llamada contra la instancia activa: una herramienta de escritura puede cargarse pero aun así rechazarse si la instancia activa tiene `allow_writes: false`. Las escrituras son opt-in: omite `allow_writes` y la instancia será de solo lectura.
 - **Las credenciales son por instancia con respaldo global**: pon `username` / `password` / `api_key` (y `auth_type`) en un alias para sobrescribir; omítelas y el alias hereda los `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. globales. Así que si todas las instancias comparten un inicio de sesión, establécelo una vez globalmente y deja las entradas de alias sin credenciales.
+- **Instancias que entran por la página SSO**: usa `auth_type: "sso"` y solo `username`. Consulta la sección sobre el inicio de sesión por la página SSO.
 
 Otras reglas:
 
@@ -569,6 +574,8 @@ Para darle a una instancia su propio inicio de sesión en su lugar, añade los c
 ```json
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
+
+En una instancia de solo lectura (`allow_writes: false`), la ventana de depuración puede hacer clic y escribir como lo haría una persona en esa pantalla, pero el usuario debe aprobarlo tres veces: tres llamadas separadas a `act_in_debug_window` o `inspect_debug_window` con `confirm_instance=<alias>`, cada una rechazada con la siguiente pregunta hasta la tercera. El permiso dura toda la sesión MCP (hasta reconectar con `/mcp` o cerrar la terminal) y cada llamada lo indica con `browser_writes_on`. Las escrituras por API siguen rechazadas.
 
 Usa `compare_instances` para comprobaciones de drift entre dev/test. Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set (commit en el origen, retrieve + commit en el destino desde la UI) antes que escrituras cross-instance registro por registro; así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
 
@@ -707,12 +714,14 @@ Esta política se aplica independientemente del paquete de herramientas seleccio
 
 Más allá de la compuerta de confirmación, cada escritura pasa por guardas deterministas que bloquean escrituras inseguras *antes* de que lleguen a ServiceNow. Las comprobaciones de edición concurrente y de creación duplicada se ejecutan **después** de la compuerta de confirmación, por lo que una escritura no confirmada nunca toca la red. Cada guarda falla **en abierto** ante una pre-lectura denegada/fallida; nunca bloquea una escritura legítima solo porque no pudo mirar primero. La intención es simple: **nunca deberías poder pisar silenciosamente el cambio de un compañero**: si otra persona tocó el registro, la escritura se detiene y te lo dice, en lugar de sobrescribir y seguir adelante.
 
+> **Si no se puede comprobar:** cuando la lectura previa falla por un error de red o una ACL, por defecto la escritura continúa, así que una edición concurrente puede pasar sin detectarse. Define `SERVICENOW_WRITE_GUARDS_FAIL=closed` para rechazar las escrituras que no se pudieron comprobar. Una escritura con `base_mod_count` se rechaza siempre que no se pueda comprobar, sea cual sea este ajuste.
+
 | Guarda | Protege contra | Anulación / interruptor |
 |---|---|---|
 | Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
 | Drift de push de fuente (ancla en vivo + HOLD de update-set) | Volver a empujar la fuente editada con `update_remote_from_local` añade dos comprobaciones que la ventana de tiempo no puede captar: una comparación **independiente del tiempo** del `sys_updated_on` actual del remoto contra el valor registrado en la descarga (capta una sobrescritura horas o **días** después), y una comprobación en vivo de que el registro esté **retenido en el update set sin confirmar de otro usuario**. | `force=true` para empujar más allá de un drift detectado |
 | Creación duplicada (G9) | Crear silenciosamente un segundo registro con un nombre que ya existe, en tablas que ServiceNow no hace únicas (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pasa `allow_duplicate='true'` para crear de todos modos |
-| Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante la sesión; nunca para `Default`) |
+| Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. Elegir un set con `manage_session_context(action='set_update_set')` cuenta como respuesta. Una herramienta que acepta `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) registra solo esa llamada en el set indicado y devuelve la sesión a su aplicación y set anteriores. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante 12 horas, también tras reconectar; nunca para `Default`), o `update_set='<set>'` en la escritura |
 | Escritura cruda de Flow Designer (G6) | `sn_write` cruda a tablas `sys_hub_*` que corrompen los snapshots de flujo; fuerza `manage_flow_designer`. | - |
 | Clase de publicación (G7) | Publicación/commit/push accidental; necesita un segundo `confirm_publish='approve'`. | - |
 | Push entre instancias | Empujar fuente local descargada de la instancia A hacia la instancia B (origen leído de `_settings.json` / `_manifest.json`). | vuelve a descargar desde la instancia correcta |
@@ -759,6 +768,7 @@ El servidor incluye varias capas de optimización de rendimiento para minimizar 
 ### Red
 
 - **TLS de nivel navegador por defecto**: La capa HTTP se enruta a través de `curl_cffi` con un perfil de impersonación de Chrome (`chrome120` por defecto), por lo que el handshake TLS es byte a byte como el de un navegador real, así que las instancias detrás de Cloudflare/Akamai o detección de bots JA3 que rechazan el `requests` estándar de Python funcionan sin configuración adicional. Desactívalo con `SERVICENOW_TLS_IMPERSONATE=off`.
+- **Sesión activa (autenticación por navegador)**: mientras trabajas, envía una petición ligera cada 5 minutos para que ServiceNow no cierre la sesión por inactividad. Nunca abre un navegador y se detiene tras 6 horas sin actividad real. Se desactiva con `SERVICENOW_SESSION_KEEPALIVE=off` y se ajusta con `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S` (300 s por defecto, mínimo 60) y `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S` (21600 s por defecto).
 - **Pooling de sesión HTTP**: Sesión persistente con keep-alive de TCP y compresión gzip/deflate (60-80% de reducción de payload en JSON grandes). La ruta de opt-out con `requests` estándar monta un `HTTPAdapter` de 20 conexiones.
 - **Paginación paralela**: `sn_query_all` obtiene la primera página secuencialmente para el recuento total, luego recupera las páginas restantes de forma concurrente vía `ThreadPoolExecutor` (hasta 4 workers).
 - **Conexión persistente del navegador de depuración**: la ventana compartida se controla desde un único hilo de trabajo de larga vida que posee el driver de Playwright y una conexión CDP por endpoint, en lugar de lanzar un subproceso del driver y un websocket nuevo en cada llamada. Medido contra un Chromium real: ~2 ms por llamada en caliente frente a ~750 ms del modelo anterior. La conexión en caché se revalida contra el propio endpoint DevTools de la ventana antes de cada reutilización: una ventana cerrada se reconecta en vez de responder desde un handle obsoleto.
@@ -805,13 +815,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **Cómo funciona:** la primera descarga registra el `sys_updated_on` de cada registro en
-  `_sync_meta.json`. En una ejecución incremental, cada familia de fuentes consulta
-  `sys_updated_on >= <latest seen>` (marcas de tiempo del lado del servidor, sin desfase de reloj), vuelve a descargar
-  solo esos registros y deja intactos los archivos locales sin cambios.
-- **Eliminaciones:** los deltas de marca de tiempo no pueden ver registros eliminados. Añade `reconcile_deletions=True`
-  para listar los registros presentes localmente pero ausentes en la instancia, reportados como advertencias bajo
-  `deletion_candidates`, **nunca eliminados automáticamente**.
+- **Cómo detecta los cambios:** primero lee de la instancia una lista ligera (`sys_id`, `sys_updated_on`, `sys_mod_count`) y compara cada registro con su entrada en `_sync_meta.json`. Descarga los que difieren y aquellos cuyo archivo local falta o se ha editado; el resto no se toca.
+- **Eliminaciones:** solo cuando se confirma que la lista se leyó completa, se borra la copia local de los registros que el servidor eliminó, salvo que la hayas editado. `reconcile_deletions=True` además enumera en `deletion_candidates` los registros que solo existen en local.
 - **Primera ejecución / sin datos previos:** recurre automáticamente a una descarga completa.
 - Ejecuta una descarga completa (no incremental) periódicamente para mantenerte plenamente sincronizado.
 
@@ -840,7 +845,7 @@ La descarga es la fuente de verdad para el análisis sin conexión, así que est
 | `_execution_order.json` | Secuencia de ejecución de BR/CS/ACL por tabla con números de orden |
 | `_domain_knowledge.md` | Perfil de app autogenerado: mapas de tablas, scripts hub, advertencias |
 | `_schema/*.json` | Definiciones de campos para cada tabla referenciada |
-| `_sync_meta.json` | Marca de agua de `sys_updated_on` por familia que impulsa la sincronización incremental |
+| `_sync_meta.json` | Estado de cada registro al descargarlo (`sys_updated_on`, `sys_mod_count`, hash del contenido); la sincronización incremental y las comprobaciones de push lo usan como referencia |
 
 ### Herramientas individuales de descarga
 

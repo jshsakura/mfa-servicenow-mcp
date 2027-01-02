@@ -199,7 +199,7 @@ TLS 检查代理（Zscaler 之类）和被封锁的 PyPI 访问各有对应的�
 - **可流式 HTTP 传输**：保留 stdio 作为默认值，或为支持 HTTP 的客户端和桥接器暴露 `/mcp`
 - **本地源代码审计**，带 HTML 报告、交叉引用图、死代码检测和自动生成的领域知识
 - **磁盘上的权威关系图**：`_graph.json`（widget→Angular Provider，来自实时 M2M）和 `_page_graph.json`（page→widget，来自 `sp_instance`）让 LLM 可以离线回答依赖问题，而无需重新查询实例
-- **增量同步**（`incremental=True`）：仅重新下载自上次同步以来更改的记录（`sys_updated_on` 水位线），类似 `git pull`；`reconcile_deletions=True` 会标记在实例上已删除的记录
+- **增量同步**（`incremental=True`）：仅重新下载自上次同步以来更改的记录（逐条与服务器核对），类似 `git pull`；`reconcile_deletions=True` 会标记在实例上已删除的记录
 - `download_app_sources` 中的**跨作用域依赖自动解析**：拉取应用引用的全局作用域 Script Includes、Widgets、Angular Providers 和 UI Macros，使本地包自成一体，便于分析
 - **附件下载**（`download_attachment`）：将附件保存到本地并返回 `saved_path`；成功下载的小文件还会附带一个短期有效的 MCP `ResourceLink`，使隔离客户端只在需要时将文件作为 binary resource 获取，而不会把 base64 放入初始 LLM 上下文
 - **无样板代码的 Excel**（`manage_workbook`）：列出工作表、读取行、正则检索台账；只需给出数据规格，表头/边框/换行等样式由服务端套用并生成工作表；公司模板则在**副本上**填值并嵌入截图。为验收确认书与交接文档而建，模板本身是输入，绝不会被写入
@@ -211,6 +211,10 @@ TLS 检查代理（Zscaler 之类）和被封锁的 PyPI 访问各有对应的�
 - 开发者生产力工具：活动跟踪、未提交更改、依赖映射、每日摘要
 - 全面覆盖核心 ServiceNow 工件表（见[支持的表](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables)）
 - 带自动打标签、PyPI 发布和 Docker 多平台构建的 CI/CD
+
+#### 在隔离环境中传递附件
+
+`download_attachment` 总是先将文件保存到磁盘。本地代理和共享卷的容器直接读取 `saved_path` 即可。10 MiB 以内的文件还会返回 MCP `ResourceLink`，远程客户端可在 15 分钟内调用 `resources/read`，以二进制形式获取同一文件。首次响应不包含文件的 base64。可通过 `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB` 调整上限，最大为 25 MiB。链接仅在签发它的服务器进程中有效，重启后失效。超过上限的文件仍会正常下载，响应中会包含 `saved_path` 以及未提供链接的原因。
 
 ### 支持的 ServiceNow 表
 
@@ -542,6 +546,7 @@ python -m servicenow_mcp \
 - **工具面是全局的**：用 `MCP_TOOL_PACKAGE` 设置一次。每个服务器进程任何时候只有一个实例处于活动状态，因此不存在逐实例的工具包。
 - **写入权限是逐实例的**：每个别名携带 `allow_writes`。它在调用时针对活动实例强制执行：写入工具可以被加载，但如果活动实例的 `allow_writes: false`，它仍会被拒绝。写入是选择性启用的：省略 `allow_writes`，该实例即为只读。
 - **凭据是逐实例的，带全局回退**：在某个别名上放置 `username` / `password` / `api_key`（以及 `auth_type`）以覆盖；省略它们则该别名继承全局的 `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` 等。因此如果每个实例共享一次登录，只需全局设置一次，并让别名条目保持无凭据。
+- **通过 SSO 页面登录的实例**只需写 `auth_type: "sso"` 和 `username`，详见“通过 SSO 页面登录”一节。
 
 其他规则：
 
@@ -569,6 +574,8 @@ export SERVICENOW_INSTANCE_CONFIG='{
 ```json
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
+
+在只读实例（`allow_writes: false`）上，调试窗口仍可像用户亲自操作一样点击和输入，但需要用户确认三次：分三次调用 `act_in_debug_window` 或 `inspect_debug_window`，每次都带上 `confirm_instance=<alias>`；第三次之前都会被拒绝并显示下一个问题。开启后在该 MCP 会话期间有效（直到用 `/mcp` 重新连接或终端关闭），每次调用都会返回 `browser_writes_on`。API 写入始终会被拒绝。
 
 使用 `compare_instances` 进行 dev/test 漂移检查。对于**批量**记录的推广（尤其是 Service Portal / scoped 表），相比逐记录的跨实例写入，更推荐使用 Update Set（在源实例 commit，在目标 UI 中 retrieve + commit）：它可以绕过单次 Table-API 写入会碰到的 per-table/SP ACL。
 
@@ -707,12 +714,14 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 在确认门之外，每次写入都会经过确定性的防护，这些防护会在写入到达 ServiceNow *之前*阻止不安全的写入。并发编辑和重复创建检查在确认门**之后**运行，因此未确认的写入永远不会接触网络。每个防护在被拒绝/失败的预读上都会**保守失败（fail open）**：它绝不会仅仅因为无法先查看就阻止一次合法的写入。意图很简单：**你应该永远无法悄无声息地覆盖队友的更改**。如果其他人触碰过该记录，写入会停止并告知你，而不是覆盖后继续往前。
 
+> **无法核对时：** 如果因网络错误或 ACL 无法预先读取，默认会继续写入，因此可能检测不到并发编辑。如需拒绝无法核对的写入，请设置 `SERVICENOW_WRITE_GUARDS_FAIL=closed`。指定了 `base_mod_count` 的写入不受此设置影响，无法核对时一律拒绝。
+
 | 防护 | 防范的对象 | 覆盖 / 开关 |
 |---|---|---|
 | 并发编辑 (G3/G8) | 盲目覆盖**另一个用户**在过去 10 分钟内编辑过的记录。覆盖 `sn_write`、`manage_portal_component` 以及 `manage_*` 更新工具，包括 `manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout` 和 `manage_widget_dependency`。由对 `sys_updated_by`/`sys_updated_on` 的**实时远程读取**决定，绝非本地副本。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`；时间窗口通过 `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN`（默认 `10`） |
 | 源码推送漂移（实时锚点 + update-set HOLD） | 用 `update_remote_from_local` 将编辑后的源码推回会增加两项时间窗口无法捕捉的检查：一项是将远程当前的 `sys_updated_on` 与下载时记录的值进行**与时间无关**的比较（捕捉数小时甚至**数天**之后的覆盖），以及一项对该记录是否被**保留在另一个用户未提交的 update set 中**的实时检查。 | 用 `force=true` 推送越过已检测到的漂移 |
 | 重复创建 (G9) | 在 ServiceNow 不强制唯一的表（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）上，悄无声息地创建第二条同名记录。 | 传入 `allow_duplicate='true'` 以仍然创建 |
-| 更新集确认 (G11) | 向本会话中无人选择的更新集（`Default`、上一个任务的集、被其他会话切换的集）写入配置。每个集的首次写入**只停一次**并询问：显示当前集、你进行中的集和最近的集名称，并给出继续 / 切换 / 新建三种调用。仅限浏览器认证；数据记录类工具不受影响。 | `confirm_update_set='<集名称>'`（会话内按集记住，`Default` 不记住） |
+| 更新集确认 (G11) | 向本会话中无人选择的更新集（`Default`、上一个任务的集、被其他会话切换的集）写入配置。每个集的首次写入**只停一次**并询问：显示当前集、你进行中的集和最近的集名称，并给出继续 / 切换 / 新建三种调用。仅限浏览器认证；数据记录类工具不受影响。通过 `manage_session_context(action='set_update_set')` 选择的集视为已确认。接受 `update_set` 的工具（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）只把该次调用记录到指定的集，然后恢复会话原来的应用和集。 | `confirm_update_set='<集名称>'`（按集记住 12 小时，重新连接后仍有效；`Default` 不记住），或在写入时传入 `update_set='<集>'` |
 | Flow Designer 原始写入 (G6) | 对会破坏 flow 快照的 `sys_hub_*` 表进行原始 `sn_write`：强制使用 `manage_flow_designer`。 | - |
 | 发布类 (G7) | 意外的发布/提交/推送，需要第二次 `confirm_publish='approve'`。 | - |
 | 跨实例推送 | 将从实例 A 下载的本地源码推送到实例 B（来源从 `_settings.json` / `_manifest.json` 读取）。 | 从正确的实例重新下载 |
@@ -759,6 +768,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 ### 网络
 
 - **默认浏览器级 TLS**：HTTP 层通过带 Chrome 伪装配置（默认 `chrome120`）的 `curl_cffi` 路由，因此 TLS 握手与真实浏览器逐字节一致，位于 Cloudflare/Akamai 后面或拒绝原生 Python `requests` 的 JA3 机器人检测的实例，无需额外配置即可工作。用 `SERVICENOW_TLS_IMPERSONATE=off` 退出。
+- **保持会话（浏览器认证）**：工作期间每 5 分钟发送一次轻量请求，避免 ServiceNow 因空闲超时而断开会话。它不会打开浏览器，连续 6 小时没有实际操作时会停止。可用 `SERVICENOW_SESSION_KEEPALIVE=off` 关闭，并通过 `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S`（默认 300 秒，最小 60 秒）和 `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S`（默认 21600 秒）调整。
 - **HTTP 会话池化**：带 TCP keep-alive 和 gzip/deflate 压缩的持久会话（大型 JSON 负载减少 60-80%）。原生 `requests` 退出路径会挂载一个 20 连接的 `HTTPAdapter`。
 - **并行分页**：`sn_query_all` 顺序获取第一页以得到总数，然后通过 `ThreadPoolExecutor`（最多 4 个工作线程）并发检索剩余页。
 - **调试浏览器常驻连接**：共享调试窗口不再在每次工具调用时派生驱动子进程和新建 WebSocket，而是由一个持有 Playwright 驱动与按端点缓存的 CDP 连接的长生命周期工作线程驱动。在真实 Chromium 上实测：热调用约 2ms，旧的每次调用模式约 750ms。缓存连接在每次复用前都会向窗口自身的 DevTools 端点校验，因此窗口被关闭后会重新连接，而不是用陈旧句柄作答。
@@ -804,13 +814,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **工作原理：** 首次下载会将每条记录的 `sys_updated_on` 记入
-  `_sync_meta.json`。在增量运行时，每个源码族都查询
-  `sys_updated_on >= <latest seen>`（服务器端时间戳，无时钟偏差），仅重新下载
-  那些记录，并保持未更改的本地文件不动。
-- **删除：** 时间戳增量看不到已删除的记录。添加 `reconcile_deletions=True`
-  以列出本地存在但在实例上已消失的记录，它们作为警告报告在
-  `deletion_candidates` 下，**绝不自动删除**。
+- **如何发现更改：** 先从服务器读取只含 `sys_id`、`sys_updated_on`、`sys_mod_count` 的轻量列表，再逐条与 `_sync_meta.json` 中的记录比较。数值不同、本地文件缺失或被修改过的记录会重新获取，其余保持不变。
+- **删除：** 只有确认列表已完整读取时，才会删除服务器上已不存在的记录的本地副本；您编辑过的文件会保留。加上 `reconcile_deletions=True` 会在 `deletion_candidates` 中列出仅存在于本地的记录。
 - **首次运行 / 无先前数据：** 自动回退到完整下载。
 - 定期运行一次完整（非增量）下载以保持完全同步。
 
@@ -839,7 +844,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 | `_execution_order.json` | 带顺序号的逐表 BR/CS/ACL 执行序列 |
 | `_domain_knowledge.md` | 自动生成的应用画像：表映射、hub 脚本、警告 |
 | `_schema/*.json` | 每个被引用表的字段定义 |
-| `_sync_meta.json` | 驱动增量同步的逐族 `sys_updated_on` 水位线 |
+| `_sync_meta.json` | 下载时每条记录的状态（`sys_updated_on`、`sys_mod_count`、内容哈希），供增量同步和推送检查比较 |
 
 ### 单独的下载工具
 
