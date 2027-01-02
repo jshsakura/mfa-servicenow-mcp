@@ -143,7 +143,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">Manual · install + configure</span>
       <h2 class="section-title">Install, then add to your client config</h2>
       <div class="section-desc">
-        Prefer the terminal? Install uv + Chromium, then add the server to your MCP client config file (snippets below). No installer command, no per-client flags.
+        Prefer the terminal? Install uv + Chromium, then add the server to your MCP client config file (snippets below).
       </div>
     </div>
 
@@ -230,7 +230,7 @@ python -m playwright install chromium`,
       <span class="section-label">Manual fallback</span>
       <h2 class="section-title">Repair or inspect client config manually</h2>
       <div class="section-desc">
-        The installer is the recommended path. Use the raw config examples below only if you need to inspect or repair a client config by hand.
+        The AI-assisted setup at the top of this page is the easiest path. Use the config examples below to add the server by hand, or to inspect or repair a client config.
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -336,15 +336,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 skill: local source audit: cross-references, dead code, execution order, HTML report</p>
+        <p>3 skills: local source audit, condition checks, answering questions from data</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 skill: flow trigger tracing: which workflows/flows fire when a table changes</p>
+        <p>3 skills: flow trigger tracing, record forensics, asset and ITOM mapping</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 skills: app source download, local sync (diff → push with conflict detection)</p>
+        <p>4 skills: app source download, local sync with conflict detection, Flow Designer builds, UI test evidence</p>
       </div>
     </div>
   </div>
@@ -431,7 +431,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> Safe Data Comparison</h3>
-        <p>Optional named instances are limited to read-only dev/test drift checks. Ordinary tools stay pinned to one active instance.</p>
+        <p>Compare the same records across named instances. Calls go to the active instance unless you name another one, and a write to another instance needs explicit approval.</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> Broad Client Support</h3>

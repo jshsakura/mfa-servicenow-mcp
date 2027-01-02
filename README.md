@@ -177,7 +177,6 @@ All that changes is an alias list taking the place of `SERVICENOW_INSTANCE_URL`;
 - **Production is protected by default**: an alias without `allow_writes` is read-only. In the example above, `prod` cannot be written to at all.
 - **Query another instance without restarting**: pass `instance` to a read tool, as in `sn_query(instance="prod", ...)`.
 - **Compare across instances**: `compare_instances` puts the same component from dev and prod side by side.
-- **One login**: the browser session is shared across aliases.
 
 The full rules (write routing, gates, `${ENV}` references) live in [Multiple instances: two approaches](#profiles-vs-multi-process). Only reach for **B. Multi-process** there if the connections have to look separate in your client's UI.
 
@@ -195,11 +194,11 @@ TLS-inspecting proxies (Zscaler and friends) and blocked PyPI access have their 
 - **Browser authentication** for MFA/SSO environments (Okta, Entra ID, SAML, MFA)
 - **4 auth modes**: Browser, Basic, OAuth, API Key
 - **83 registered tools** with **6 active package profiles** plus disabled `none`: from minimal read-only to broad bundled CRUD
-- **4 workflow skills** with safety gates, sub-agent delegation, and verified pipelines
+- **10 workflow skills** with safety gates, sub-agent delegation, and verified pipelines
 - **Streamable HTTP transport**: keep stdio as the default, or expose `/mcp` for HTTP-capable clients and bridges
 - **Local source audit** with HTML report, cross-reference graph, dead code detection, and auto-generated domain knowledge
 - **Authoritative relationship graphs on disk**: `_graph.json` (widget→Angular Provider, from the live M2M) and `_page_graph.json` (page→widget, from `sp_instance`) let the LLM answer dependency questions offline instead of re-querying the instance
-- **Incremental sync** (`incremental=True`): re-download only records changed since last sync (`sys_updated_on` watermark), like `git pull`; `reconcile_deletions=True` flags records deleted on the instance
+- **Incremental sync** (`incremental=True`): re-download only records changed since last sync (checked record by record against the instance), like `git pull`; `reconcile_deletions=True` flags records deleted on the instance
 - **Cross-scope dep auto-resolve** in `download_app_sources`: pulls global-scope Script Includes, Widgets, Angular Providers, and UI Macros that the app references, so the local bundle is self-contained for analysis
 - **Attachment download** (`download_attachment`): save a record's attachment file(s) locally and return `saved_path`; successful small downloads also carry a short-lived MCP `ResourceLink`, so isolated clients can explicitly fetch the file as a binary resource without putting base64 in the initial LLM context
 - **Excel without boilerplate** (`manage_workbook`): list sheets, read rows, regex-find across a tracking workbook; write styled sheets from a plain data spec (house header/border/wrap applied server-side); or fill a COPY of a company form, screenshots embedded. Built for test sign-off and hand-over documents; the form itself is an input and is never written to
@@ -339,12 +338,12 @@ The examples above are single-instance, and that stays the default. With more th
 | Connections the client sees | 1 | 3 |
 | Choosing an instance | `instance="test"` per call | pinned to the process |
 | Cross-instance comparison | **works** (`compare_instances`) | impossible: processes don't know each other |
-| Browser login | one shared session | one login per process |
+| Browser login | once per instance | once per instance |
 | Write control | `allow_writes` per alias | per-process config |
 
-**Most people want A.** Write safety is already solved there: leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison and a single login.
+**Most people want A.** Write safety is already solved there: leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison.
 
-**Pick B only when the connections need to be visibly separate in the client UI.** Tool names come through as `mcp_snow-prd_*`, so a human tells them apart at a glance. The cost is three logins, no comparison, and three copies of the config. Details: [Telling multiple connections apart](#telling-multiple-connections-apart---server-name).
+**Pick B only when the connections need to be visibly separate in the client UI.** Tool names come through as `mcp_snow-prd_*`, so a human tells them apart at a glance. The cost is no comparison and three copies of the config. Details: [Telling multiple connections apart](#telling-multiple-connections-apart---server-name).
 
 ##### A. Profiles
 
@@ -417,10 +416,10 @@ The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses 
 | `--browser-username` | `SERVICENOW_USERNAME` | - | Prefill login form username |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | Prefill login form password |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | Run browser without GUI |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | Login timeout in seconds |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | Login timeout in seconds |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | Session TTL in minutes |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Override the Chromium profile path. Rarely needed; see the sandbox note below before setting it. |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | user-specific `sys_user` lookup when a username is known, otherwise `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Base folder for sessions and browser profiles. Rarely needed; see the note below before setting it. |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | Custom login page URL |
 | - | `SERVICENOW_BROWSER_CHANNEL` | - | Use an installed Microsoft Edge (`msedge`) or Google Chrome (`chrome`) instead of the bundled Chromium, for login and the debug window. No Chromium is downloaded while it is set, and each browser keeps its own profile, so the first login after a switch asks again. |
 
@@ -433,14 +432,38 @@ That scoping does two things for you automatically, with **no configuration**:
 - **Multiple hosts share one login.** Claude Code and Codex on the same machine both resolve `~/.mfa_servicenow_mcp/`, so whichever logs in first writes the session and the other reuses it, so there is no second MFA prompt.
 - **Different instances / different credentials stay isolated.** Each instance+user gets its own profile and session file, so dev and test (or two accounts) never collide. For multiple instances, configure them in `SERVICENOW_INSTANCE_CONFIG` (JSON), and each alias gets its own scoped cache; you do **not** manage this with a profile path.
 
-**Do not set `SERVICENOW_BROWSER_USER_DATA_DIR` to "share" logins.** It overrides the profile path verbatim: the per-instance scoping is bypassed, so every instance you run is forced into one Chromium profile and their cookies collide. The only legitimate use is a narrow one: a **sandboxed** host (e.g. Claude Desktop on macOS) that remaps `HOME` to a container path, so its `~/.mfa_servicenow_mcp/` no longer matches the terminal's. In that single-instance case, point the sandboxed host at the real home path:
+**You do not need `SERVICENOW_BROWSER_USER_DATA_DIR` to share logins.** It moves the base folder these files live in. Set it only for a **sandboxed** client (e.g. Claude Desktop on macOS) whose `HOME` differs from the terminal's, and point it at the real home:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-If you run more than one instance, leave this unset and let the per-instance scoping do its job.
+Files inside that folder are still kept per instance and user.
+
+### SSO locator login: `auth_type: "sso"`
+
+Use `sso` when the instance sends its users through the "Login with SSO" page (`login_locate_sso.do`) instead of the local login form. If your login page redirects to Okta, Entra ID or another identity provider by itself, keep `browser`.
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+In a multi-instance config it goes on the alias: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. The login window opens that instance's `login_locate_sso.do`.
+2. The server types the user ID and presses Submit. The debug browser does the same.
+3. You finish the identity provider's own sign-in (password, MFA).
+
+| | `browser` | `sso` |
+|---|---|---|
+| Opens | the instance's login page | `login_locate_sso.do` |
+| Filled in for you | username and password, when both are set | username only |
+| `password` | prefills the form | ignored, never typed anywhere |
+
+`sso` is browser auth with a different front door: the session, its reuse and the tools that need a browser session all work the same. `SERVICENOW_BROWSER_LOGIN_URL` (or `login_url` on an alias) overrides the page. `servicenow-mcp setup` does not offer `sso`; choose `browser` there, then change `SERVICENOW_AUTH_TYPE` in the generated config.
 
 ### Basic Auth
 
@@ -522,7 +545,7 @@ Two things are global, one is per-instance:
 - **Tool surface is global**: set once with `MCP_TOOL_PACKAGE`. Only one instance is ever active per server process, so there is no per-instance tool package.
 - **Write permission is per-instance**: each alias carries `allow_writes`. It is enforced at call time against the active instance: a write tool can be loaded but still refused if the active instance has `allow_writes: false`. Writes are opt-in: omit `allow_writes` and the instance is read-only.
 - **Credentials are per-instance with global fallback**: put `username` / `password` / `api_key` (and `auth_type`) on an alias to override; omit them and the alias inherits the global `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. So if every instance shares one login, set it once globally and leave the alias entries credential-free.
-- **SSO-only instances: `auth_type: "sso"`**, for an instance whose users sign in through the multi-provider SSO page (`login_locate_sso.do`, "Login with SSO") rather than the local login form. Give it only a `username`: `{ "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`. It is browser auth whose login page defaults to that instance's `login_locate_sso.do` (`login_url` overrides); a `password` is ignored. The debug browser types the user ID into the SSO page and presses Submit, then the identity provider's own sign-in (password, MFA) is yours; nothing is ever typed into a password field. The session cookies carry it from there, as with any browser login.
+- **SSO-only instances** use `auth_type: "sso"` with just a `username`. See [SSO locator login](#sso-locator-login-auth_type-sso).
 
 Other rules:
 
@@ -568,7 +591,7 @@ For the full reference (all packages, inheritance details, config syntax): [Tool
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *required* | ServiceNow instance URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | Auth mode: `basic`, `oauth`, `api_key`, `browser`, `sso` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | Auth mode: `basic`, `oauth`, `api_key`, `browser`, `sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | Tool package to load |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | MCP server name advertised to the client |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP transport: `stdio` or `http` |
@@ -671,7 +694,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 That's why the upgrade commands above run `playwright install chromium` every time.
 
-> **Why we no longer auto-install Chromium inside the MCP server:** that download used to run during the first tool call. On a slow link the subprocess outlived the host's handshake deadline and the client reported "connection closed". v1.13.1 changed this: the MCP server now only *warns* if Chromium is missing. Install it ahead of time (out-of-band, no handshake timer).
+> **What the server does when Chromium is missing:** it starts anyway and downloads the matching build in the background, so the MCP handshake is never held up. Until the download finishes, browser login fails with a message saying so. Installing ahead of time avoids that wait. Turn the download off with `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
 
 ---
 
@@ -704,7 +727,7 @@ Beyond the confirm gate, every write runs through deterministic guards that bloc
 
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools, including `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on`, never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
+| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools, including `manage_script_include`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on`, never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
 | Source push drift (live anchor + update-set HOLD) | Pushing edited source back with `update_remote_from_local` adds two checks the time-window can't catch: a **time-independent** compare of the remote's current `sys_updated_on` against the value recorded at download (catches an overwrite hours or **days** later), and a live check for the record being **held in another user's uncommitted update set**. | `force=true` to push past a detected drift |
 | Duplicate create (G9) | Silently creating a second record with a name that already exists, on tables ServiceNow does not make unique (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pass `allow_duplicate='true'` to create anyway |
 | Update set confirmation (G11) | Writing config into an update set nobody chose this session: `Default` (never promotes), the previous task's set, or one another session switched to. The first write into each set stops **once** and asks: shows the current set, your open sets, and your recent set names (to propose a new name in your own pattern), with continue / switch / create as calls. Browser auth only; data-record tools (incident, user, asset, …) skip it. Picking a set via `manage_session_context(action='set_update_set')` counts as the answer. A write tool that takes `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) captures into the named set for that call only and puts the session's app and set back, so parallel sessions of one user do not land in each other's set. | `confirm_update_set='<set name>'` (remembered per set for 12 hours, across reconnects; never for `Default`), or `update_set='<set>'` on the write |
@@ -766,7 +789,7 @@ The server includes several layers of performance optimization to minimize laten
 - **HTTP session pooling**: Persistent session with TCP keep-alive and gzip/deflate compression (60-80% payload reduction on large JSON). The stock-`requests` opt-out path mounts a 20-connection `HTTPAdapter`.
 - **Parallel pagination**: `sn_query_all` fetches the first page sequentially for total count, then retrieves remaining pages concurrently via `ThreadPoolExecutor` (up to 4 workers).
 - **Persistent debug-browser connection**: The shared debug window is driven over one long-lived worker thread that owns the Playwright driver and a per-endpoint CDP connection, instead of spawning a driver subprocess and a fresh websocket on every tool call. Measured against a real Chromium: ~2ms per warm call vs ~750ms under the old per-call model. A cached connection is revalidated against the window's own DevTools endpoint before every reuse: a killed window reconnects instead of answering from a stale handle.
-- **Debug windows, no cap**: Every window has its own browser profile, so its own session. A terminal leases a window number on first use; to run several users at once (requester and approver, or parallel runners in one session), pass `window=<n>` on each call and that call runs in window n, and every window a process leased stays leased until it exits. Each window is ~550MB. Window 1 keeps the existing profile and its remembered MFA device; the badge reads `MCP DEBUG 2` from the second window on. When a terminal ends, its window closes only if it holds no signed-in session; a signed-in one (which may have cost an MFA challenge) stays open for the next terminal to reuse, and the idle reaper collects it only after four hours unused (a window with no session goes after 30 minutes). A terminal that has not used its window for 30 minutes gives it up to the next one that needs it. A window held by a running terminal is never reaped.
+- **Debug windows, no cap**: Every window has its own browser profile, so its own session. A terminal leases a window number on first use; to run several users at once (requester and approver, or parallel runners in one session), pass `window=<n>` on each call and that call runs in window n, and every window a process leased stays leased until it exits. Each window is ~550MB. Window 1 keeps the existing profile and its remembered MFA device; the badge reads `MCP DEBUG 2` from the second window on. When a terminal ends, its window closes only if it holds no signed-in session; a signed-in one (which may have cost an MFA challenge) stays open for the next terminal to reuse, and the idle reaper collects it after an hour unused (a window with no session goes after 30 minutes). A terminal that has not used its window for 30 minutes gives it up to the next one that needs it. A window held by a running terminal is never reaped.
 - **Dynamic page sizing**: When remaining records fit in a single page (<=100), the page size is enlarged to avoid extra round-trips.
 - **Batch API**: `sn_batch` combines multiple REST sub-requests into a single `/api/now/batch` POST, with automatic chunking at the 150-request limit.
 - **Parallel chunked M2M queries**: Widget-to-provider M2M lookups split into 100-ID chunks are executed concurrently rather than sequentially.
@@ -809,13 +832,11 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **How it works:** the first download records each record's `sys_updated_on` into
-  `_sync_meta.json`. On an incremental run, every source family queries
-  `sys_updated_on >= <latest seen>` (server-side timestamps, no clock skew), re-downloads
-  just those records, and leaves unchanged local files untouched.
-- **Deletions:** timestamp deltas can't see deleted records. Add `reconcile_deletions=True`
-  to list records present locally but gone on the instance, reported as warnings under
-  `deletion_candidates`, **never deleted automatically**.
+- **How it works:** each run first reads a light list from the instance (`sys_id`, `sys_updated_on`,
+  `sys_mod_count`, no source bodies) and compares every record with its own entry in `_sync_meta.json`.
+  Records that differ, or whose local file is missing or edited, are fetched; the rest are left alone.
+- **Deletions:** when a download is proven complete, the local copy of a record the server has deleted is removed, unless you edited it.
+  `reconcile_deletions=True` also lists records that exist only locally under `deletion_candidates`.
 - **First run / no prior data:** falls back to a full download automatically.
 - Run a full (non-incremental) download periodically to stay fully in sync.
 
@@ -844,7 +865,7 @@ The download is the source of truth for offline analysis, so it is built to be d
 | `_execution_order.json` | Per-table BR/CS/ACL execution sequence with order numbers |
 | `_domain_knowledge.md` | Auto-generated app profile: table maps, hub scripts, warnings |
 | `_schema/*.json` | Field definitions for every referenced table |
-| `_sync_meta.json` | Per-family `sys_updated_on` watermark powering incremental sync |
+| `_sync_meta.json` | What each record looked like when it was downloaded (`sys_updated_on`, `sys_mod_count`, content hash); incremental sync and push checks compare against it |
 
 ### Individual Download Tools
 
@@ -915,9 +936,9 @@ The installer downloads the skill files from this repository's `skills/` directo
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **local source audit**: cross-references, dead code, execution order, HTML report |
-| `explore/` | 1 | **flow trigger tracing**: which workflows/flows fire when a table changes |
-| `manage/` | 2 | **app source download**, **local sync** (diff → push with conflict detection) |
+| `analyze/` | 3 | **source audit**, **encoded-query check**, **data questions and bulk changes** |
+| `explore/` | 3 | **what runs when a table changes**, **one record's history**, **asset / CMDB / ITOM table map** |
+| `manage/` | 4 | **app source download**, **local sync** (diff, then push with conflict detection), **Flow Designer build**, **UI test evidence** |
 
 ### Skill Metadata
 

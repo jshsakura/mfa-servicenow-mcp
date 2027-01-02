@@ -124,7 +124,7 @@ python -m servicenow_mcp \
 - **生产靠"不写"来保护。** 没有 `allow_writes` 的别名就是只读的。上面的 `prod` 根本无法写入，忘记加某个标志永远不会意外打开生产写入。
 - **不重启就能访问另一个实例。** 读取类工具接受 `instance` 参数：在 `dev` 保持活动的同时执行 `sn_query(instance="prod", …)`。
 - **直接比较环境。** `compare_instances` 对同一条记录在两个别名之间做差异比较；`list_instances` 列出每个别名及其写入标志。
-- **只需一次浏览器登录。** 会话在各别名之间共享，而不是每个服务器进程各登录一次。
+- **只需一个服务器进程。** 不必为每个实例单独启动服务器。登录仍按实例分别进行。
 - **写入非活动实例受保护**，绝不静默，路由规则、`confirm_instance` 关卡以及 `${ENV}` 密钥引用见[多实例模式](#多实例模式比较--受保护的单次调用写入)。
 
 ### 单实例
@@ -142,7 +142,7 @@ python -m servicenow_mcp \
 
 ### 一个连接还是多个？
 
-Profiles 把所有实例都放在**一个**客户端连接后面，这也是绝大多数人想要的。如果你确实需要在客户端 UI 里视觉上彼此分开的连接（比如各自独立的 `snow-dev` 和 `snow-prd` 条目），请见[为多个服务器条目命名](#为多个服务器条目命名--server-name)。但那会失去 `compare_instances`、共享登录和 `allow_writes` 开关，所以只在确实需要 UI 分离时才这么选。
+Profiles 把所有实例都放在**一个**客户端连接后面，这也是绝大多数人想要的。如果你确实需要在客户端 UI 里视觉上彼此分开的连接（比如各自独立的 `snow-dev` 和 `snow-prd` 条目），请见[为多个服务器条目命名](#为多个服务器条目命名--server-name)。但那会失去 `compare_instances` 和按别名设置的 `allow_writes` 开关，所以只在确实需要 UI 分离时才这么选。
 
 ---
 
@@ -247,7 +247,7 @@ SERVICENOW_INSTANCE_CONFIG='{
 
 这样工具名就固定为 `mcp_snow-dev_*` / `mcp_snow-prd_*`。环境变量 `SERVICENOW_MCP_SERVER_NAME` 效果相同，两者同时设置时以命令行参数为准。不设置时名称仍为 `ServiceNow`，因此已有配置照常可用。
 
-**能用配置文件（profile）就优先用它。** 如果只是要在一个连接内切换实例，推荐使用[多实例模式](#多实例模式比较--受保护的单次调用写入)：只有它才提供 `compare_instances`、共享的单次浏览器登录，以及按别名生效的 `allow_writes` 开关。独立进程这些都没有：每个进程只知道自己的实例、各自单独登录，而挡在你和一次生产写入之间的，就只剩工具包这一道防线。
+**能用配置文件（profile）就优先用它。** 如果只是要在一个连接内切换实例，推荐使用[多实例模式](#多实例模式比较--受保护的单次调用写入)：只有它才提供 `compare_instances`，以及按别名生效的 `allow_writes` 开关。独立进程这些都没有：每个进程只知道自己的实例，而挡在你和一次生产写入之间的，就只剩工具包这一道防线。
 
 ---
 
@@ -360,8 +360,8 @@ SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # 登录会在各主机间自动共享（在 ~/.mfa_servicenow_mcp 下按实例 + 用户
 # 进行范围隔离）。仅当某个沙箱化主机重映射了 HOME 时才设置
-# SERVICENOW_BROWSER_USER_DATA_DIR，见 README 的 "Login sharing" 说明。运行
-# 多个实例时不要设置它；它会把多个实例合并到同一个 Chromium 配置文件中。
+# SERVICENOW_BROWSER_USER_DATA_DIR，在该文件夹内，
+# 每个实例和用户仍使用各自的配置文件。
 ```
 
 ---

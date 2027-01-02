@@ -1,290 +1,144 @@
-# Gestión de Workflows en ServiceNow MCP
+# Gestión de flujos de trabajo
 
-Este documento cubre dos motores de workflow expuestos por el servidor MCP:
+ServiceNow tiene dos motores de flujos de trabajo y cada uno usa su propia herramienta.
 
-1. **Workflow heredado** (`wf_workflow`): controlado por el enrutador de acciones `manage_workflow` que se describe a continuación.
-2. **Flow Designer** (`sys_hub_flow`): herramienta unificada `manage_flow_designer` con despacho de acciones. Solo lectura en todos los paquetes (`list` / `get_detail` / `get_executions` / `compare`, más las lecturas de origen de acción); las acciones de escritura se retiraron. Las tablas de Action/SubFlow/Playbook están documentadas en el [mapa de tablas de Flow Designer](#mapa-de-tablas-de-flow-designer).
+| Motor | Tabla | Herramienta | Acceso |
+| --- | --- | --- | --- |
+| Workflow heredado | `wf_workflow` | `manage_workflow` | Lectura y escritura, según el paquete |
+| Flow Designer | `sys_hub_flow` | `manage_flow_designer` | Solo lectura en todos los paquetes |
 
-Si no estás seguro de qué motor usa un proceso, comienza con `manage_flow_designer(action="list")` (instancias modernas) y recurre a `manage_workflow(action="list")` para los registros heredados `wf_workflow`.
+Si no sabes qué motor usa un proceso, empieza con `manage_flow_designer(action="list")`. Si no aparece, busca los registros heredados con `manage_workflow(action="list")`.
 
-## Resumen
+## `manage_workflow`
 
-Los workflows de ServiceNow son una potente función de automatización que te permite definir y automatizar procesos de negocio. Las herramientas de gestión de workflows del servidor ServiceNow MCP te permiten ver, crear y modificar workflows en tu instancia de ServiceNow.
+Una sola herramienta cubre el motor heredado y `action` elige la operación. Toda escritura requiere `confirm="approve"`. Usa antes `dry_run=true` para ver el cambio sin aplicarlo.
 
-## Herramientas Disponibles
+### Acciones de lectura
 
-### Visualización de Workflows
+| Acción | Obligatorio | Opcional | Qué hace |
+| --- | --- | --- | --- |
+| `list` | - | `name`, `active`, `table`, `query`, `limit`, `offset`, `count_only` | Lista los workflows. Devuelve 10 registros si no indicas `limit`. `table` admite varios nombres de tabla separados por comas. |
+| `get` | `workflow_id` | `include_versions`, `include_activities` | Devuelve un workflow, con su historial de versiones o sus actividades si lo pides. |
+| `list_versions` | `workflow_id` | `published_only` | Lista las versiones de un workflow. `published_only=true` devuelve solo las publicadas. |
+| `get_activities` | `workflow_id` / `version_id` | - | Lista las actividades de una versión. Sin `version_id`, lee la última versión publicada. |
+| `export` | `workflow_id` | `version_id`, `output_dir` | Guarda en disco la estructura completa de una versión: actividades con sus variables y scripts, transiciones y condición de inicio. |
+| `verify` | `workflow_id` | `output_dir` | Comprueba si los cambios de script que aplicaste en Workflow Editor llegaron al servidor, comparándolo con los archivos exportados. |
 
-1. **manage_workflow(action="list")** - Lista los workflows de ServiceNow
-   - Parámetros:
-     - `limit` (opcional): Número máximo de registros a devolver (predeterminado: 10)
-     - `offset` (opcional): Desplazamiento desde el que comenzar (predeterminado: 0)
-     - `active` (opcional): Filtrar por estado activo (true/false)
-     - `name` (opcional): Filtrar por nombre (contiene)
-     - `query` (opcional): Cadena de consulta adicional
+### Acciones de escritura
 
-2. **manage_workflow(action="get")** - Obtiene información detallada sobre un workflow específico
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
+| Acción | Obligatorio | Opcional | Qué hace |
+| --- | --- | --- | --- |
+| `create` | `name` | `description`, `table`, `attributes` | Crea un registro de workflow. |
+| `update` | `workflow_id` | `name`, `description`, `table`, `attributes` | Actualiza un registro de workflow. Hay que indicar al menos un campo opcional. |
+| `activate` | `workflow_id` | - | Publica la versión más reciente, salvo que ya haya una publicada. |
+| `deactivate` | `workflow_id` | - | Retira la publicación de la versión publicada. |
+| `delete` | `workflow_id` | `force` | Elimina un workflow. Si aún hay contextos en ejecución, lo impide salvo que indiques `force=true`. |
+| `add_activity` | `workflow_version_id`, `activity_name`, `activity_type` | `activity_description` | Añade una actividad a una versión. `activity_type` es el nombre o el sys_id de una definición de actividad. |
+| `update_activity` | `activity_id` | `activity_name`, `activity_description` | Actualiza una actividad. Hay que indicar al menos un campo opcional. |
+| `delete_activity` | `activity_id` | - | Elimina una actividad. |
+| `reorder_activities` | - | - | No se admite. Devuelve `REORDER_NOT_SUPPORTED` y no cambia nada. |
 
-3. **manage_workflow(action="list_versions")** - Lista todas las versiones de un workflow específico
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-     - `limit` (opcional): Número máximo de registros a devolver (predeterminado: 10)
-     - `offset` (opcional): Desplazamiento desde el que comenzar (predeterminado: 0)
+### Qué conviene saber
 
-4. **manage_workflow(action="get_activities")** - Obtiene todas las actividades de un workflow
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-     - `version` (opcional): Versión específica de la que obtener actividades (si no se proporciona, se usará la última versión publicada)
+- **La activación pertenece a la versión.** `wf_workflow` no tiene columna `active`, así que `create` y `update` no la escriben y lo indican en la respuesta. Usa `activate` y `deactivate`.
+- **El orden lo marcan las conexiones.** `wf_activity` no tiene campo de orden: los registros `wf_transition` deciden qué se ejecuta a continuación. Para cambiar el orden, reconecta las transiciones en Workflow Editor.
+- **Edita los scripts en Workflow Editor.** Esta herramienta no edita los scripts de las actividades. Ejecuta `export`, edita el archivo exportado, aplícalo en el editor (checkout, pegar, publicar) y después ejecuta `verify`.
+- **El paquete determina las acciones disponibles.** `standard` tiene `list` y `get_activities`; `itsm_developer` añade `export` y `verify`; `portal_developer` tiene todas las acciones de lectura; `platform_developer` y `full` tienen todas las acciones.
 
-### Modificación de Workflows
+### Ejemplos
 
-5. **manage_workflow** (action="create") - Crea un nuevo workflow en ServiceNow
-   - Parámetros:
-     - `name` (requerido): Nombre del workflow
-     - `description` (opcional): Descripción del workflow
-     - `table` (opcional): Tabla a la que se aplica el workflow
-     - `active` (opcional): Indica si el workflow está activo (predeterminado: true)
-     - `attributes` (opcional): Atributos adicionales para el workflow
-
-6. **manage_workflow** (action="update") - Actualiza un workflow existente
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-     - `name` (opcional): Nombre del workflow
-     - `description` (opcional): Descripción del workflow
-     - `table` (opcional): Tabla a la que se aplica el workflow
-     - `active` (opcional): Indica si el workflow está activo
-     - `attributes` (opcional): Atributos adicionales para el workflow
-
-7. **manage_workflow** (action="activate") - Activa un workflow
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-
-8. **manage_workflow** (action="deactivate") - Desactiva un workflow
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-
-### Gestión de Actividades de Workflow
-
-9. **manage_workflow** (action="add_activity") - Añade una nueva actividad a un workflow
-   - Parámetros:
-     - `workflow_id` (requerido): ID del workflow o sys_id
-     - `name` (requerido): Nombre de la actividad
-     - `description` (opcional): Descripción de la actividad
-     - `activity_type` (requerido): Tipo de actividad (p. ej., 'approval', 'task', 'notification')
-     - `attributes` (opcional): Atributos adicionales para la actividad
-     - `position` (opcional): Posición en el workflow (si no se proporciona, la actividad se añadirá al final)
-
-10. **manage_workflow** (action="update_activity") - Actualiza una actividad existente en un workflow
-    - Parámetros:
-      - `activity_id` (requerido): ID de la actividad o sys_id
-      - `name` (opcional): Nombre de la actividad
-      - `description` (opcional): Descripción de la actividad
-      - `attributes` (opcional): Atributos adicionales para la actividad
-
-11. **manage_workflow** (action="delete_activity") - Elimina una actividad de un workflow
-    - Parámetros:
-      - `activity_id` (requerido): ID de la actividad o sys_id
-
-12. **manage_workflow** (action="reorder_activities") - Cambia el orden de las actividades en un workflow
-    - Parámetros:
-      - `workflow_id` (requerido): ID del workflow o sys_id
-      - `activity_ids` (requerido): Lista de IDs de actividades en el orden deseado
-
-## Ejemplos de Uso
-
-### Visualización de Workflows
-
-#### Listar todos los workflows activos
+Listar los workflows activos:
 
 ```python
-result = list_workflows({
-    "active": True,
-    "limit": 20
-})
+manage_workflow(action="list", active=True, limit=20)
 ```
 
-#### Obtener detalles de un workflow específico
+Consultar un workflow con sus versiones:
 
 ```python
-result = get_workflow_details({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", include_versions=True)
 ```
 
-#### Listar todas las versiones de un workflow
+Consultar las actividades de una versión concreta:
 
 ```python
-result = list_workflow_versions({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get_activities", version_id="aaaa1111bbbb2222cccc3333dddd0002")
 ```
 
-#### Obtener todas las actividades de un workflow
+Exportar un workflow a disco:
 
 ```python
-result = get_workflow_activities({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="export", workflow_id="aaaa1111bbbb2222cccc3333dddd0001")
 ```
 
-### Modificación de Workflows
-
-#### Crear un nuevo workflow
+Previsualizar un workflow nuevo y después crearlo:
 
 ```python
-result = manage_workflow({"action": "create",
-    "name": "Software License Request",
-    "description": "Workflow for handling software license requests",
-    "table": "sc_request"
-})
+manage_workflow(action="create", name="Software License Request", table="sc_request", dry_run=True)
+manage_workflow(action="create", name="Software License Request", table="sc_request", confirm="approve")
 ```
 
-#### Actualizar un workflow existente
+Publicar la versión más reciente:
 
 ```python
-result = manage_workflow({"action": "update",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "description": "Updated workflow description",
-    "active": True
-})
+manage_workflow(action="activate", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", confirm="approve")
 ```
 
-#### Activar un workflow
+Añadir una actividad a una versión:
 
 ```python
-result = manage_workflow({"action": "activate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(
+    action="add_activity",
+    workflow_version_id="aaaa1111bbbb2222cccc3333dddd0002",
+    activity_name="Manager Approval",
+    activity_type="Approval - User",
+    confirm="approve",
+)
 ```
 
-#### Desactivar un workflow
+## Flow Designer
 
-```python
-result = manage_workflow({"action": "deactivate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
-```
+`manage_flow_designer` lee y analiza flujos. No los modifica.
 
-### Gestión de Actividades de Workflow
+| Acción | Obligatorio | Opcional | Qué hace |
+| --- | --- | --- | --- |
+| `list` | - | `flow_type`, `name_filter`, `scope`, `flow_status`, `include_inactive`, `query`, `limit`, `offset`, `count_only` | Busca flujos y subflujos. Con `flow_type` también lista acciones, playbooks y tablas de decisión. |
+| `get_detail` | `flow_id` / `flow_name` | `include_structure`, `include_triggers`, `include_executions_summary`, `include_subflow_tree`, `trace_pill`, `node_id`, `summary_format`, `repeat_full` | Lee un flujo. `include_structure=true` añade el árbol de pasos con las condiciones en texto legible; `node_id` lee un paso completo. |
+| `get_executions` | - | `context_id`, `flow_id`, `flow_name`, `exec_state`, `source_record`, `source_table`, `errors_only`, `limit`, `offset` | Muestra el historial de ejecuciones, o una sola con `context_id`. Requiere al menos un filtro. `source_record` admite un sys_id o un número de registro; si el número no es de una tabla derivada de `task`, indica `source_table`. |
+| `compare` | `flow_id_a` / `name_a`, `flow_id_b` / `name_b` | `include_label_cache` | Compara dos flujos: estructura, subflujos vinculados y triggers. |
+| `get_action_source` | `action_ref` | `include_versions`, `limit` | Lee los scripts de los pasos de una acción personalizada. |
+| `read_action` | `flow_id` / `action_ref` | - | Lee la definición de una acción personalizada. |
 
-#### Añadir una nueva actividad a un workflow
+`standard`, `itsm_developer` y el complemento `scripting` tienen `list`, `get_detail`, `get_executions` y `get_action_source`. `portal_developer`, `platform_developer` y `full` tienen además `compare` y `read_action`. `core` solo tiene `list`.
 
-```python
-result = manage_workflow({"action": "add_activity",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "name": "Manager Approval",
-    "description": "Approval step for the manager",
-    "activity_type": "approval"
-})
-```
+### Cómo modificar un flujo
 
-#### Actualizar una actividad existente
+Al guardar un flujo se reenvía todo el payload de processflow, y esta herramienta solo cubre una parte de ese formato interno. En un caso, una condición se leía bien por la API pero aparecía vacía en pantalla. Por eso se retiraron las acciones de escritura.
 
-```python
-result = manage_workflow({"action": "update_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002",
-    "name": "Updated Activity Name",
-    "description": "Updated activity description"
-})
-```
+Haz el cambio en Workflow Studio. El agente también puede hacerlo en el navegador de depuración con `act_in_debug_window`, incluida en el complemento `debug_window`. Así es Workflow Studio quien guarda su propio payload.
 
-#### Eliminar una actividad
+Después de cada guardado, vuelve a leer el flujo con `get_detail` y comprueba en `sys_update_xml` qué conjunto de actualizaciones lo capturó. La skill `flow-designer-build` describe todo el procedimiento.
 
-```python
-result = manage_workflow({"action": "delete_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002"
-})
-```
-
-#### Reordenar las actividades de un workflow
-
-```python
-result = manage_workflow({"action": "reorder_activities",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "activity_ids": [
-        "aaaa1111bbbb2222cccc3333dddd0002",
-        "aaaa1111bbbb2222cccc3333dddd0003",
-        "aaaa1111bbbb2222cccc3333dddd0004"
-    ]
-})
-```
-
-## Herramientas de Flow Designer
-
-Flow Designer (`sys_hub_flow`) es el sucesor moderno de los workflows heredados. El servidor MCP expone una lectura con fidelidad de pantalla más una superficie de edición verificada (condiciones, entradas de acciones, propiedades, copia, activación) a través de la API processflow, restringida por paquete de herramientas. Lo único que **no** simulará es la publicación: la recompilación de snapshots está restringida al editor, por lo que la herramienta devuelve una instrucción de publicación manual en lugar de un falso éxito. Las escrituras directas mediante la Table API a `sys_hub_*` están bloqueadas (guard G6) porque corrompen los snapshots del flujo.
-
-### `manage_flow_designer` (unificada)
-Herramienta compuesta única con despacho de acciones. Reemplaza las 6 herramientas de flujo independientes anteriores (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`). El enum de acciones es de solo lectura en todos los paquetes; las acciones de escritura fueron eliminadas. Edita los flujos en la UI de Flow Designer.
-
-Acciones de lectura (disponibles en `standard`):
-- `action="read"` (v1.18.6): la lectura con **fidelidad de pantalla**: un único árbol de pasos ordenado y anidado con If/Else (acciones + lógica + subflows fusionados por orden de ejecución), condiciones **decodificadas a texto legible por humanos**, data pills resueltas a las etiquetas de los pasos que las producen, y tipos de Action personalizados con sus cuerpos de Script. Protegido contra ciclos/uid faltantes. ~18K tokens para un flujo de 142 nodos (frente a ~130K antes); empieza aquí para entender un flujo.
-- `action="read_action"`: lee el cuerpo de Script de una única definición de Action personalizada. Parámetros clave: `flow_id` o `action_ref` (sys_id o name/internal_name exacto).
-- `action="list"`: busca flujos/subflows. Parámetros clave: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
-- `action="get_detail"`: metadatos del flujo + secciones pesadas opcionales. Parámetros clave: `flow_id` (requerido), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
-- `action="get_executions"`: historial de ejecución (filtros) o detalle de una única ejecución. Parámetros clave: `context_id` (modo único), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id o número de registro), `source_table` (por defecto `task`; necesario para tablas personalizadas que no extienden task), `errors_only`, `limit`/`offset`.
-- `action="compare"`: compara dos flujos por `flow_id_a`/`flow_id_b` o `name_a`/`name_b`. Informa de la diferencia estructural, los enlaces de subflows y las diferencias de triggers. Preferible a llamar a `get_detail` dos veces.
-
-Las acciones de escritura se han retirado. `manage_flow_designer` lee y analiza flujos; no los modifica; edítelos en la interfaz de Flow Designer. Una edición de flujo hace PUT de toda la carga de processflow, y esta herramienta modela ese formato interno solo parcialmente: un pill ausente de `label_cache` produjo una condición que se leía bien por la API y aparecía **vacía en pantalla**, y cada guardado se convierte en una entrada del update set que se despliega. Los manejadores se eliminaron con ellas; el motivo queda en el `git log` de `flow_tools.py`.
-
-**Quien edita en la UI es el agente.** "Editar en la UI de Flow Designer" no significa devolver el trabajo al usuario. El agente crea y modifica el flujo manejando Workflow Studio en el navegador de depuración (`act_in_debug_window`); Workflow Studio guarda su propio payload, así que el problema de `label_cache` descrito arriba no ocurre. Tras cada guardado, relee el resultado con `get_detail` y comprueba en `sys_update_xml` qué conjunto de actualizaciones lo capturó. Consulta la skill `flow-designer-build`.
-
-### Mapa de Tablas de Flow Designer
+### Mapa de tablas de Flow Designer
 
 | Pestaña de Workflow Studio | Tabla |
 | --- | --- |
-| Flows / SubFlows | `sys_hub_flow` |
+| Flows / Subflows | `sys_hub_flow` |
 | Actions | `sys_hub_action_type_definition` |
 | Playbooks | `sys_pd_process_definition` |
 | Decision Tables | `sys_decision` |
 
-### Sesgo hacia Solo Lectura
+## Resolución de problemas
 
-Las modificaciones de flujos conllevan el mayor riesgo en este código base: corromper un flujo publicado puede romper la automatización en toda la instancia. Usa por defecto las acciones de lectura, restringe las escrituras tras una confirmación explícita del usuario, y prefiere `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` para verificar el comportamiento antes de cualquier cambio.
+| Mensaje | Causa y solución |
+| --- | --- |
+| `No published versions found for workflow ...` | El workflow no tiene ninguna versión publicada. Indica un `version_id` obtenido con `list_versions`. |
+| `No activity definition named '...'` | `activity_type` no coincide con ninguna definición de actividad. Elige uno de los nombres de `candidates`. |
+| `REORDER_NOT_SUPPORTED` | `wf_activity` no tiene campo de orden. Reconecta las transiciones en Workflow Editor. |
+| `... active workflow context(s) are still running ...` | Este workflow todavía tiene ejecuciones activas. Revísalas con `dry_run=true` e indica `force=true` solo si aun así quieres eliminarlo. |
+| `Tool '...' is not available in the current package` | El paquete actual no incluye la herramienta. El mensaje indica qué paquetes la incluyen. Cambia `MCP_TOOL_PACKAGE` y reinicia el cliente. |
 
-## Tipos Comunes de Actividad
+## Recursos adicionales
 
-ServiceNow proporciona varios tipos de actividad que se pueden usar al añadir actividades a un workflow:
-
-1. **approval** - Una actividad de aprobación que requiere acción del usuario
-2. **task** - Una tarea que debe completarse
-3. **notification** - Envía una notificación a los usuarios
-4. **timer** - Espera durante un periodo de tiempo especificado
-5. **condition** - Evalúa una condición y bifurca el workflow
-6. **script** - Ejecuta un script
-7. **wait_for_condition** - Espera hasta que se cumpla una condición
-8. **end** - Finaliza el workflow
-
-## Buenas Prácticas
-
-1. **Control de Versiones**: Crea siempre una nueva versión de un workflow antes de hacer cambios importantes.
-2. **Pruebas**: Prueba los workflows en un entorno que no sea de producción antes de desplegarlos en producción.
-3. **Documentación**: Documenta el propósito y el comportamiento de cada workflow y actividad.
-4. **Manejo de Errores**: Incluye manejo de errores en tus workflows para gestionar situaciones inesperadas.
-5. **Notificaciones**: Usa actividades de notificación para mantener informadas a las partes interesadas sobre el progreso del workflow.
-
-## Resolución de Problemas
-
-### Problemas Comunes
-
-1. **Error: "No published versions found for this workflow"**
-   - Este error ocurre al intentar obtener actividades de un workflow que no tiene versiones publicadas.
-   - Solución: Publica una versión del workflow antes de intentar obtener sus actividades.
-
-2. **Error: "Activity type is required"**
-   - Este error ocurre al intentar añadir una actividad sin especificar su tipo.
-   - Solución: Proporciona un tipo de actividad válido al añadir una actividad.
-
-3. **Error: "Cannot modify a published workflow version"**
-   - Este error ocurre al intentar modificar una versión publicada de un workflow.
-   - Solución: Crea una nueva versión en borrador del workflow antes de hacer cambios.
-
-4. **Error: "Workflow ID is required"**
-   - Este error ocurre cuando no se proporciona un ID de workflow para operaciones que lo requieren.
-   - Solución: Asegúrate de incluir el ID del workflow en tu solicitud.
-
-## Recursos Adicionales
-
-- [Documentación de Workflows de ServiceNow](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
-- [Referencia de la API de Workflows de ServiceNow](https://developer.servicenow.com/dev.do#!/reference/api/tokyo/rest/c_WorkflowAPI)
+- [Documentación de Workflow de ServiceNow](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
+- [Referencia de la API de Workflow de ServiceNow](https://developer.servicenow.com/dev.do#!/reference/api/tokyo/rest/c_WorkflowAPI)

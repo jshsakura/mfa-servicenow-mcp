@@ -173,7 +173,7 @@ claude mcp list
 
 ### OpenAI Codex
 
-配置文件位置：`%USERPROFILE%\.codex\agents.toml` 或项目根目录下的 `.codex\agents.toml`。
+配置文件位置：`%USERPROFILE%\.codex\config.toml` 或项目根目录下的 `.codex\config.toml`。
 
 > 如果文件和文件夹不存在，请创建它们。
 
@@ -307,11 +307,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 | 类别 | 技能数 | 用途 |
 |----------|--------|---------|
-| `analyze/` | 6 | Widget 分析、门户诊断、依赖映射、代码检测 |
-| `fix/` | 3 | Widget 修补（分阶段安全门控）、调试、代码审查 |
-| `manage/` | 8 | 页面布局、script include、源码导出、应用源码下载、变更集工作流、本地同步、工作流管理、技能管理 |
-| `deploy/` | 2 | 变更请求生命周期、事件分诊 |
-| `explore/` | 5 | 健康检查、schema 发现、路由追踪、flow 触发器追踪、ESC 目录流程 |
+| `analyze/` | 3 | 本地源码审计、条件（reference qualifier、ACL）检查、用数据回答问题 |
+| `manage/` | 4 | 应用源码下载、本地同步、Flow Designer 流程构建、UI 测试证据 |
+| `explore/` | 3 | 流程触发器追踪、记录变更调查、资产与 ITOM 关系梳理 |
 
 **更新：** 重新运行同一条安装命令即可替换所有现有的技能文件。
 **仅移除技能：** 手动删除技能目录（例如 `Remove-Item -Recurse .claude\commands\servicenow\`）。
@@ -335,8 +333,8 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 已认证的会话会自动保存到磁盘，无需每次都登录。
 
-- **会话文件位置**：`%USERPROFILE%\.servicenow_mcp\session_*.json`
-- **默认会话 TTL**：30 分钟（keepalive 线程每 15 分钟延长一次）
+- **会话文件位置**：`%USERPROFILE%\.mfa_servicenow_mcp\session_*.json`
+- **默认会话 TTL**：30 分钟（每 5 分钟发送一次保活请求来续期）
 - **会话过期时**：浏览器窗口自动打开以重新认证
 
 要更改 TTL，使用 `--browser-session-ttl` 选项（单位为分钟）：
@@ -344,11 +342,11 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 --browser-session-ttl 60
 ```
 
-要持久化浏览器配置文件，添加 `--browser-user-data-dir` 选项：
+浏览器配置文件默认保存在 `%USERPROFILE%\.mfa_servicenow_mcp` 下，后续运行会继续使用。只有想更换保存位置时才需要 `--browser-user-data-dir`：
 ```
 --browser-user-data-dir "%USERPROFILE%\.mfa-servicenow-browser"
 ```
-这会将 cookie 和登录状态存储到该目录，以实现更长的会话持久化。
+在该文件夹内，每个实例和用户仍使用各自的配置文件。
 
 ---
 
@@ -424,7 +422,7 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ### 重置会话
 如果登录问题持续存在，删除会话缓存并重试：
 ```powershell
-Remove-Item "$env:USERPROFILE\.servicenow_mcp\session_*.json"
+Remove-Item "$env:USERPROFILE\.mfa_servicenow_mcp\session_*.json"
 ```
 
 ### 版本更新

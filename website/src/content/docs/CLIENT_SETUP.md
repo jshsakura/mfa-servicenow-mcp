@@ -128,7 +128,7 @@ That one block replaces `SERVICENOW_INSTANCE_URL`, and it is what makes the rest
 - **Production is protected by omission.** An alias without `allow_writes` is read-only. `prod` above cannot be written to at all, so a forgotten flag can never enable a production write.
 - **Reach another instance without restarting.** Read tools take an `instance` argument: `sn_query(instance="prod", …)` while `dev` stays active.
 - **Compare environments directly.** `compare_instances` diffs the same record across two aliases; `list_instances` reports every alias and its write flag.
-- **One browser login.** The session is shared across aliases instead of one login per server process.
+- **One server process.** You do not start a separate server for each instance. Each instance still has its own login.
 - **Writes to a non-active instance are guarded**, never silent. See [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) for the routing rules, the `confirm_instance` gate, and `${ENV}` secret references.
 
 ### Single instance
@@ -146,7 +146,7 @@ This form keeps working and is not deprecated; it is simply the degenerate case 
 
 ### One connection or several?
 
-Profiles put every instance behind **one** client connection, which is what almost everyone wants. If instead you need connections that are visually distinct in the client UI (a separate `snow-dev` and `snow-prd` entry), see [Naming multiple server entries](#naming-multiple-server-entries---server-name). That trades away `compare_instances`, the shared login, and the `allow_writes` gate, so choose it only for the UI separation.
+Profiles put every instance behind **one** client connection, which is what almost everyone wants. If instead you need connections that are visually distinct in the client UI (a separate `snow-dev` and `snow-prd` entry), see [Naming multiple server entries](#naming-multiple-server-entries---server-name). That trades away `compare_instances` and the per-alias `allow_writes` gate, so choose it only for the UI separation.
 
 ---
 
@@ -251,7 +251,7 @@ The catch: every entry advertises itself as `ServiceNow` by default, so the clie
 
 Tool names are then pinned to `mcp_snow-dev_*` / `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` does the same thing as an env var, and the flag wins if both are set. Unset, the name stays `ServiceNow`, so existing configs keep working.
 
-**Prefer profiles when you can.** For moving between instances inside one connection, [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) is the recommended approach: only it gives you `compare_instances`, a single shared browser login, and the per-alias `allow_writes` gate. Separate processes get none of that: each one only knows its own instance, logs in on its own, and the tool package is the only thing standing between you and a production write.
+**Prefer profiles when you can.** For moving between instances inside one connection, [Multi-Instance Mode](#multi-instance-mode-comparison--guarded-single-call-writes) is the recommended approach: only it gives you `compare_instances` and the per-alias `allow_writes` gate. Separate processes get neither: each one only knows its own instance, and the tool package is the only thing standing between you and a production write.
 
 ---
 
@@ -364,8 +364,8 @@ SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
 # Login is shared across hosts automatically (scoped per instance + user under
 # ~/.mfa_servicenow_mcp). Only set SERVICENOW_BROWSER_USER_DATA_DIR if a sandboxed
-# host remapped HOME: see the README "Login sharing" note. Do NOT set it when you
-# run multiple instances; it collapses them into one Chromium profile.
+# host remapped HOME: see the README "Login sharing" note. Each
+# instance and user keeps its own profile inside that folder.
 ```
 
 ---

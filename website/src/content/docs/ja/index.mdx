@@ -137,7 +137,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">手動 · インストール + 設定</span>
       <h2 class="section-title">インストールしてから、クライアント設定に追加する</h2>
       <div class="section-desc">
-        ターミナル派ですか? uv + Chromium をインストールしてから、サーバーを MCP クライアントの設定ファイルに追加してください（下記スニペット）。インストーラーコマンドも、クライアントごとのフラグも不要です。
+        ターミナルで設定する場合は、uv と Chromium をインストールしてから、下の例を参考に MCP クライアントの設定ファイルへサーバーを追加してください。
       </div>
     </div>
 
@@ -224,7 +224,7 @@ python -m playwright install chromium`,
       <span class="section-label">手動フォールバック</span>
       <h2 class="section-title">クライアント設定を手動で修復または検査する</h2>
       <div class="section-desc">
-        インストーラーが推奨される方法です。下記の生の設定例は、クライアント設定を手作業で検査または修復する必要がある場合にのみ使用してください。
+        最も簡単なのは、このページ上部のコマンドを AI に貼り付ける方法です。下の設定例は、サーバーを手動で追加する場合や、クライアント設定を確認・修復する場合に使ってください。
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -330,15 +330,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 スキル · ローカルソース監査: 相互参照、デッドコード、実行順序、HTML レポート</p>
+        <p>3 スキル: ローカルソース監査、条件の確認、データに基づく質問への回答</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 スキル · フロートリガートレース: テーブル変更時にどのワークフロー/フローが発火するか</p>
+        <p>3 スキル: フロートリガーの追跡、レコードの変更履歴調査、資産と ITOM の関係把握</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 スキル · アプリソースダウンロード、ローカル同期（diff → 競合検出付きプッシュ）</p>
+        <p>4 スキル: アプリソースのダウンロード、競合を検出するローカル同期、Flow Designer のフロー作成、UI テストのエビデンス</p>
       </div>
     </div>
   </div>
@@ -425,7 +425,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> 安全なデータ比較</h3>
-        <p>任意の名前付きインスタンスは、読み取り専用の dev/test ドリフトチェックに限定されます。通常のツールは 1 つのアクティブなインスタンスに固定されたままです。</p>
+        <p>名前を付けた複数のインスタンスで同じレコードを比較します。指定しない限り呼び出し先はアクティブなインスタンスで、ほかのインスタンスへの書き込みには明示的な承認が必要です。</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> 幅広いクライアント対応</h3>

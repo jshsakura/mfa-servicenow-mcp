@@ -138,6 +138,14 @@ ALLOWLIST: set[str] = {
     # manage_flow_designer action values — shape matches tool names but they are
     # sub-actions, not top-level tools.
     "get_detail",
+    "get_action_source",
+    # manage_workflow action values, listed in docs/workflow_management*.md.
+    "list_versions",
+    "get_activities",
+    "add_activity",
+    "update_activity",
+    "delete_activity",
+    "reorder_activities",
     "get_executions",
     "get_tool_definitions",
     "get_tool_schema",

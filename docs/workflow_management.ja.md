@@ -1,290 +1,144 @@
-# ServiceNow MCP のワークフロー管理
+# ワークフロー管理
 
-このドキュメントは、MCP サーバーが公開する 2 つのワークフローエンジンを取り上げます:
+ServiceNow にはワークフローエンジンが 2 つあり、使うツールも異なります。
 
-1. **レガシーワークフロー**（`wf_workflow`）：下記の `manage_workflow` アクションルーターで駆動されます。
-2. **Flow Designer**（`sys_hub_flow`）：アクションディスパッチを備えた統合 `manage_flow_designer` ツール。すべてのパッケージで読み取り専用です（`list` / `get_detail` / `get_executions` / `compare` とアクションソースの読み取り）。書き込みアクションは取り下げられました。Action/SubFlow/Playbook のテーブルは [Flow Designer テーブルマップ](#flow-designer-テーブルマップ) に記載されています。
+| エンジン | テーブル | ツール | 権限 |
+| --- | --- | --- | --- |
+| レガシーワークフロー | `wf_workflow` | `manage_workflow` | パッケージに応じて読み取りと書き込み |
+| Flow Designer | `sys_hub_flow` | `manage_flow_designer` | すべてのパッケージで読み取り専用 |
 
-プロセスがどちらのエンジンを使うか分からない場合は、まず `manage_flow_designer(action="list")`（モダンなインスタンス）から始め、レガシーの `wf_workflow` レコードには `manage_workflow(action="list")` にフォールバックしてください。
+どちらのエンジンか分からない場合は、まず `manage_flow_designer(action="list")` を実行してください。見つからなければ、`manage_workflow(action="list")` でレガシーのレコードを探します。
 
-## 概要
+## `manage_workflow`
 
-ServiceNow のワークフローは、ビジネスプロセスを定義・自動化できる強力な自動化機能です。ServiceNow MCP サーバーのワークフロー管理ツールにより、ServiceNow インスタンス内のワークフローを表示、作成、変更できます。
+レガシーエンジンはこのツール 1 つで扱い、操作は `action` で選びます。書き込みにはすべて `confirm="approve"` が必要です。先に `dry_run=true` を指定すると、書き込まずに変更内容だけを確認できます。
 
-## 利用可能なツール
+### 読み取りアクション
 
-### ワークフローの表示
+| アクション | 必須 | 任意 | 内容 |
+| --- | --- | --- | --- |
+| `list` | - | `name`, `active`, `table`, `query`, `limit`, `offset`, `count_only` | ワークフローを一覧表示します。`limit` を指定しない場合は 10 件を返します。`table` にはテーブル名をカンマ区切りで複数指定できます。 |
+| `get` | `workflow_id` | `include_versions`, `include_activities` | ワークフローを 1 件取得します。指定すれば、バージョン履歴やアクティビティも返します。 |
+| `list_versions` | `workflow_id` | `published_only` | ワークフローのバージョンを一覧表示します。`published_only=true` を指定すると、公開済みのものだけを返します。 |
+| `get_activities` | `workflow_id` / `version_id` | - | 1 つのバージョンのアクティビティを一覧表示します。`version_id` がない場合は、最新の公開済みバージョンを読み取ります。 |
+| `export` | `workflow_id` | `version_id`, `output_dir` | バージョン全体をファイルに書き出します。アクティビティとその変数、スクリプト、トランジション、開始条件が含まれます。 |
+| `verify` | `workflow_id` | `output_dir` | Workflow Editor で適用したスクリプトの変更がサーバーに反映されたかを、書き出したファイルと比べて確認します。 |
 
-1. **manage_workflow(action="list")** - ServiceNow からワークフローを一覧表示する
-   - パラメータ:
-     - `limit`（任意）: 返すレコードの最大数（デフォルト: 10）
-     - `offset`（任意）: 開始オフセット（デフォルト: 0）
-     - `active`（任意）: アクティブ状態でフィルタ（true/false）
-     - `name`（任意）: 名前でフィルタ（部分一致）
-     - `query`（任意）: 追加のクエリ文字列
+### 書き込みアクション
 
-2. **manage_workflow(action="get")** - 特定のワークフローの詳細情報を取得する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
+| アクション | 必須 | 任意 | 内容 |
+| --- | --- | --- | --- |
+| `create` | `name` | `description`, `table`, `attributes` | ワークフローのレコードを作成します。 |
+| `update` | `workflow_id` | `name`, `description`, `table`, `attributes` | ワークフローのレコードを更新します。任意項目を 1 つ以上指定してください。 |
+| `activate` | `workflow_id` | - | 最新のバージョンを公開します。公開済みのバージョンがすでにある場合は何も変更しません。 |
+| `deactivate` | `workflow_id` | - | 公開済みのバージョンを非公開にします。 |
+| `delete` | `workflow_id` | `force` | ワークフローを削除します。実行中のコンテキストがある場合は、`force=true` を指定しない限り削除しません。 |
+| `add_activity` | `workflow_version_id`, `activity_name`, `activity_type` | `activity_description` | バージョンにアクティビティを追加します。`activity_type` には、アクティビティ定義の名前または sys_id を指定します。 |
+| `update_activity` | `activity_id` | `activity_name`, `activity_description` | アクティビティを更新します。任意項目を 1 つ以上指定してください。 |
+| `delete_activity` | `activity_id` | - | アクティビティを削除します。 |
+| `reorder_activities` | - | - | サポートしていません。`REORDER_NOT_SUPPORTED` を返し、何も変更しません。 |
 
-3. **manage_workflow(action="list_versions")** - 特定のワークフローのすべてのバージョンを一覧表示する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-     - `limit`（任意）: 返すレコードの最大数（デフォルト: 10）
-     - `offset`（任意）: 開始オフセット（デフォルト: 0）
+### 知っておくべきこと
 
-4. **manage_workflow(action="get_activities")** - ワークフロー内のすべてのアクティビティを取得する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-     - `version`（任意）: アクティビティを取得する特定のバージョン（指定しない場合、最新の公開バージョンが使用される）
+- **有効化はバージョン単位です。** `wf_workflow` に `active` 列はありません。そのため `create` と `update` は `active` を書き込まず、その旨を応答で知らせます。`activate` と `deactivate` を使ってください。
+- **実行順序は接続関係で決まります。** `wf_activity` に順序のフィールドはなく、次に何を実行するかは `wf_transition` のレコードが決めます。順序を変えるには、Workflow Editor でトランジションをつなぎ直してください。
+- **スクリプトは Workflow Editor で編集します。** このツールではアクティビティのスクリプトを編集しません。`export` で書き出したファイルを編集し、エディターで適用してから（チェックアウト、貼り付け、公開）、`verify` で確認してください。
+- **使えるアクションはパッケージによって異なります。** `standard` では `list` と `get_activities` を使えます。`itsm_developer` では `export` と `verify` も使えます。`portal_developer` ではすべての読み取りアクション、`platform_developer` と `full` ではすべてのアクションを使えます。
 
-### ワークフローの変更
+### 使用例
 
-5. **manage_workflow**（action="create"）- ServiceNow に新しいワークフローを作成する
-   - パラメータ:
-     - `name`（必須）: ワークフローの名前
-     - `description`（任意）: ワークフローの説明
-     - `table`（任意）: ワークフローが適用されるテーブル
-     - `active`（任意）: ワークフローがアクティブかどうか（デフォルト: true）
-     - `attributes`（任意）: ワークフローの追加属性
-
-6. **manage_workflow**（action="update"）- 既存のワークフローを更新する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-     - `name`（任意）: ワークフローの名前
-     - `description`（任意）: ワークフローの説明
-     - `table`（任意）: ワークフローが適用されるテーブル
-     - `active`（任意）: ワークフローがアクティブかどうか
-     - `attributes`（任意）: ワークフローの追加属性
-
-7. **manage_workflow**（action="activate"）- ワークフローをアクティブ化する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-
-8. **manage_workflow**（action="deactivate"）- ワークフローを非アクティブ化する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-
-### ワークフローアクティビティの管理
-
-9. **manage_workflow**（action="add_activity"）- ワークフローに新しいアクティビティを追加する
-   - パラメータ:
-     - `workflow_id`（必須）: ワークフロー ID または sys_id
-     - `name`（必須）: アクティビティの名前
-     - `description`（任意）: アクティビティの説明
-     - `activity_type`（必須）: アクティビティのタイプ（例: 'approval'、'task'、'notification'）
-     - `attributes`（任意）: アクティビティの追加属性
-     - `position`（任意）: ワークフロー内の位置（指定しない場合、アクティビティは末尾に追加される）
-
-10. **manage_workflow**（action="update_activity"）- ワークフロー内の既存のアクティビティを更新する
-    - パラメータ:
-      - `activity_id`（必須）: アクティビティ ID または sys_id
-      - `name`（任意）: アクティビティの名前
-      - `description`（任意）: アクティビティの説明
-      - `attributes`（任意）: アクティビティの追加属性
-
-11. **manage_workflow**（action="delete_activity"）- ワークフローからアクティビティを削除する
-    - パラメータ:
-      - `activity_id`（必須）: アクティビティ ID または sys_id
-
-12. **manage_workflow**（action="reorder_activities"）- ワークフロー内のアクティビティの順序を変更する
-    - パラメータ:
-      - `workflow_id`（必須）: ワークフロー ID または sys_id
-      - `activity_ids`（必須）: 希望する順序のアクティビティ ID のリスト
-
-## 使用例
-
-### ワークフローの表示
-
-#### すべてのアクティブなワークフローを一覧表示する
+有効なワークフローを一覧表示する:
 
 ```python
-result = list_workflows({
-    "active": True,
-    "limit": 20
-})
+manage_workflow(action="list", active=True, limit=20)
 ```
 
-#### 特定のワークフローの詳細を取得する
+ワークフローをバージョン履歴とともに取得する:
 
 ```python
-result = get_workflow_details({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", include_versions=True)
 ```
 
-#### ワークフローのすべてのバージョンを一覧表示する
+特定のバージョンのアクティビティを取得する:
 
 ```python
-result = list_workflow_versions({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get_activities", version_id="aaaa1111bbbb2222cccc3333dddd0002")
 ```
 
-#### ワークフロー内のすべてのアクティビティを取得する
+ワークフローをファイルに書き出す:
 
 ```python
-result = get_workflow_activities({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="export", workflow_id="aaaa1111bbbb2222cccc3333dddd0001")
 ```
 
-### ワークフローの変更
-
-#### 新しいワークフローを作成する
+新しいワークフローをプレビューしてから作成する:
 
 ```python
-result = manage_workflow({"action": "create",
-    "name": "Software License Request",
-    "description": "Workflow for handling software license requests",
-    "table": "sc_request"
-})
+manage_workflow(action="create", name="Software License Request", table="sc_request", dry_run=True)
+manage_workflow(action="create", name="Software License Request", table="sc_request", confirm="approve")
 ```
 
-#### 既存のワークフローを更新する
+最新のバージョンを公開する:
 
 ```python
-result = manage_workflow({"action": "update",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "description": "Updated workflow description",
-    "active": True
-})
+manage_workflow(action="activate", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", confirm="approve")
 ```
 
-#### ワークフローをアクティブ化する
+バージョンにアクティビティを追加する:
 
 ```python
-result = manage_workflow({"action": "activate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(
+    action="add_activity",
+    workflow_version_id="aaaa1111bbbb2222cccc3333dddd0002",
+    activity_name="Manager Approval",
+    activity_type="Approval - User",
+    confirm="approve",
+)
 ```
 
-#### ワークフローを非アクティブ化する
+## Flow Designer
 
-```python
-result = manage_workflow({"action": "deactivate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
-```
+`manage_flow_designer` は、フローの読み取りと分析を行うツールです。フローは変更しません。
 
-### ワークフローアクティビティの管理
+| アクション | 必須 | 任意 | 内容 |
+| --- | --- | --- | --- |
+| `list` | - | `flow_type`, `name_filter`, `scope`, `flow_status`, `include_inactive`, `query`, `limit`, `offset`, `count_only` | フローとサブフローを検索します。`flow_type` を指定すると、アクション、プレイブック、デシジョンテーブルも一覧表示できます。 |
+| `get_detail` | `flow_id` / `flow_name` | `include_structure`, `include_triggers`, `include_executions_summary`, `include_subflow_tree`, `trace_pill`, `node_id`, `summary_format`, `repeat_full` | フローを 1 件読み取ります。`include_structure=true` を指定すると、条件を読みやすい文に変換したステップツリーが加わります。`node_id` を指定すると、1 つのステップをすべて読み取ります。 |
+| `get_executions` | - | `context_id`, `flow_id`, `flow_name`, `exec_state`, `source_record`, `source_table`, `errors_only`, `limit`, `offset` | 実行履歴を表示します。フィルターを 1 つ以上指定してください。`context_id` を指定すると、1 件の実行を表示します。`source_record` には sys_id またはレコード番号を指定します。`task` 系以外のテーブルの番号を使う場合は `source_table` も指定してください。 |
+| `compare` | `flow_id_a` / `name_a`, `flow_id_b` / `name_b` | `include_label_cache` | 2 つのフローの構造、サブフローの接続、トリガーを比較します。 |
+| `get_action_source` | `action_ref` | `include_versions`, `limit` | カスタムアクションの各ステップのスクリプトを読み取ります。 |
+| `read_action` | `flow_id` / `action_ref` | - | カスタムアクションの定義を 1 件読み取ります。 |
 
-#### ワークフローに新しいアクティビティを追加する
+`standard`、`itsm_developer`、`scripting` アドオンでは `list`、`get_detail`、`get_executions`、`get_action_source` を使えます。`portal_developer`、`platform_developer`、`full` では `compare` と `read_action` も使えます。`core` にあるのは `list` だけです。
 
-```python
-result = manage_workflow({"action": "add_activity",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "name": "Manager Approval",
-    "description": "Approval step for the manager",
-    "activity_type": "approval"
-})
-```
+### フローを変更するには
 
-#### 既存のアクティビティを更新する
+フローの保存では processflow のペイロード全体を送り返しますが、このツールが扱えるのは内部形式の一部だけです。実際に、API では正しく読める条件が画面では空になることがありました。そのため、書き込みアクションは削除しました。
 
-```python
-result = manage_workflow({"action": "update_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002",
-    "name": "Updated Activity Name",
-    "description": "Updated activity description"
-})
-```
+変更は Workflow Studio で行ってください。エージェントがデバッグブラウザーで `act_in_debug_window` を使い、直接操作することもできます。このツールは `debug_window` アドオンに含まれます。この方法では、保存は Workflow Studio 自身が処理します。
 
-#### アクティビティを削除する
-
-```python
-result = manage_workflow({"action": "delete_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002"
-})
-```
-
-#### ワークフロー内のアクティビティを並べ替える
-
-```python
-result = manage_workflow({"action": "reorder_activities",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "activity_ids": [
-        "aaaa1111bbbb2222cccc3333dddd0002",
-        "aaaa1111bbbb2222cccc3333dddd0003",
-        "aaaa1111bbbb2222cccc3333dddd0004"
-    ]
-})
-```
-
-## Flow Designer ツール
-
-Flow Designer（`sys_hub_flow`）は、レガシーワークフローのモダンな後継です。MCP サーバーは、processflow API を介して、画面忠実度の高い読み取りと、検証済みの編集サーフェス（条件、アクション入力、プロパティ、コピー、アクティブ化）を、ツールパッケージでゲートして公開します。唯一フェイクしないのは publish です: スナップショットの再コンパイルはエディタでゲートされているため、ツールは誤った成功ではなく手動公開の指示を返します。`sys_hub_*` への生の Table API 書き込みは、フロースナップショットを破損させるためブロックされます（ガード G6）。
-
-### `manage_flow_designer`（統合）
-アクションディスパッチを備えた単一の複合ツール。以前の 6 つの独立したフローツール（`list_flow_designers`、`get_flow_designer_detail`、`get_flow_designer_executions`、`compare_flows`、`update_flow_designer`、`manage_flow_edit`）を置き換えます。アクション列挙はすべてのパッケージで読み取り専用です。書き込みアクションは削除されました。フローの編集はFlow Designer UIで行ってください。
-
-読み取りアクション（`standard` で利用可能）:
-- `action="read"`（v1.18.6）：**画面忠実度の高い** 読み取り: 1 つの順序付けされた If/Else ネストのステップツリー（アクション + ロジック + サブフローを実行順にマージ）、条件を **人間が読めるテキストにデコード**、データピルを生成元ステップのラベルに解決、カスタム Action タイプとそのスクリプト本文を含む。サイクル/欠落 uid をガード。142 ノードのフローで約 18K トークン（以前は約 130K）。フローを理解するにはここから始める。
-- `action="read_action"`：単一のカスタム Action 定義のスクリプト本文を読む。主なパラメータ: `flow_id` または `action_ref`（sys_id または正確な name/internal_name）。
-- `action="list"`：フロー/サブフローを検索する。主なパラメータ: `limit`、`offset`、`include_inactive`、`flow_status`、`scope`、`name_filter`。
-- `action="get_detail"`：フローのメタデータ + 任意の重いセクション。主なパラメータ: `flow_id`（必須）、`include_structure`、`include_triggers`、`include_executions_summary`、`trace_pill`、`include_subflow_tree`、`summary_format`。
-- `action="get_executions"`：実行履歴（フィルタ）または単一実行の詳細。主なパラメータ: `context_id`（単一モード）、`flow_id`、`flow_name`、`exec_state`、`source_record`（sys_id またはレコード番号）、`source_table`（既定は `task`。task を継承しないカスタムテーブルでは必須）、`errors_only`、`limit`/`offset`。
-- `action="compare"`：`flow_id_a`/`flow_id_b` または `name_a`/`name_b` で 2 つのフローを差分する。構造差分、サブフローバインディング、トリガーの差異を報告する。`get_detail` を 2 回呼び出すより優先される。
-
-書き込みアクションは取り下げられました。`manage_flow_designer` はフローの読み取りと解析のみを行い、変更はしません。編集は Flow Designer の UI で行ってください。フロー編集は processflow ペイロード全体を PUT しますが、本ツールはその内部フォーマットを部分的にしかモデル化していません。`label_cache` から漏れたピルにより、API では正しく読めて**画面では空**になる条件が生まれ、保存は毎回そのまま配布される更新セット項目になります。ハンドラも併せて削除しました。理由は `flow_tools.py` の `git log` に残っています。
-
-**UI で編集するのはエージェントです。**「Flow Designer の UI で編集」はユーザーに作業を戻すという意味ではありません。エージェントがデバッグブラウザで Workflow Studio を操作して（`act_in_debug_window`）フローを作成・編集します。保存は Workflow Studio 自身が行うため、上記の `label_cache` の問題は起きません。保存のたびに `get_detail` で結果を読み戻し、`sys_update_xml` でどの更新セットに記録されたかを確認します。`flow-designer-build` スキルを参照してください。
+保存するたびに `get_detail` でフローを読み直し、どの更新セットに記録されたかを `sys_update_xml` で確認してください。手順全体は `flow-designer-build` スキルにあります。
 
 ### Flow Designer テーブルマップ
 
-| Workflow Studio タブ | テーブル |
+| Workflow Studio のタブ | テーブル |
 | --- | --- |
-| Flows / SubFlows | `sys_hub_flow` |
+| Flows / Subflows | `sys_hub_flow` |
 | Actions | `sys_hub_action_type_definition` |
 | Playbooks | `sys_pd_process_definition` |
 | Decision Tables | `sys_decision` |
 
-### 読み取り専用バイアス
-
-フローの変更は、このコードベースで最も高いリスクを伴います。公開済みのフローを破損させると、インスタンス全体の自動化が壊れる可能性があります。デフォルトで読み取りアクションを使い、書き込みは明示的なユーザー確認の背後にゲートし、変更の前に挙動を検証するために `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` を優先してください。
-
-## 一般的なアクティビティタイプ
-
-ServiceNow は、ワークフローにアクティビティを追加する際に使用できるいくつかのアクティビティタイプを提供します:
-
-1. **approval** - ユーザーのアクションを必要とする承認アクティビティ
-2. **task** - 完了が必要なタスク
-3. **notification** - ユーザーに通知を送信する
-4. **timer** - 指定した時間だけ待機する
-5. **condition** - 条件を評価し、ワークフローを分岐させる
-6. **script** - スクリプトを実行する
-7. **wait_for_condition** - 条件が満たされるまで待機する
-8. **end** - ワークフローを終了する
-
-## ベストプラクティス
-
-1. **バージョン管理**: 重要な変更を加える前に、必ずワークフローの新しいバージョンを作成してください。
-2. **テスト**: 本番にデプロイする前に、非本番環境でワークフローをテストしてください。
-3. **ドキュメント化**: 各ワークフローとアクティビティの目的と挙動をドキュメント化してください。
-4. **エラー処理**: 予期しない状況に対処するため、ワークフローにエラー処理を含めてください。
-5. **通知**: 通知アクティビティを使用して、関係者にワークフローの進捗を知らせてください。
-
 ## トラブルシューティング
 
-### よくある問題
+| メッセージ | 原因と対処 |
+| --- | --- |
+| `No published versions found for workflow ...` | 公開済みのバージョンがないワークフローです。`list_versions` で調べた `version_id` を指定してください。 |
+| `No activity definition named '...'` | `activity_type` に一致するアクティビティ定義がありません。`candidates` にある名前から選んでください。 |
+| `REORDER_NOT_SUPPORTED` | `wf_activity` に順序のフィールドはありません。Workflow Editor でトランジションをつなぎ直してください。 |
+| `... active workflow context(s) are still running ...` | このワークフローはまだ実行中です。`dry_run=true` で確認し、それでも削除する場合だけ `force=true` を指定してください。 |
+| `Tool '...' is not available in the current package` | 現在のパッケージに含まれていないツールです。含まれるパッケージはメッセージに表示されます。`MCP_TOOL_PACKAGE` を変更し、クライアントを再起動してください。 |
 
-1. **エラー: "No published versions found for this workflow"**
-   - このエラーは、公開バージョンのないワークフローのアクティビティを取得しようとしたときに発生します。
-   - 解決策: アクティビティを取得する前に、ワークフローのバージョンを公開してください。
+## 関連資料
 
-2. **エラー: "Activity type is required"**
-   - このエラーは、タイプを指定せずにアクティビティを追加しようとしたときに発生します。
-   - 解決策: アクティビティを追加する際に有効なアクティビティタイプを指定してください。
-
-3. **エラー: "Cannot modify a published workflow version"**
-   - このエラーは、公開済みのワークフローバージョンを変更しようとしたときに発生します。
-   - 解決策: 変更を加える前に、ワークフローの新しいドラフトバージョンを作成してください。
-
-4. **エラー: "Workflow ID is required"**
-   - このエラーは、ワークフロー ID を必要とする操作でそれを指定しなかったときに発生します。
-   - 解決策: リクエストにワークフロー ID を含めるようにしてください。
-
-## 追加リソース
-
-- [ServiceNow ワークフロードキュメント](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
+- [ServiceNow ワークフローのドキュメント](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
 - [ServiceNow ワークフロー API リファレンス](https://developer.servicenow.com/dev.do#!/reference/api/tokyo/rest/c_WorkflowAPI)

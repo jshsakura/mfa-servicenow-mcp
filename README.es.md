@@ -177,7 +177,6 @@ Lo único que cambia es que una lista de alias ocupa el lugar de `SERVICENOW_INS
 - **Producción queda protegida por defecto**: un alias sin `allow_writes` es de solo lectura. En el ejemplo de arriba, en `prod` no se puede escribir en absoluto.
 - **Consulta otra instancia sin reiniciar**: pasa `instance` a una herramienta de lectura, como en `sn_query(instance="prod", ...)`.
 - **Compara entre instancias**: `compare_instances` enfrenta el mismo componente de dev y de prod.
-- **Un solo inicio de sesión**: la sesión del navegador se comparte entre alias.
 
 Las reglas completas (enrutado de escrituras, guardas, referencias `${ENV}`) están en [Múltiples instancias: dos enfoques](#perfiles-vs-multiproceso). Solo recurre allí a **B. Multiproceso** si necesitas que las conexiones se vean separadas en la interfaz de tu cliente.
 
@@ -199,7 +198,7 @@ Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a P
 - **Transporte Streamable HTTP**: mantén stdio como predeterminado, o expón `/mcp` para clientes y puentes con capacidad HTTP
 - **Auditoría de fuentes locales** con informe HTML, grafo de referencias cruzadas, detección de código muerto y conocimiento de dominio autogenerado
 - **Grafos de relaciones autoritativos en disco**: `_graph.json` (widget→Angular Provider, desde el M2M en vivo) y `_page_graph.json` (página→widget, desde `sp_instance`) permiten al LLM responder preguntas de dependencia sin conexión en lugar de volver a consultar la instancia
-- **Sincronización incremental** (`incremental=True`): vuelve a descargar solo los registros cambiados desde la última sincronización (marca de agua `sys_updated_on`), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
+- **Sincronización incremental** (`incremental=True`): vuelve a descargar solo los registros cambiados desde la última sincronización (comparando cada registro con la instancia), como `git pull`; `reconcile_deletions=True` señala los registros eliminados en la instancia
 - **Resolución automática de dependencias entre ámbitos (cross-scope)** en `download_app_sources`: extrae Script Includes, Widgets, Angular Providers y UI Macros del ámbito global que la aplicación referencia, de modo que el paquete local sea autocontenido para el análisis
 - **Descarga de adjuntos** (`download_attachment`): guarda localmente los adjuntos y devuelve `saved_path`; las descargas pequeñas correctas también incluyen un `ResourceLink` MCP temporal para que clientes aislados obtengan el archivo sólo cuando lo necesiten, sin incluir base64 en el contexto LLM inicial
 - **Excel sin código repetitivo** (`manage_workbook`): lista hojas, lee filas y busca por regex en un libro de seguimiento; escribe hojas con estilo a partir de una simple especificación de datos (cabecera, bordes y ajuste de texto los aplica el servidor); o rellena una COPIA de un formulario corporativo con capturas incrustadas. Pensado para actas de aceptación y documentos de entrega; el formulario original es una entrada y nunca se sobrescribe
@@ -211,6 +210,10 @@ Los proxies con inspección TLS (Zscaler y compañía) y el acceso bloqueado a P
 - Herramientas de productividad para desarrolladores: seguimiento de actividad, cambios no confirmados, mapeo de dependencias, resumen diario
 - Cobertura completa de las tablas de artefactos centrales de ServiceNow (ver [Tablas compatibles](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables))
 - CI/CD con etiquetado automático, publicación en PyPI y builds multiplataforma de Docker
+
+#### Entrega de adjuntos en entornos aislados
+
+`download_attachment` siempre guarda primero el archivo en disco. Los agentes locales y los contenedores con un volumen compartido deben leer `saved_path`. Los archivos de hasta 10 MiB incluyen además un `ResourceLink` MCP: un cliente remoto puede llamar a `resources/read` durante 15 minutos para recibir ese mismo archivo en binario. La primera respuesta nunca contiene el base64. El límite se cambia con `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB`, hasta un máximo de 25 MiB. Los enlaces solo valen en el proceso que los emitió y caducan al reiniciar el servidor. Los archivos más grandes también se descargan: la respuesta conserva `saved_path` y explica por qué no hay enlace.
 
 ### Tablas de ServiceNow compatibles
 
@@ -335,12 +338,12 @@ Los ejemplos de arriba son de instancia única, y eso sigue siendo el valor por 
 | Conexiones que ve el cliente | 1 | 3 |
 | Elegir instancia | `instance="test"` en cada llamada | fijada al proceso |
 | Comparación entre instancias | **funciona** (`compare_instances`) | imposible: los procesos no se conocen entre sí |
-| Inicio de sesión del navegador | una sesión compartida | un inicio de sesión por proceso |
+| Inicio de sesión del navegador | uno por instancia | uno por instancia |
 | Control de escritura | `allow_writes` por alias | configuración por proceso |
 
-**La mayoría quiere A.** Ahí la seguridad de escritura ya está resuelta: deja `allow_writes` fuera del alias de producción y queda en solo lectura, y las escrituras a una instancia no activa tienen que pasar la compuerta `confirm_instance`. Además, solo A te da comparación entre instancias y un único inicio de sesión.
+**La mayoría quiere A.** Ahí la seguridad de escritura ya está resuelta: deja `allow_writes` fuera del alias de producción y queda en solo lectura, y las escrituras a una instancia no activa tienen que pasar la compuerta `confirm_instance`. Además, solo A te da comparación entre instancias.
 
-**Elige B únicamente cuando las conexiones tengan que verse separadas en la interfaz del cliente.** Los nombres de las herramientas llegan como `mcp_snow-prd_*`, así que una persona las distingue de un vistazo. El precio son tres inicios de sesión, ninguna comparación y tres copias de la configuración. Detalles: [Distinguir varias conexiones](#distinguir-varias-conexiones---server-name).
+**Elige B únicamente cuando las conexiones tengan que verse separadas en la interfaz del cliente.** Los nombres de las herramientas llegan como `mcp_snow-prd_*`, así que una persona las distingue de un vistazo. A cambio, no hay comparación y debes mantener tres copias de la configuración. Detalles: [Distinguir varias conexiones](#distinguir-varias-conexiones---server-name).
 
 ##### A. Perfiles
 
@@ -413,11 +416,12 @@ El comando de [Configuración](https://github.com/jshsakura/mfa-servicenow-mcp#s
 | `--browser-username` | `SERVICENOW_USERNAME` | - | Pre-rellena el nombre de usuario del formulario de inicio de sesión |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | Pre-rellena la contraseña del formulario de inicio de sesión |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | Ejecuta el navegador sin GUI |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | Tiempo de espera de inicio de sesión en segundos |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | Tiempo de espera de inicio de sesión en segundos |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | TTL de sesión en minutos |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Sobrescribe la ruta del perfil de Chromium. Rara vez es necesario; consulta la nota sobre el sandbox de abajo antes de establecerlo. |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | búsqueda de `sys_user` específica del usuario cuando se conoce un nombre de usuario, de lo contrario `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Carpeta base para las sesiones y los perfiles del navegador. Rara vez es necesaria; consulta la nota de abajo antes de definirla. |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | URL de página de inicio de sesión personalizada |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Usa Microsoft Edge (`msedge`) o Google Chrome (`chrome`) ya instalado en lugar del Chromium incluido, tanto para el inicio de sesión como para la ventana de depuración. Mientras esté definido no se descarga Chromium. Cada navegador tiene su propio perfil, así que tras cambiarlo habrá que iniciar sesión de nuevo. |
 
 #### Compartir el inicio de sesión entre hosts e instancias: cómo funciona realmente
 
@@ -428,14 +432,38 @@ Esa delimitación hace dos cosas por ti automáticamente, **sin configuración**
 - **Múltiples hosts comparten un inicio de sesión.** Claude Code y Codex en la misma máquina resuelven ambos a `~/.mfa_servicenow_mcp/`, así que el primero que inicie sesión escribe la sesión y el otro la reutiliza, sin un segundo aviso de MFA.
 - **Diferentes instancias / diferentes credenciales permanecen aisladas.** Cada instancia+usuario obtiene su propio archivo de perfil y de sesión, de modo que dev y test (o dos cuentas) nunca colisionan. Para múltiples instancias, configúralas en `SERVICENOW_INSTANCE_CONFIG` (JSON): cada alias obtiene su propia caché delimitada; **no** gestionas esto con una ruta de perfil.
 
-**No establezcas `SERVICENOW_BROWSER_USER_DATA_DIR` para "compartir" inicios de sesión.** Sobrescribe la ruta del perfil tal cual: la delimitación por instancia se omite, por lo que cada instancia que ejecutes se ve forzada a un único perfil de Chromium y sus cookies colisionan. El único uso legítimo es uno muy concreto: un host **en sandbox** (p. ej. Claude Desktop en macOS) que reasigna `HOME` a una ruta de contenedor, de modo que su `~/.mfa_servicenow_mcp/` ya no coincide con el del terminal. En ese caso de instancia única, apunta el host en sandbox a la ruta real del home:
+**No necesitas `SERVICENOW_BROWSER_USER_DATA_DIR` para compartir inicios de sesión.** Cambia la carpeta base donde se guardan estos archivos. Defínelo solo para un cliente **en sandbox** (p. ej. Claude Desktop en macOS) cuyo `HOME` sea distinto al del terminal, y apúntalo al home real:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-Si ejecutas más de una instancia, deja esto sin establecer y deja que la delimitación por instancia haga su trabajo.
+Dentro de esa carpeta los archivos siguen separados por instancia y usuario.
+
+### Inicio de sesión por la página SSO: `auth_type: "sso"`
+
+Usa `sso` cuando la instancia hace entrar a sus usuarios por la página "Login with SSO" (`login_locate_sso.do`) en lugar del formulario local. Si la página de inicio de sesión ya redirige sola a Okta, Entra ID u otro proveedor de identidad, deja `browser`.
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+En una configuración multi-instancia va en el alias: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. La ventana de inicio de sesión abre `login_locate_sso.do` de esa instancia.
+2. El servidor escribe el ID de usuario y pulsa Submit. El navegador de depuración hace lo mismo.
+3. Tú completas el inicio de sesión del proveedor de identidad (contraseña, MFA).
+
+| | `browser` | `sso` |
+|---|---|---|
+| Página que abre | la página de inicio de sesión de la instancia | `login_locate_sso.do` |
+| Datos que rellena | usuario y contraseña, si ambos están configurados | solo el usuario |
+| `password` | rellena el formulario | se ignora y no se escribe en ningún sitio |
+
+`sso` es autenticación por navegador con otra página de entrada: la sesión, su reutilización y las herramientas disponibles son las mismas que con `browser`. `SERVICENOW_BROWSER_LOGIN_URL` (o `login_url` en un alias) cambia la página. `servicenow-mcp setup` no ofrece `sso`: elige `browser` y cambia después `SERVICENOW_AUTH_TYPE` en la configuración generada.
 
 ### Autenticación Basic
 
@@ -517,6 +545,7 @@ Dos cosas son globales, una es por instancia:
 - **La superficie de herramientas es global**: se establece una vez con `MCP_TOOL_PACKAGE`. Solo una instancia está activa por proceso de servidor, por lo que no hay paquete de herramientas por instancia.
 - **El permiso de escritura es por instancia**: cada alias lleva `allow_writes`. Se aplica en el momento de la llamada contra la instancia activa: una herramienta de escritura puede cargarse pero aun así rechazarse si la instancia activa tiene `allow_writes: false`. Las escrituras son opt-in: omite `allow_writes` y la instancia será de solo lectura.
 - **Las credenciales son por instancia con respaldo global**: pon `username` / `password` / `api_key` (y `auth_type`) en un alias para sobrescribir; omítelas y el alias hereda los `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` / etc. globales. Así que si todas las instancias comparten un inicio de sesión, establécelo una vez globalmente y deja las entradas de alias sin credenciales.
+- **Instancias que entran por la página SSO**: usa `auth_type: "sso"` y solo `username`. Consulta la sección sobre el inicio de sesión por la página SSO.
 
 Otras reglas:
 
@@ -545,6 +574,8 @@ Para darle a una instancia su propio inicio de sesión en su lugar, añade los c
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
+En una instancia de solo lectura (`allow_writes: false`), la ventana de depuración puede hacer clic y escribir como lo haría una persona en esa pantalla, pero el usuario debe aprobarlo tres veces: tres llamadas separadas a `act_in_debug_window` o `inspect_debug_window` con `confirm_instance=<alias>`, cada una rechazada con la siguiente pregunta hasta la tercera. El permiso dura toda la sesión MCP (hasta reconectar con `/mcp` o cerrar la terminal) y cada llamada lo indica con `browser_writes_on`. Las escrituras por API siguen rechazadas.
+
 Usa `compare_instances` para comprobaciones de drift entre dev/test. Para promover MUCHOS registros (especialmente tablas de Service Portal / scoped), prefiere un Update Set (commit en el origen, retrieve + commit en el destino desde la UI) antes que escrituras cross-instance registro por registro; así evita los ACL por tabla/SP que sí bloquean una sola escritura de la Table API.
 
 Si una herramienta no está disponible en tu paquete actual, el servidor te indica qué paquete la incluye.
@@ -560,7 +591,7 @@ Para la referencia completa (todos los paquetes, detalles de herencia, sintaxis 
 | Flag | Variable de entorno | Predeterminado | Descripción |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *requerido* | URL de la instancia de ServiceNow |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | Modo de autenticación: `basic`, `oauth`, `api_key`, `browser`, `sso` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | Modo de autenticación: `basic`, `oauth`, `api_key`, `browser`, `sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | Paquete de herramientas a cargar |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | Nombre del servidor MCP anunciado al cliente |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | Transporte MCP: `stdio` o `http` |
@@ -663,7 +694,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 Por eso los comandos de actualización de arriba ejecutan `playwright install chromium` cada vez.
 
-> **Por qué ya no auto-instalamos Chromium dentro del servidor MCP:** esa descarga solía ejecutarse durante la primera llamada a una herramienta. En una conexión lenta, el subproceso sobrevivía al plazo del handshake del host y el cliente reportaba "connection closed". v1.13.1 cambió esto: el servidor MCP ahora solo *avisa* si falta Chromium. Instálalo por adelantado (fuera de banda, sin temporizador de handshake).
+> **Qué hace el servidor si falta Chromium:** arranca igualmente y descarga en segundo plano la versión que corresponde, así que el handshake de MCP nunca se retrasa. Hasta que termina, el inicio de sesión por navegador falla con un mensaje que lo explica. Instalarlo por adelantado evita la espera. Desactiva la descarga con `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
 
 ---
 
@@ -682,15 +713,19 @@ Esta política se aplica independientemente del paquete de herramientas seleccio
 
 Más allá de la compuerta de confirmación, cada escritura pasa por guardas deterministas que bloquean escrituras inseguras *antes* de que lleguen a ServiceNow. Las comprobaciones de edición concurrente y de creación duplicada se ejecutan **después** de la compuerta de confirmación, por lo que una escritura no confirmada nunca toca la red. Cada guarda falla **en abierto** ante una pre-lectura denegada/fallida; nunca bloquea una escritura legítima solo porque no pudo mirar primero. La intención es simple: **nunca deberías poder pisar silenciosamente el cambio de un compañero**: si otra persona tocó el registro, la escritura se detiene y te lo dice, en lugar de sobrescribir y seguir adelante.
 
+> **Si no se puede comprobar:** cuando la lectura previa falla por un error de red o una ACL, por defecto la escritura continúa, así que una edición concurrente puede pasar sin detectarse. Define `SERVICENOW_WRITE_GUARDS_FAIL=closed` para rechazar las escrituras que no se pudieron comprobar. Una escritura con `base_mod_count` se rechaza siempre que no se pueda comprobar, sea cual sea este ajuste.
+
 | Guarda | Protege contra | Anulación / interruptor |
 |---|---|---|
-| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
+| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
 | Drift de push de fuente (ancla en vivo + HOLD de update-set) | Volver a empujar la fuente editada con `update_remote_from_local` añade dos comprobaciones que la ventana de tiempo no puede captar: una comparación **independiente del tiempo** del `sys_updated_on` actual del remoto contra el valor registrado en la descarga (capta una sobrescritura horas o **días** después), y una comprobación en vivo de que el registro esté **retenido en el update set sin confirmar de otro usuario**. | `force=true` para empujar más allá de un drift detectado |
 | Creación duplicada (G9) | Crear silenciosamente un segundo registro con un nombre que ya existe, en tablas que ServiceNow no hace únicas (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pasa `allow_duplicate='true'` para crear de todos modos |
-| Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante la sesión; nunca para `Default`) |
+| Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. Elegir un set con `manage_session_context(action='set_update_set')` cuenta como respuesta. Una herramienta que acepta `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) registra solo esa llamada en el set indicado y devuelve la sesión a su aplicación y set anteriores. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante 12 horas, también tras reconectar; nunca para `Default`), o `update_set='<set>'` en la escritura |
 | Escritura cruda de Flow Designer (G6) | `sn_write` cruda a tablas `sys_hub_*` que corrompen los snapshots de flujo; fuerza `manage_flow_designer`. | - |
 | Clase de publicación (G7) | Publicación/commit/push accidental; necesita un segundo `confirm_publish='approve'`. | - |
 | Push entre instancias | Empujar fuente local descargada de la instancia A hacia la instancia B (origen leído de `_settings.json` / `_manifest.json`). | vuelve a descargar desde la instancia correcta |
+
+> **Reintentar sin esperar:** volver a leer el registro no cierra por sí solo la ventana de 10 minutos. Lee `sys_mod_count` junto con los campos que vas a cambiar y pasa ese entero como `base_mod_count` en la escritura. Se comprueba justo antes de escribir: si coincide, se escribe; si cambió o no se puede comprobar, se rechaza. Es una comprobación previa, no un bloqueo atómico.
 
 Deshabilita toda la capa con `SERVICENOW_WRITE_GUARDS=off`. En modo multi-instancia, cada respuesta de escritura también lleva un campo `instance_target` (y las lecturas enrutadas a otro lugar un `instance_source`) para que la instancia que recibió una llamada sea siempre visible.
 
@@ -732,10 +767,11 @@ El servidor incluye varias capas de optimización de rendimiento para minimizar 
 ### Red
 
 - **TLS de nivel navegador por defecto**: La capa HTTP se enruta a través de `curl_cffi` con un perfil de impersonación de Chrome (`chrome120` por defecto), por lo que el handshake TLS es byte a byte como el de un navegador real, así que las instancias detrás de Cloudflare/Akamai o detección de bots JA3 que rechazan el `requests` estándar de Python funcionan sin configuración adicional. Desactívalo con `SERVICENOW_TLS_IMPERSONATE=off`.
+- **Sesión activa (autenticación por navegador)**: mientras trabajas, envía una petición ligera cada 5 minutos para que ServiceNow no cierre la sesión por inactividad. Nunca abre un navegador y se detiene tras 6 horas sin actividad real. Se desactiva con `SERVICENOW_SESSION_KEEPALIVE=off` y se ajusta con `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S` (300 s por defecto, mínimo 60) y `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S` (21600 s por defecto).
 - **Pooling de sesión HTTP**: Sesión persistente con keep-alive de TCP y compresión gzip/deflate (60-80% de reducción de payload en JSON grandes). La ruta de opt-out con `requests` estándar monta un `HTTPAdapter` de 20 conexiones.
 - **Paginación paralela**: `sn_query_all` obtiene la primera página secuencialmente para el recuento total, luego recupera las páginas restantes de forma concurrente vía `ThreadPoolExecutor` (hasta 4 workers).
 - **Conexión persistente del navegador de depuración**: la ventana compartida se controla desde un único hilo de trabajo de larga vida que posee el driver de Playwright y una conexión CDP por endpoint, en lugar de lanzar un subproceso del driver y un websocket nuevo en cada llamada. Medido contra un Chromium real: ~2 ms por llamada en caliente frente a ~750 ms del modelo anterior. La conexión en caché se revalida contra el propio endpoint DevTools de la ventana antes de cada reutilización: una ventana cerrada se reconecta en vez de responder desde un handle obsoleto.
-- **Una ventana de depuración por terminal**: cada proceso MCP (uno por terminal) reserva su propio número de ventana al usarla por primera vez, hasta cuatro, y cada ventana tiene su propio perfil de navegador, así que dos terminales pueden suplantar a dos usuarios distintos a la vez (solicitante en una, aprobador en la otra). La ventana 1 conserva el perfil existente y su dispositivo MFA recordado; desde la segunda ventana la insignia muestra `MCP DEBUG 2`. Al terminar una terminal, su ventana solo se cierra si no tiene una sesión iniciada; una ventana con sesión (que pudo costar un MFA) queda abierta para que la reutilice la siguiente terminal, y el recolector de inactivas solo la cierra tras cuatro horas sin uso (una ventana sin sesión, tras 30 minutos). Una ventana que tiene una terminal en ejecución nunca se cierra automáticamente; con las cuatro ocupadas, una quinta terminal comparte la ventana 1 y lo avisa.
+- **Ventanas de depuración, sin límite**: cada ventana tiene su propio perfil de navegador y su propia sesión. Una terminal reserva un número de ventana al usarla por primera vez; para trabajar con varios usuarios a la vez (solicitante y aprobador, por ejemplo), pasa `window=<n>` en cada llamada. Cada ventana ocupa unos 550MB. La ventana 1 conserva el perfil existente y su dispositivo MFA recordado; desde la segunda, la insignia muestra `MCP DEBUG 2`. Al terminar una terminal se cierra su ventana si no tiene sesión iniciada; si la tiene, queda abierta para la siguiente terminal y se cierra tras una hora sin uso (30 minutos si no hay sesión).
 - **Tamaño de página dinámico**: Cuando los registros restantes caben en una sola página (<=100), el tamaño de página se amplía para evitar viajes de ida y vuelta extra.
 - **API Batch**: `sn_batch` combina múltiples sub-solicitudes REST en un único POST a `/api/now/batch`, con fragmentación automática en el límite de 150 solicitudes.
 - **Consultas M2M fragmentadas en paralelo**: Las búsquedas M2M de widget-a-provider divididas en fragmentos de 100 IDs se ejecutan de forma concurrente en lugar de secuencial.
@@ -778,13 +814,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **Cómo funciona:** la primera descarga registra el `sys_updated_on` de cada registro en
-  `_sync_meta.json`. En una ejecución incremental, cada familia de fuentes consulta
-  `sys_updated_on >= <latest seen>` (marcas de tiempo del lado del servidor, sin desfase de reloj), vuelve a descargar
-  solo esos registros y deja intactos los archivos locales sin cambios.
-- **Eliminaciones:** los deltas de marca de tiempo no pueden ver registros eliminados. Añade `reconcile_deletions=True`
-  para listar los registros presentes localmente pero ausentes en la instancia, reportados como advertencias bajo
-  `deletion_candidates`, **nunca eliminados automáticamente**.
+- **Cómo detecta los cambios:** primero lee de la instancia una lista ligera (`sys_id`, `sys_updated_on`, `sys_mod_count`) y compara cada registro con su entrada en `_sync_meta.json`. Descarga los que difieren y aquellos cuyo archivo local falta o se ha editado; el resto no se toca.
+- **Eliminaciones:** solo cuando se confirma que la lista se leyó completa, se borra la copia local de los registros que el servidor eliminó, salvo que la hayas editado. `reconcile_deletions=True` además enumera en `deletion_candidates` los registros que solo existen en local.
 - **Primera ejecución / sin datos previos:** recurre automáticamente a una descarga completa.
 - Ejecuta una descarga completa (no incremental) periódicamente para mantenerte plenamente sincronizado.
 
@@ -813,7 +844,7 @@ La descarga es la fuente de verdad para el análisis sin conexión, así que est
 | `_execution_order.json` | Secuencia de ejecución de BR/CS/ACL por tabla con números de orden |
 | `_domain_knowledge.md` | Perfil de app autogenerado: mapas de tablas, scripts hub, advertencias |
 | `_schema/*.json` | Definiciones de campos para cada tabla referenciada |
-| `_sync_meta.json` | Marca de agua de `sys_updated_on` por familia que impulsa la sincronización incremental |
+| `_sync_meta.json` | Estado de cada registro al descargarlo (`sys_updated_on`, `sys_mod_count`, hash del contenido); la sincronización incremental y las comprobaciones de push lo usan como referencia |
 
 ### Herramientas individuales de descarga
 
@@ -884,9 +915,9 @@ El instalador descarga los archivos de skill del directorio `skills/` de este re
 
 | Categoría | Skills | Propósito |
 |----------|--------|---------|
-| `analyze/` | 1 | **auditoría de fuentes locales**: referencias cruzadas, código muerto, orden de ejecución, informe HTML |
-| `explore/` | 1 | **trazado de disparadores de flujo**: qué workflows/flujos se activan cuando cambia una tabla |
-| `manage/` | 2 | **descarga de fuentes de app**, **sincronización local** (diff → push con detección de conflictos) |
+| `analyze/` | 3 | **auditoría de fuentes locales**, **verificación de condiciones de consulta**, **preguntas sobre datos y cambios masivos** |
+| `explore/` | 3 | **qué se ejecuta cuando cambia una tabla**, **historial de un registro**, **mapa de tablas de activos / CMDB / ITOM** |
+| `manage/` | 4 | **descarga de fuentes de app**, **sincronización local** (diff y push con detección de conflictos), **creación en Flow Designer**, **evidencias de pruebas de UI** |
 
 ### Metadatos de skill
 

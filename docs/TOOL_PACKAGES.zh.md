@@ -90,11 +90,10 @@ servicenow-mcp --tool-package standard --instance-url ...
 如果你调用了一个在当前包中未激活的工具，服务器会返回一条清晰的错误：
 
 ```
-Tool 'manage_widget' is not available in package 'standard'.
-Enable package 'portal_developer' or higher to use this tool.
+Tool 'manage_portal_component' is not available in the current package 'standard'. This tool is available in: ['portal_developer', 'platform_developer', 'portal_design', 'full']. Switch by setting MCP_TOOL_PACKAGE environment variable. Alternatively, use sn_query for basic read operations.
 ```
 
-没有静默失败，LLM 确切知道该请求哪个包。
+消息会列出包含该工具的所有包，因此 LLM 知道应当请求哪一个。
 
 ---
 

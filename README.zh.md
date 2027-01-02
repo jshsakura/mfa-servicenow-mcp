@@ -177,7 +177,6 @@ SERVICENOW_AUTH_TYPE = "browser"
 - **生产环境默认受保护**：没有给 `allow_writes` 的 alias 是只读的。上面例子里的 `prod` 根本写不进去。
 - **无需重启即可查询另一个实例**：给读取类工具传 `instance` 即可，例如 `sn_query(instance="prod", ...)`。
 - **跨实例比较**：用 `compare_instances` 直接对照 dev 和 prod 上的同一个组件。
-- **只登录一次**：浏览器会话在各 alias 之间共享。
 
 完整规则（写入路由、防护门、`${ENV}` 引用）见[多个实例：两种方式](#配置档-vs-多进程)。只有当你必须在客户端界面上把连接从视觉上分开时，才去看那里的 **B. 多进程**。
 
@@ -195,11 +194,11 @@ TLS 检查代理（Zscaler 之类）和被封锁的 PyPI 访问各有对应的�
 - 面向 MFA/SSO 环境（Okta、Entra ID、SAML、MFA）的**浏览器认证**
 - **4 种认证模式**：Browser、Basic、OAuth、API Key
 - **83 个已注册工具**，含 **6 个活动工具包配置**外加禁用的 `none`：从最简只读到广泛的捆绑式 CRUD
-- **4 个工作流技能**，带安全门、子代理委派和经过验证的流水线
+- **10 个工作流技能**，带安全门、子代理委派和经过验证的流水线
 - **可流式 HTTP 传输**：保留 stdio 作为默认值，或为支持 HTTP 的客户端和桥接器暴露 `/mcp`
 - **本地源代码审计**，带 HTML 报告、交叉引用图、死代码检测和自动生成的领域知识
 - **磁盘上的权威关系图**：`_graph.json`（widget→Angular Provider，来自实时 M2M）和 `_page_graph.json`（page→widget，来自 `sp_instance`）让 LLM 可以离线回答依赖问题，而无需重新查询实例
-- **增量同步**（`incremental=True`）：仅重新下载自上次同步以来更改的记录（`sys_updated_on` 水位线），类似 `git pull`；`reconcile_deletions=True` 会标记在实例上已删除的记录
+- **增量同步**（`incremental=True`）：仅重新下载自上次同步以来更改的记录（逐条与服务器核对），类似 `git pull`；`reconcile_deletions=True` 会标记在实例上已删除的记录
 - `download_app_sources` 中的**跨作用域依赖自动解析**：拉取应用引用的全局作用域 Script Includes、Widgets、Angular Providers 和 UI Macros，使本地包自成一体，便于分析
 - **附件下载**（`download_attachment`）：将附件保存到本地并返回 `saved_path`；成功下载的小文件还会附带一个短期有效的 MCP `ResourceLink`，使隔离客户端只在需要时将文件作为 binary resource 获取，而不会把 base64 放入初始 LLM 上下文
 - **无样板代码的 Excel**（`manage_workbook`）：列出工作表、读取行、正则检索台账；只需给出数据规格，表头/边框/换行等样式由服务端套用并生成工作表；公司模板则在**副本上**填值并嵌入截图。为验收确认书与交接文档而建，模板本身是输入，绝不会被写入
@@ -211,6 +210,10 @@ TLS 检查代理（Zscaler 之类）和被封锁的 PyPI 访问各有对应的�
 - 开发者生产力工具：活动跟踪、未提交更改、依赖映射、每日摘要
 - 全面覆盖核心 ServiceNow 工件表（见[支持的表](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables)）
 - 带自动打标签、PyPI 发布和 Docker 多平台构建的 CI/CD
+
+#### 在隔离环境中传递附件
+
+`download_attachment` 总是先将文件保存到磁盘。本地代理和共享卷的容器直接读取 `saved_path` 即可。10 MiB 以内的文件还会返回 MCP `ResourceLink`，远程客户端可在 15 分钟内调用 `resources/read`，以二进制形式获取同一文件。首次响应不包含文件的 base64。可通过 `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB` 调整上限，最大为 25 MiB。链接仅在签发它的服务器进程中有效，重启后失效。超过上限的文件仍会正常下载，响应中会包含 `saved_path` 以及未提供链接的原因。
 
 ### 支持的 ServiceNow 表
 
@@ -335,12 +338,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | 客户端看到的连接 | 1 个 | 3 个 |
 | 如何选择实例 | 每次调用传 `instance="test"` | 固定绑定到该进程 |
 | 跨实例比较 | **可用**（`compare_instances`） | 做不到，进程之间互不知情 |
-| 浏览器登录 | 共享一次会话 | 每个进程各登录一次 |
+| 浏览器登录 | 每个实例登录一次 | 每个实例登录一次 |
 | 写入控制 | 逐别名的 `allow_writes` | 逐进程的配置 |
 
-**大多数人想要的是 A。** 写入安全在那边已经解决了，不给 prod 别名设 `allow_writes`，它就是只读的；而写入非活动实例还必须过 `confirm_instance` 这道门。除此之外，只有 A 才能做跨实例比较，并且只需登录一次。
+**大多数人想要的是 A。** 写入安全在那边已经解决了，不给 prod 别名设 `allow_writes`，它就是只读的；而写入非活动实例还必须过 `confirm_instance` 这道门。除此之外，只有 A 才能做跨实例比较。
 
-**只有当这些连接需要在客户端界面里明显分开时，才选 B。** 那样工具名会显示为 `mcp_snow-prd_*`，人一眼就能分辨。代价是三次登录、无法比较，以及三份配置。详见[区分多个连接](#区分多个连接--server-name)。
+**只有当这些连接需要在客户端界面里明显分开时，才选 B。** 那样工具名会显示为 `mcp_snow-prd_*`，人一眼就能分辨。代价是无法比较，并且要维护三份配置。详见[区分多个连接](#区分多个连接--server-name)。
 
 ##### A. 配置档
 
@@ -413,11 +416,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | `--browser-username` | `SERVICENOW_USERNAME` | - | 预填充登录表单用户名 |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | 预填充登录表单密码 |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | 无 GUI 运行浏览器 |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | 登录超时（秒） |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | 登录超时（秒） |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | 会话 TTL（分钟） |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 覆盖 Chromium 配置文件路径。很少需要，设置前请参阅下面的沙箱说明。 |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | 当用户名已知时进行用户特定的 `sys_user` 查找，否则为 `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 会话验证端点（避免在非管理员会话上出现 401） |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 保存会话和浏览器配置文件的基础文件夹。很少需要，设置前请参阅下面的说明。 |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 会话验证端点（避免在非管理员会话上出现 401） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | 自定义登录页面 URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 登录和调试窗口使用已安装的 Microsoft Edge（`msedge`）或 Google Chrome（`chrome`），而不是内置的 Chromium。设置后不会下载 Chromium。每个浏览器使用各自的配置文件，因此切换后首次需要重新登录。 |
 
 #### 跨主机和跨实例的登录共享：它实际如何工作
 
@@ -428,14 +432,38 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 - **多个主机共享一次登录。** 同一台机器上的 Claude Code 和 Codex 都解析到 `~/.mfa_servicenow_mcp/`，因此谁先登录谁就写入会话，另一个则复用它，不会有第二次 MFA 提示。
 - **不同实例 / 不同凭据保持隔离。** 每个实例+用户都获得自己的配置文件和会话文件，因此 dev 和 test（或两个账户）永不冲突。对于多个实例，在 `SERVICENOW_INSTANCE_CONFIG`（JSON）中配置它们，每个别名都获得自己的作用域缓存；你**不**用配置文件路径来管理这一点。
 
-**不要为了"共享"登录而设置 `SERVICENOW_BROWSER_USER_DATA_DIR`。** 它会原样覆盖配置文件路径，按实例的作用域划分被绕过，因此你运行的每个实例都被强制进入一个 Chromium 配置文件，它们的 cookies 会冲突。唯一合理的用途是一个狭窄的场景：一个**沙箱化的**主机（例如 macOS 上的 Claude Desktop）将 `HOME` 重映射到容器路径，因此它的 `~/.mfa_servicenow_mcp/` 不再与终端的相匹配。在这种单实例情形下，将沙箱化的主机指向真实的 home 路径：
+**共享登录不需要设置 `SERVICENOW_BROWSER_USER_DATA_DIR`。** 它改变的是存放上述文件的基础文件夹。只有当**沙箱化的**客户端（例如 macOS 上的 Claude Desktop）的 `HOME` 与终端不同时，才需要将其指向真实的主目录：
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-如果你运行多个实例，请将其保持未设置，让按实例的作用域划分发挥作用。
+该文件夹内的文件仍按实例和用户分开保存。
+
+### 通过 SSO 页面登录：`auth_type: "sso"`
+
+如果实例要求用户从“Login with SSO”页面（`login_locate_sso.do`）登录，而不是使用本地登录表单，请使用 `sso`。如果登录页面会自动跳转到 Okta、Entra ID 等身份提供商，保持 `browser` 即可。
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+在多实例配置中，写在对应的别名上：`"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. 登录窗口打开该实例的 `login_locate_sso.do`。
+2. 服务器填入用户 ID 并点击 Submit。调试浏览器的行为相同。
+3. 之后在身份提供商页面上的登录（密码、MFA）由您自己完成。
+
+| | `browser` | `sso` |
+|---|---|---|
+| 打开的页面 | 实例的登录页面 | `login_locate_sso.do` |
+| 自动填写 | 用户名和密码（两者都已设置时） | 仅用户名 |
+| `password` | 预填到表单 | 忽略，不会填写到任何地方 |
+
+`sso` 仍是浏览器认证，只是入口页面不同：会话的保持与复用、可用的工具都与 `browser` 相同。如需更换页面，请设置 `SERVICENOW_BROWSER_LOGIN_URL`（别名中为 `login_url`）。`servicenow-mcp setup` 菜单中没有 `sso`：请先选择 `browser`，再修改生成配置中的 `SERVICENOW_AUTH_TYPE`。
 
 ### 基本认证（Basic Auth）
 
@@ -517,6 +545,7 @@ python -m servicenow_mcp \
 - **工具面是全局的**：用 `MCP_TOOL_PACKAGE` 设置一次。每个服务器进程任何时候只有一个实例处于活动状态，因此不存在逐实例的工具包。
 - **写入权限是逐实例的**：每个别名携带 `allow_writes`。它在调用时针对活动实例强制执行：写入工具可以被加载，但如果活动实例的 `allow_writes: false`，它仍会被拒绝。写入是选择性启用的：省略 `allow_writes`，该实例即为只读。
 - **凭据是逐实例的，带全局回退**：在某个别名上放置 `username` / `password` / `api_key`（以及 `auth_type`）以覆盖；省略它们则该别名继承全局的 `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` 等。因此如果每个实例共享一次登录，只需全局设置一次，并让别名条目保持无凭据。
+- **通过 SSO 页面登录的实例**只需写 `auth_type: "sso"` 和 `username`，详见“通过 SSO 页面登录”一节。
 
 其他规则：
 
@@ -545,6 +574,8 @@ export SERVICENOW_INSTANCE_CONFIG='{
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
+在只读实例（`allow_writes: false`）上，调试窗口仍可像用户亲自操作一样点击和输入，但需要用户确认三次：分三次调用 `act_in_debug_window` 或 `inspect_debug_window`，每次都带上 `confirm_instance=<alias>`；第三次之前都会被拒绝并显示下一个问题。开启后在该 MCP 会话期间有效（直到用 `/mcp` 重新连接或终端关闭），每次调用都会返回 `browser_writes_on`。API 写入始终会被拒绝。
+
 使用 `compare_instances` 进行 dev/test 漂移检查。对于**批量**记录的推广（尤其是 Service Portal / scoped 表），相比逐记录的跨实例写入，更推荐使用 Update Set（在源实例 commit，在目标 UI 中 retrieve + commit）：它可以绕过单次 Table-API 写入会碰到的 per-table/SP ACL。
 
 如果某个工具在你当前的工具包中不可用，服务器会告诉你哪个工具包包含它。
@@ -560,7 +591,7 @@ export SERVICENOW_INSTANCE_CONFIG='{
 | 标志 | 环境变量 | 默认 | 说明 |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *必需* | ServiceNow 实例 URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | 认证模式：`basic`、`oauth`、`api_key`、`browser` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | 认证模式：`basic`、`oauth`、`api_key`、`browser`、`sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | 要加载的工具包 |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | 向客户端声明的 MCP 服务器名称 |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP 传输：`stdio` 或 `http` |
@@ -663,7 +694,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 这正是上面的升级命令每次都要跑 `playwright install chromium` 的原因。
 
-> **我们为何不再在 MCP 服务器内部自动安装 Chromium：** 那个下载过去会在首次工具调用期间运行。在慢速连接上，子进程的存活时间超过了主机的握手截止时间，客户端便报告"connection closed"。v1.13.1 改变了这一点：MCP 服务器现在仅在缺少 Chromium 时*警告*。请提前（带外执行，无握手计时器）安装它。
+> **缺少 Chromium 时服务器的行为：** 服务器照常启动，并在后台下载匹配的版本，因此不会拖慢 MCP 握手。下载完成前，浏览器登录会失败并说明原因。提前安装可以避免等待。如需关闭自动下载，请设置 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`。
 
 ---
 
@@ -682,15 +713,19 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 在确认门之外，每次写入都会经过确定性的防护，这些防护会在写入到达 ServiceNow *之前*阻止不安全的写入。并发编辑和重复创建检查在确认门**之后**运行，因此未确认的写入永远不会接触网络。每个防护在被拒绝/失败的预读上都会**保守失败（fail open）**：它绝不会仅仅因为无法先查看就阻止一次合法的写入。意图很简单：**你应该永远无法悄无声息地覆盖队友的更改**。如果其他人触碰过该记录，写入会停止并告知你，而不是覆盖后继续往前。
 
+> **无法核对时：** 如果因网络错误或 ACL 无法预先读取，默认会继续写入，因此可能检测不到并发编辑。如需拒绝无法核对的写入，请设置 `SERVICENOW_WRITE_GUARDS_FAIL=closed`。指定了 `base_mod_count` 的写入不受此设置影响，无法核对时一律拒绝。
+
 | 防护 | 防范的对象 | 覆盖 / 开关 |
 |---|---|---|
-| 并发编辑 (G3/G8) | 盲目覆盖**另一个用户**在过去 10 分钟内编辑过的记录。覆盖 `sn_write`、`manage_portal_component` 以及 `manage_*` 更新工具，包括 `manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout` 和 `manage_widget_dependency`。由对 `sys_updated_by`/`sys_updated_on` 的**实时远程读取**决定，绝非本地副本。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`；时间窗口通过 `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN`（默认 `10`） |
+| 并发编辑 (G3/G8) | 盲目覆盖**另一个用户**在过去 10 分钟内编辑过的记录。覆盖 `sn_write`、`manage_portal_component` 以及 `manage_*` 更新工具，包括 `manage_script_include`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout` 和 `manage_widget_dependency`。由对 `sys_updated_by`/`sys_updated_on` 的**实时远程读取**决定，绝非本地副本。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`；时间窗口通过 `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN`（默认 `10`） |
 | 源码推送漂移（实时锚点 + update-set HOLD） | 用 `update_remote_from_local` 将编辑后的源码推回会增加两项时间窗口无法捕捉的检查：一项是将远程当前的 `sys_updated_on` 与下载时记录的值进行**与时间无关**的比较（捕捉数小时甚至**数天**之后的覆盖），以及一项对该记录是否被**保留在另一个用户未提交的 update set 中**的实时检查。 | 用 `force=true` 推送越过已检测到的漂移 |
 | 重复创建 (G9) | 在 ServiceNow 不强制唯一的表（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）上，悄无声息地创建第二条同名记录。 | 传入 `allow_duplicate='true'` 以仍然创建 |
-| 更新集确认 (G11) | 向本会话中无人选择的更新集（`Default`、上一个任务的集、被其他会话切换的集）写入配置。每个集的首次写入**只停一次**并询问：显示当前集、你进行中的集和最近的集名称，并给出继续 / 切换 / 新建三种调用。仅限浏览器认证；数据记录类工具不受影响。 | `confirm_update_set='<集名称>'`（会话内按集记住，`Default` 不记住） |
+| 更新集确认 (G11) | 向本会话中无人选择的更新集（`Default`、上一个任务的集、被其他会话切换的集）写入配置。每个集的首次写入**只停一次**并询问：显示当前集、你进行中的集和最近的集名称，并给出继续 / 切换 / 新建三种调用。仅限浏览器认证；数据记录类工具不受影响。通过 `manage_session_context(action='set_update_set')` 选择的集视为已确认。接受 `update_set` 的工具（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）只把该次调用记录到指定的集，然后恢复会话原来的应用和集。 | `confirm_update_set='<集名称>'`（按集记住 12 小时，重新连接后仍有效；`Default` 不记住），或在写入时传入 `update_set='<集>'` |
 | Flow Designer 原始写入 (G6) | 对会破坏 flow 快照的 `sys_hub_*` 表进行原始 `sn_write`：强制使用 `manage_flow_designer`。 | - |
 | 发布类 (G7) | 意外的发布/提交/推送，需要第二次 `confirm_publish='approve'`。 | - |
 | 跨实例推送 | 将从实例 A 下载的本地源码推送到实例 B（来源从 `_settings.json` / `_manifest.json` 读取）。 | 从正确的实例重新下载 |
+
+> **无需等待即可重试：** 仅重新读取记录并不会解除 10 分钟的时间窗口。请在读取要修改的字段时一并读取 `sys_mod_count`，并在写入时将该整数作为 `base_mod_count` 传入。写入前会再次核对：数值一致则写入，不一致或无法核对则拒绝。这是写入前的检查，不是原子锁。
 
 用 `SERVICENOW_WRITE_GUARDS=off` 禁用整个层。在多实例模式下，每个写入响应还携带一个 `instance_target` 字段（路由到别处的读取则携带 `instance_source`），因此调用命中的实例始终可见。
 
@@ -732,10 +767,11 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 ### 网络
 
 - **默认浏览器级 TLS**：HTTP 层通过带 Chrome 伪装配置（默认 `chrome120`）的 `curl_cffi` 路由，因此 TLS 握手与真实浏览器逐字节一致，位于 Cloudflare/Akamai 后面或拒绝原生 Python `requests` 的 JA3 机器人检测的实例，无需额外配置即可工作。用 `SERVICENOW_TLS_IMPERSONATE=off` 退出。
+- **保持会话（浏览器认证）**：工作期间每 5 分钟发送一次轻量请求，避免 ServiceNow 因空闲超时而断开会话。它不会打开浏览器，连续 6 小时没有实际操作时会停止。可用 `SERVICENOW_SESSION_KEEPALIVE=off` 关闭，并通过 `SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S`（默认 300 秒，最小 60 秒）和 `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S`（默认 21600 秒）调整。
 - **HTTP 会话池化**：带 TCP keep-alive 和 gzip/deflate 压缩的持久会话（大型 JSON 负载减少 60-80%）。原生 `requests` 退出路径会挂载一个 20 连接的 `HTTPAdapter`。
 - **并行分页**：`sn_query_all` 顺序获取第一页以得到总数，然后通过 `ThreadPoolExecutor`（最多 4 个工作线程）并发检索剩余页。
 - **调试浏览器常驻连接**：共享调试窗口不再在每次工具调用时派生驱动子进程和新建 WebSocket，而是由一个持有 Playwright 驱动与按端点缓存的 CDP 连接的长生命周期工作线程驱动。在真实 Chromium 上实测：热调用约 2ms，旧的每次调用模式约 750ms。缓存连接在每次复用前都会向窗口自身的 DevTools 端点校验，因此窗口被关闭后会重新连接，而不是用陈旧句柄作答。
-- **每个终端一个调试窗口**：每个 MCP 进程（每个终端一个）首次使用时领取一个窗口编号（最多 4 个），每个窗口有独立的浏览器配置文件，因此两个终端可以同时模拟两个不同的用户（一个申请人，一个审批人）。窗口 1 沿用现有配置文件和已记住的 MFA 设备；从第二个窗口起徽标显示 `MCP DEBUG 2` 这样的编号。终端结束时，只有没有已登录会话的窗口会被关闭；已登录的窗口（其会话可能经过了 MFA）会保留给下一个终端复用，若无人使用，空闲回收在 4 小时后才关闭它（没有会话的窗口为 30 分钟）。运行中的终端所持有的窗口不会被自动回收；四个都被占用时，第五个终端会共享窗口 1 并提示这一点。
+- **调试窗口（数量不限）**：每个窗口都有独立的浏览器配置文件和会话。终端首次使用时领取一个窗口编号。如需同时使用多个用户（例如申请人和审批人），请在每次调用时传入 `window=<n>`。每个窗口约占 550MB。窗口 1 沿用现有配置文件和已记住的 MFA 设备；从第二个窗口起，徽标会显示 `MCP DEBUG 2` 这样的编号。终端结束时，未登录的窗口会关闭，已登录的窗口会保留给下一个终端；无人使用时在 1 小时后关闭（未登录的窗口为 30 分钟）。
 - **动态页大小**：当剩余记录能容纳在单页内（<=100）时，页大小会被扩大以避免额外的往返。
 - **批量 API**：`sn_batch` 将多个 REST 子请求合并到单次 `/api/now/batch` POST 中，并在 150 请求上限处自动分块。
 - **并行分块 M2M 查询**：拆分为 100-ID 块的 widget-to-provider M2M 查找会并发执行，而非顺序执行。
@@ -777,13 +813,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **工作原理：** 首次下载会将每条记录的 `sys_updated_on` 记入
-  `_sync_meta.json`。在增量运行时，每个源码族都查询
-  `sys_updated_on >= <latest seen>`（服务器端时间戳，无时钟偏差），仅重新下载
-  那些记录，并保持未更改的本地文件不动。
-- **删除：** 时间戳增量看不到已删除的记录。添加 `reconcile_deletions=True`
-  以列出本地存在但在实例上已消失的记录，它们作为警告报告在
-  `deletion_candidates` 下，**绝不自动删除**。
+- **如何发现更改：** 先从服务器读取只含 `sys_id`、`sys_updated_on`、`sys_mod_count` 的轻量列表，再逐条与 `_sync_meta.json` 中的记录比较。数值不同、本地文件缺失或被修改过的记录会重新获取，其余保持不变。
+- **删除：** 只有确认列表已完整读取时，才会删除服务器上已不存在的记录的本地副本；您编辑过的文件会保留。加上 `reconcile_deletions=True` 会在 `deletion_candidates` 中列出仅存在于本地的记录。
 - **首次运行 / 无先前数据：** 自动回退到完整下载。
 - 定期运行一次完整（非增量）下载以保持完全同步。
 
@@ -812,7 +843,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 | `_execution_order.json` | 带顺序号的逐表 BR/CS/ACL 执行序列 |
 | `_domain_knowledge.md` | 自动生成的应用画像：表映射、hub 脚本、警告 |
 | `_schema/*.json` | 每个被引用表的字段定义 |
-| `_sync_meta.json` | 驱动增量同步的逐族 `sys_updated_on` 水位线 |
+| `_sync_meta.json` | 下载时每条记录的状态（`sys_updated_on`、`sys_mod_count`、内容哈希），供增量同步和推送检查比较 |
 
 ### 单独的下载工具
 
@@ -883,9 +914,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 | 分类 | 技能数 | 用途 |
 |----------|--------|---------|
-| `analyze/` | 1 | **本地源代码审计**：交叉引用、死代码、执行顺序、HTML 报告 |
-| `explore/` | 1 | **flow 触发器追踪**：当某个表发生更改时哪些 workflow/flow 会触发 |
-| `manage/` | 2 | **应用源码下载**、**本地同步**（diff → 推送，带冲突检测） |
+| `analyze/` | 3 | **本地源代码审计**、**查询条件验证**、**数据查询与批量更改** |
+| `explore/` | 3 | **追踪表更改时运行的逻辑**、**还原单条记录的历史**、**资产 / CMDB / ITOM 表地图** |
+| `manage/` | 4 | **应用源码下载**、**本地同步**（diff 与冲突检测后推送）、**Flow Designer 构建**、**UI 测试证据** |
 
 ### 技能元数据
 

@@ -133,7 +133,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">手动 · 安装 + 配置</span>
       <h2 class="section-title">先安装，再添加到客户端配置</h2>
       <div class="section-desc">
-        更喜欢用终端？安装 uv + Chromium，然后将服务器添加到你的 MCP 客户端配置文件（片段见下）。无需安装命令，无需各客户端专属标志。
+        想用终端安装？先安装 uv 和 Chromium，再参考下面的示例把服务器添加到 MCP 客户端的配置文件中。
       </div>
     </div>
 
@@ -220,7 +220,7 @@ python -m playwright install chromium`,
       <span class="section-label">手动回退</span>
       <h2 class="section-title">手动修复或检查客户端配置</h2>
       <div class="section-desc">
-        安装程序是推荐路径。仅当你需要手动检查或修复客户端配置时，才使用下面的原始配置示例。
+        最简单的方法是把本页顶部的命令粘贴给 AI。下面的配置示例用于手动添加服务器，或检查、修复客户端配置。
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -326,15 +326,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 个技能：本地源码审计：交叉引用、死代码、执行顺序、HTML 报告</p>
+        <p>3 个技能：本地源码审计、条件检查、用数据回答问题</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 个技能：flow 触发器追踪：当某个表发生更改时哪些 workflow/flow 会触发</p>
+        <p>3 个技能：流程触发器追踪、记录变更调查、资产与 ITOM 关系梳理</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 个技能：应用源码下载、本地同步（diff → 推送，带冲突检测）</p>
+        <p>4 个技能：应用源码下载、带冲突检测的本地同步、Flow Designer 流程构建、UI 测试证据</p>
       </div>
     </div>
   </div>
@@ -421,7 +421,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> 安全的数据比对</h3>
-        <p>可选的命名实例被限制为只读的 dev/test 漂移检查。普通工具始终固定在一个活动实例上。</p>
+        <p>在多个命名实例之间比较相同的记录。未指定时只调用活动实例；写入其他实例需要明确批准。</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> 广泛的客户端支持</h3>

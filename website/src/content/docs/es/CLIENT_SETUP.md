@@ -128,7 +128,7 @@ Ese único bloque sustituye a `SERVICENOW_INSTANCE_URL`, y es lo que hace funcio
 - **Producción queda protegida por omisión.** Un alias sin `allow_writes` es de solo lectura. En el `prod` de arriba no se puede escribir en absoluto: olvidar un flag nunca podrá habilitar una escritura en producción.
 - **Llega a otra instancia sin reiniciar.** Las herramientas de lectura aceptan un argumento `instance`: `sn_query(instance="prod", …)` mientras `dev` sigue activa.
 - **Compara entornos directamente.** `compare_instances` compara el mismo registro entre dos alias; `list_instances` muestra cada alias y su flag de escritura.
-- **Un solo inicio de sesión en el navegador.** La sesión se comparte entre alias en vez de un login por cada proceso de servidor.
+- **Un solo proceso de servidor.** No hace falta arrancar un servidor por instancia. Cada instancia sigue teniendo su propio inicio de sesión.
 - **Las escrituras a una instancia no activa están protegidas**, nunca son silenciosas: consulta [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada) para las reglas de enrutado, el control `confirm_instance` y las referencias a secretos `${ENV}`.
 
 ### Una sola instancia
@@ -146,7 +146,7 @@ Esta forma sigue funcionando y no está obsoleta; es simplemente el caso más si
 
 ### ¿Una conexión o varias?
 
-Los perfiles ponen todas las instancias detrás de **una sola** conexión de cliente, que es lo que quiere casi todo el mundo. Si en cambio necesitas conexiones visualmente distintas en la interfaz del cliente (una entrada `snow-dev` y otra `snow-prd`), mira [Nombrar varias entradas de servidor](#nombrar-varias-entradas-de-servidor---server-name). Eso renuncia a `compare_instances`, al inicio de sesión compartido y al control `allow_writes`, así que elígelo solo por esa separación visual.
+Los perfiles ponen todas las instancias detrás de **una sola** conexión de cliente, que es lo que quiere casi todo el mundo. Si en cambio necesitas conexiones visualmente distintas en la interfaz del cliente (una entrada `snow-dev` y otra `snow-prd`), mira [Nombrar varias entradas de servidor](#nombrar-varias-entradas-de-servidor---server-name). Eso renuncia a `compare_instances` y al control `allow_writes` por alias, así que elígelo solo por esa separación visual.
 
 ---
 
@@ -251,7 +251,7 @@ El inconveniente: cada entrada se anuncia como `ServiceNow` de forma predetermin
 
 Los nombres de las herramientas quedan entonces fijados como `mcp_snow-dev_*` / `mcp_snow-prd_*`. `SERVICENOW_MCP_SERVER_NAME` hace lo mismo como variable de entorno, y si se definen ambos gana el flag. Sin definir, el nombre sigue siendo `ServiceNow`, de modo que las configuraciones existentes siguen funcionando.
 
-**Prefiere los perfiles siempre que puedas.** Para moverte entre instancias dentro de una misma conexión, el enfoque recomendado es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada): solo él te da `compare_instances`, un único inicio de sesión compartido en el navegador y el control `allow_writes` por alias. Los procesos separados no tienen nada de eso: cada uno conoce únicamente su propia instancia, inicia sesión por su cuenta y el paquete de herramientas es lo único que se interpone entre tú y una escritura en producción.
+**Prefiere los perfiles siempre que puedas.** Para moverte entre instancias dentro de una misma conexión, el enfoque recomendado es el [Modo Multi-Instancia](#modo-multi-instancia-comparación--escrituras-guardadas-de-una-sola-llamada): solo él te da `compare_instances` y el control `allow_writes` por alias. Los procesos separados no tienen nada de eso: cada uno conoce únicamente su propia instancia y el paquete de herramientas es lo único que se interpone entre tú y una escritura en producción.
 
 ---
 
@@ -362,10 +362,10 @@ SERVICENOW_BROWSER_HEADLESS = "false"
 SERVICENOW_USERNAME = "your-username"
 SERVICENOW_PASSWORD = "your-password"
 MCP_TOOL_PACKAGE = "standard"
-# Login is shared across hosts automatically (scoped per instance + user under
-# ~/.mfa_servicenow_mcp). Only set SERVICENOW_BROWSER_USER_DATA_DIR if a sandboxed
-# host remapped HOME: see the README "Login sharing" note. Do NOT set it when you
-# run multiple instances; it collapses them into one Chromium profile.
+# El inicio de sesión se comparte automáticamente entre hosts (separado por instancia
+# y usuario en ~/.mfa_servicenow_mcp). Define SERVICENOW_BROWSER_USER_DATA_DIR solo si
+# un host con sandbox cambió HOME. Dentro de esa carpeta, cada
+# instancia y usuario conserva su propio perfil.
 ```
 
 ---

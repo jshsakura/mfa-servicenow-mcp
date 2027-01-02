@@ -173,7 +173,7 @@ claude mcp list
 
 ### OpenAI Codex
 
-設定ファイルの場所: `%USERPROFILE%\.codex\agents.toml` またはプロジェクトルートの `.codex\agents.toml`。
+設定ファイルの場所: `%USERPROFILE%\.codex\config.toml` またはプロジェクトルートの `.codex\config.toml`。
 
 > ファイルとフォルダが存在しない場合は作成してください。
 
@@ -307,11 +307,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 | カテゴリ | スキル | 目的 |
 |----------|--------|------|
-| `analyze/` | 6 | ウィジェット分析、ポータル診断、依存関係マッピング、コード検出 |
-| `fix/` | 3 | ウィジェットのパッチ適用（段階的な安全ゲート）、デバッグ、コードレビュー |
-| `manage/` | 8 | ページレイアウト、スクリプトインクルード、ソースエクスポート、アプリソースダウンロード、チェンジセットワークフロー、ローカル同期、ワークフロー管理、スキル管理 |
-| `deploy/` | 2 | 変更要求のライフサイクル、インシデントトリアージ |
-| `explore/` | 5 | ヘルスチェック、スキーマ検出、ルートトレース、フロートリガートレース、ESC カタログフロー |
+| `analyze/` | 3 | ローカルソース監査、条件（reference qualifier・ACL）の確認、データに基づく質問への回答 |
+| `manage/` | 4 | アプリソースのダウンロード、ローカル同期、Flow Designer のフロー作成、UI テストのエビデンス |
+| `explore/` | 3 | フロートリガーの追跡、レコードの変更履歴調査、資産と ITOM の関係把握 |
 
 **更新:** 同じインストールコマンドを再実行すると、既存のすべてのスキルファイルが置き換えられます。
 **スキルのみ削除:** スキルディレクトリを手動で削除します（例: `Remove-Item -Recurse .claude\commands\servicenow\`）。
@@ -335,8 +333,8 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 認証済みセッションは自動的にディスクに保存されるので、毎回ログインする必要はありません。
 
-- **セッションファイルの場所**: `%USERPROFILE%\.servicenow_mcp\session_*.json`
-- **デフォルトのセッション TTL**: 30 分（キープアライブスレッドが 15 分ごとに延長）
+- **セッションファイルの場所**: `%USERPROFILE%\.mfa_servicenow_mcp\session_*.json`
+- **デフォルトのセッション TTL**: 30 分（5 分ごとのキープアライブ要求で延長）
 - **セッション失効時**: 再認証のためにブラウザウィンドウが自動的に開きます
 
 TTL を変更するには、`--browser-session-ttl` オプション（分単位）を使用します:
@@ -344,11 +342,11 @@ TTL を変更するには、`--browser-session-ttl` オプション（分単位�
 --browser-session-ttl 60
 ```
 
-ブラウザプロファイルを永続化するには、`--browser-user-data-dir` オプションを追加します:
+ブラウザープロファイルは標準で `%USERPROFILE%\.mfa_servicenow_mcp` の下に保存され、次回以降も使われます。保存先を変えたい場合だけ `--browser-user-data-dir` を指定してください:
 ```
 --browser-user-data-dir "%USERPROFILE%\.mfa-servicenow-browser"
 ```
-これにより、Cookie とログイン状態がディレクトリに保存され、セッションの永続性が長くなります。
+指定したフォルダーの中でも、プロファイルはインスタンスとユーザーごとに分かれます。
 
 ---
 
@@ -424,7 +422,7 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ### セッションのリセット
 ログインの問題が続く場合は、セッションキャッシュを削除して再試行します:
 ```powershell
-Remove-Item "$env:USERPROFILE\.servicenow_mcp\session_*.json"
+Remove-Item "$env:USERPROFILE\.mfa_servicenow_mcp\session_*.json"
 ```
 
 ### バージョン更新

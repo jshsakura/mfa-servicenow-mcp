@@ -5,7 +5,7 @@ tasks, and the approval steps.
 
 | Package | Actions |
 |---|---|
-| `platform_developer`, `full` | every action |
+| `platform_developer`, `itsm_developer`, `full` | every action |
 
 Write actions need `confirm='approve'`, like every write in this server. For
 long or filtered lists, `sn_query` with `table=change_request` also works.
@@ -15,12 +15,16 @@ long or filtered lists, `sn_query` with `table=change_request` also works.
 | Action | Required | Optional |
 |---|---|---|
 | `action="get"` | `change_id` for one record; nothing for a list | `limit`, `offset`, `timeframe`, `query`, `state`, `type`, `category`, `assignment_group`, `count_only` |
-| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date` |
-| `action="update"` | `change_id` and one field or more | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes` |
+| `action="create"` | `short_description`, `type` | `description`, `risk`, `impact`, `category`, `requested_by`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="list_templates"` | nothing | `query`, `limit` |
+| `action="create_standard"` | `template_id` | `short_description`, `assignment_group`, `start_date`, `end_date`, `parent` |
+| `action="update"` | `change_id` and one field or more | `short_description`, `description`, `state`, `risk`, `impact`, `category`, `assignment_group`, `start_date`, `end_date`, `work_notes`, `parent` |
 | `action="add_task"` | `change_id`, `task_short_description` | `task_description`, `task_assigned_to`, `task_planned_start_date`, `task_planned_end_date` |
 | `action="submit"` | `change_id` | `state` (default Assess), `work_notes` (approval comment) |
-| `action="approve"` | `change_id` | `approver_id`, `state` (default Implement), `work_notes` (comment) |
-| `action="reject"` | `change_id`, `work_notes` (the reason) | `approver_id`, `state` (default Canceled) |
+| `action="approve"` | `change_id` | `approver_id`, `confirm_on_behalf`, `state` (default Implement), `work_notes` (comment) |
+| `action="reject"` | `change_id`, `work_notes` (the reason) | `approver_id`, `confirm_on_behalf`, `state` (default Canceled) |
+
+`action="create_standard"` creates a change from a standard change template. Find the template with `action="list_templates"`; `template_id` takes a sys_id or the exact name. `parent` links a change to the RITM or SCTASK it came from.
 
 ## Approvals
 
@@ -29,6 +33,7 @@ long or filtered lists, `sn_query` with `table=change_request` also works.
 - `action="approve"` and `action="reject"` act on the approval record of
   `approver_id` (a sys_id or a name). Without it, they act on the first record
   still pending. Then they move the change to the target state.
+- If the approval belongs to someone else, also pass that person's user_name in `confirm_on_behalf`. Without it the call is refused.
 - Submit and approve also need `confirm_publish='approve'`, because they move a
   change other people act on.
 

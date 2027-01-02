@@ -90,11 +90,10 @@ servicenow-mcp --tool-package standard --instance-url ...
 यदि आप कोई ऐसा टूल कॉल करते हैं जो आपके वर्तमान पैकेज में सक्रिय नहीं है, तो सर्वर एक स्पष्ट त्रुटि लौटाता है:
 
 ```
-Tool 'manage_widget' is not available in package 'standard'.
-Enable package 'portal_developer' or higher to use this tool.
+Tool 'manage_portal_component' is not available in the current package 'standard'. This tool is available in: ['portal_developer', 'platform_developer', 'portal_design', 'full']. Switch by setting MCP_TOOL_PACKAGE environment variable. Alternatively, use sn_query for basic read operations.
 ```
 
-कोई मौन विफलता (silent failure) नहीं: LLM को ठीक-ठीक पता होता है कि कौन सा पैकेज अनुरोध करना है।
+संदेश में वे सभी पैकेज लिखे होते हैं जिनमें यह टूल है, इसलिए LLM जान जाता है कि कौन सा पैकेज चाहिए।
 
 ---
 

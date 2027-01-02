@@ -177,7 +177,6 @@ dev / test / prod をまとめて扱うなら、**サーバーを複数立ち上
 - **本番の保護がデフォルト**：`allow_writes` を与えていない alias は読み取り専用です。上の例の `prod` には一切書き込めません。
 - **再起動なしで別インスタンスを参照**：`sn_query(instance="prod", ...)` のように、読み取り系ツールに `instance` を渡すだけです。
 - **インスタンス間の比較**：`compare_instances` で dev と prod の同じコンポーネントを直接突き合わせられます。
-- **ログインは 1 回**：ブラウザセッションを alias 間で共有します。
 
 完全なルール（書き込みルーティング、ゲート、`${ENV}` 参照）は [複数のインスタンス（dev / test / prod）：2 つのアプローチ](#プロファイル-vs-マルチプロセス) にあります。クライアントの画面上で接続を見た目から分けたい場合にだけ、そこの **B. マルチプロセス** を参照してください。
 
@@ -195,11 +194,11 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 - MFA/SSO 環境向けの **ブラウザ認証**（Okta、Entra ID、SAML、MFA）
 - **4 つの認証モード**: Browser、Basic、OAuth、API Key
 - **83 個の登録済みツール** と **6 つのアクティブなパッケージプロファイル**、加えて無効化用の `none`（最小限の読み取り専用から幅広いバンドル CRUD まで）
-- 安全ゲート、サブエージェント委譲、検証済みパイプラインを備えた **4 個のワークフロースキル**
+- 安全ゲート、サブエージェント委譲、検証済みパイプラインを備えた **10 個のワークフロースキル**
 - **Streamable HTTP トランスポート**：デフォルトとして stdio を維持しつつ、HTTP 対応クライアントやブリッジ向けに `/mcp` を公開可能
 - HTML レポート、相互参照グラフ、デッドコード検出、自動生成されるドメイン知識を備えた **ローカルソース監査**
 - **ディスク上の信頼できる関係グラフ**：`_graph.json`（widget→Angular Provider、ライブ M2M 由来）と `_page_graph.json`（page→widget、`sp_instance` 由来）により、LLM はインスタンスへ再クエリすることなくオフラインで依存関係の質問に答えられます
-- **増分同期**（`incremental=True`）：前回の同期以降に変更されたレコードのみを再ダウンロード（`sys_updated_on` ウォーターマーク）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
+- **増分同期**（`incremental=True`）：前回の同期以降に変更されたレコードのみを再ダウンロード（レコードごとにサーバーと照合）。`git pull` のように動作します。`reconcile_deletions=True` はインスタンス上で削除されたレコードをフラグ付けします
 - `download_app_sources` における **スコープ横断の依存関係自動解決**：アプリが参照する global スコープの Script Include、Widget、Angular Provider、UI Macro を取得し、ローカルバンドルを分析用に自己完結させます
 - **添付ファイルのダウンロード**（`download_attachment`）：添付ファイルをローカルに保存して `saved_path` を返します。小さなファイルには短期間有効な MCP `ResourceLink` も付くため、分離されたクライアントは初回の LLM コンテキストへ base64 を入れず、必要な時だけ binary resource として取得できます
 - **定型コードなしの Excel**（`manage_workbook`）：シート一覧・行読み取り・正規表現検索で管理台帳を照会し、データ仕様を渡すだけで書式（ヘッダー・罫線・折り返し）はサーバー側が適用してシートを生成、会社の様式は**コピーに**値とスクリーンショットを差し込みます。検収確認書や引き継ぎ資料のための機能で、元の様式は入力として扱われ上書きされません
@@ -211,6 +210,10 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 - 開発者の生産性ツール: アクティビティ追跡、未コミットの変更、依存関係マッピング、日次サマリー
 - ServiceNow のコアなアーティファクトテーブルの完全なカバレッジ（[Supported Tables](https://github.com/jshsakura/mfa-servicenow-mcp#supported-servicenow-tables) を参照）
 - 自動タグ付け、PyPI への公開、Docker マルチプラットフォームビルドを備えた CI/CD
+
+#### 分離された環境での添付ファイルの受け渡し
+
+`download_attachment` は必ず最初にファイルをディスクへ保存します。ローカルのエージェントやボリュームを共有するコンテナーは `saved_path` を読み取ってください。10 MiB 以下のファイルには MCP `ResourceLink` も付き、リモートクライアントは 15 分以内に `resources/read` を呼び出すと同じファイルをバイナリで受け取れます。最初の応答に base64 は含まれません。上限は `SERVICENOW_ATTACHMENT_RESOURCE_MAX_MB` で変更でき、最大 25 MiB です。リンクは発行したサーバープロセスでのみ有効で、再起動すると失効します。上限を超えるファイルも正常にダウンロードされ、`saved_path` とリンクが付かない理由が返されます。
 
 ### Supported ServiceNow Tables
 
@@ -335,12 +338,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | クライアントから見える接続 | 1 つ | 3 つ |
 | インスタンスの選択 | 呼び出しごとに `instance="test"` | プロセスに固定 |
 | インスタンス間の比較 | **可能**（`compare_instances`） | 不可（プロセス同士は互いを知りません） |
-| ブラウザログイン | 1 つのセッションを共有 | プロセスごとに 1 回ログイン |
+| ブラウザログイン | インスタンスごとに 1 回 | インスタンスごとに 1 回 |
 | 書き込みの制御 | エイリアスごとの `allow_writes` | プロセスごとの設定 |
 
-**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです。prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較とログイン 1 回で済むのは A だけです。
+**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです。prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較ができるのは A だけです。
 
-**B を選ぶのは、クライアントの UI 上で接続が目に見えて分かれている必要がある場合だけです。** ツール名が `mcp_snow-prd_*` として現れるため、人間が一目で見分けられます。その代償はログイン 3 回、比較不可、設定 3 つ分です。詳細: [複数の接続を見分ける](#複数の接続を見分ける--server-name)。
+**B を選ぶのは、クライアントの UI 上で接続が目に見えて分かれている必要がある場合だけです。** ツール名が `mcp_snow-prd_*` として現れるため、人間が一目で見分けられます。その代わり、比較はできず、設定も 3 つ管理することになります。詳細: [複数の接続を見分ける](#複数の接続を見分ける--server-name)。
 
 ##### A. プロファイル
 
@@ -413,11 +416,12 @@ ServiceNow 環境に応じて認証モードを選択してください。
 | `--browser-username` | `SERVICENOW_USERNAME` | - | ログインフォームのユーザー名を事前入力 |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | ログインフォームのパスワードを事前入力 |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | GUI なしでブラウザを実行 |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | ログインのタイムアウト（秒） |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | ログインのタイムアウト（秒） |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | セッションの TTL（分） |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Chromium プロファイルのパスを上書きします。ほとんど不要です。設定する前に下記のサンドボックスに関する注記を参照してください。 |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | ユーザー名が判明している場合はユーザー固有の `sys_user` ルックアップ、そうでない場合は `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | セッションとブラウザプロファイルを保存する基準フォルダー。ほとんど不要です。設定する前に下記の説明を参照してください。 |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | カスタムログインページの URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 同梱の Chromium の代わりに、インストール済みの Microsoft Edge（`msedge`）または Google Chrome（`chrome`）をログインとデバッグウィンドウに使います。設定中は Chromium をダウンロードしません。プロファイルはブラウザごとに別なので、切り替え後の最初のログインはやり直しになります。 |
 
 #### ホストとインスタンスをまたいだログイン共有の実際の仕組み
 
@@ -428,14 +432,38 @@ ServiceNow 環境に応じて認証モードを選択してください。
 - **複数のホストが 1 つのログインを共有する。** 同じマシン上の Claude Code と Codex はどちらも `~/.mfa_servicenow_mcp/` を解決するため、先にログインした方がセッションを書き込み、もう一方がそれを再利用します。2 度目の MFA プロンプトはありません。
 - **異なるインスタンス / 異なる認証情報は分離されたまま。** 各インスタンス + ユーザーは独自のプロファイルとセッションファイルを持つため、dev と test（または 2 つのアカウント）が衝突することはありません。複数のインスタンスの場合は `SERVICENOW_INSTANCE_CONFIG`（JSON）で設定してください。各エイリアスが独自のスコープ付きキャッシュを持ち、プロファイルパスで管理する必要は **ありません**。
 
-**ログインを「共有」するために `SERVICENOW_BROWSER_USER_DATA_DIR` を設定しないでください。** これはプロファイルパスをそのまま上書きします。インスタンスごとのスコープ付けがバイパスされ、実行するすべてのインスタンスが 1 つの Chromium プロファイルに強制され、それらのクッキーが衝突します。唯一の正当な用途は限定的なものです: `HOME` をコンテナパスに再マップする **サンドボックス化された** ホスト（例: macOS の Claude Desktop）で、その `~/.mfa_servicenow_mcp/` がターミナルのものと一致しなくなる場合です。その単一インスタンスのケースでは、サンドボックス化されたホストを実際のホームパスに向けてください:
+**ログインの共有に `SERVICENOW_BROWSER_USER_DATA_DIR` は必要ありません。** これは上記のファイルを置く基準フォルダーを変更します。`HOME` がターミナルと異なる **サンドボックス化された** クライアント（例: macOS の Claude Desktop）でのみ、実際のホームを指定してください:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-複数のインスタンスを実行する場合は、これを未設定のままにして、インスタンスごとのスコープ付けに仕事をさせてください。
+そのフォルダーの中でも、ファイルはインスタンスとユーザーごとに分かれます。
+
+### SSO ページからのログイン: `auth_type: "sso"`
+
+通常のログインフォームではなく「Login with SSO」ページ（`login_locate_sso.do`）からログインするインスタンスでは `sso` を使います。ログインページが Okta や Entra ID などへ自動で転送される場合は、`browser` のままで構いません。
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+マルチインスタンス設定ではエイリアスに書きます: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. ログインウィンドウがそのインスタンスの `login_locate_sso.do` を開きます。
+2. サーバーがユーザー ID を入力して Submit を押します。デバッグブラウザも同じ動作をします。
+3. その後の ID プロバイダーでのサインイン（パスワード、MFA）はご自身で行います。
+
+| | `browser` | `sso` |
+|---|---|---|
+| 開くページ | インスタンスのログインページ | `login_locate_sso.do` |
+| 自動入力される値 | ユーザー名とパスワード（両方を設定した場合） | ユーザー名のみ |
+| `password` | フォームに事前入力 | 無視され、どこにも入力されない |
+
+`sso` は入口のページだけが異なるブラウザ認証です。セッションの維持と再利用、使えるツールは `browser` と同じです。ページを変えるには `SERVICENOW_BROWSER_LOGIN_URL`（エイリアスでは `login_url`）を指定します。`servicenow-mcp setup` のメニューに `sso` はないため、`browser` を選び、生成された設定の `SERVICENOW_AUTH_TYPE` を変更してください。
 
 ### Basic Auth
 
@@ -517,6 +545,7 @@ dev/test/prod を比較したり、選んだインスタンスにデプロイし
 - **ツールの面はグローバル**：`MCP_TOOL_PACKAGE` で一度設定します。サーバープロセスごとにアクティブなインスタンスは常に 1 つだけなので、インスタンスごとのツールパッケージはありません。
 - **書き込み権限はインスタンスごと**：各エイリアスが `allow_writes` を持ちます。これは呼び出し時にアクティブなインスタンスに対して強制されます: 書き込みツールはロードできても、アクティブなインスタンスが `allow_writes: false` であれば拒否されます。書き込みはオプトインです: `allow_writes` を省略するとインスタンスは読み取り専用になります。
 - **認証情報はインスタンスごと、グローバルフォールバックあり**：エイリアスに `username` / `password` / `api_key`（および `auth_type`）を付けて上書きします。省略すると、エイリアスはグローバルな `SERVICENOW_USERNAME` / `SERVICENOW_PASSWORD` などを継承します。したがって、すべてのインスタンスが 1 つのログインを共有する場合は、グローバルに一度設定し、エイリアスのエントリは認証情報なしのままにしてください。
+- **SSO ページからログインするインスタンス**には `auth_type: "sso"` と `username` だけを書きます。詳しくは「SSO ページからのログイン」を参照してください。
 
 その他のルール:
 
@@ -545,6 +574,8 @@ export SERVICENOW_INSTANCE_CONFIG='{
 "prod": { "url": "https://acme.service-now.com", "username": "prod_user", "password": "${SERVICENOW_PROD_PASSWORD}" }
 ```
 
+読み取り専用のインスタンス（`allow_writes: false`）でも、デバッグウィンドウでは人が画面を操作するようにクリックや入力ができます。ただし、ユーザーの承認が 3 回必要です。`act_in_debug_window` または `inspect_debug_window` を `confirm_instance=<alias>` 付きで 3 回に分けて呼び出し、3 回目までは拒否されて次の質問が表示されます。許可はその MCP セッションが終わるまで（`/mcp` での再接続またはターミナルの終了まで）有効で、呼び出しごとに `browser_writes_on` で示されます。API による書き込みは引き続き拒否されます。
+
 dev/test のドリフトチェックには `compare_instances` を使用してください。**多数の** レコードを昇格させる場合（特に Service Portal / scoped テーブル）は、レコードごとのインスタンス横断書き込みよりも Update Set（ソースで commit → ターゲットの UI で retrieve + commit）を推奨します。単一の Table-API 書き込みが引っかかる per-table/SP ACL を回避できます。
 
 現在のパッケージでツールが利用できない場合、サーバーはどのパッケージにそれが含まれているかを教えてくれます。
@@ -560,7 +591,7 @@ dev/test のドリフトチェックには `compare_instances` を使用して�
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *required* | ServiceNow インスタンス URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | 認証モード: `basic`、`oauth`、`api_key`、`browser` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | 認証モード: `basic`、`oauth`、`api_key`、`browser`、`sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | ロードするツールパッケージ |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | クライアントに公表する MCP サーバー名 |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP トランスポート: `stdio` または `http` |
@@ -663,7 +694,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 上記のアップグレードコマンドが毎回 `playwright install chromium` を実行しているのはそのためです。
 
-> **なぜ MCP サーバー内で Chromium を自動インストールしなくなったのか:** そのダウンロードは以前、最初のツール呼び出し中に実行されていました。低速な回線ではサブプロセスがホストのハンドシェイク期限を超え、クライアントが「connection closed」と報告していました。v1.13.1 でこれが変更されました。MCP サーバーは Chromium がない場合に *警告するだけ* になりました。事前にインストールしてください（帯域外、ハンドシェイクタイマーなし）。
+> **Chromium がない場合のサーバーの動作:** サーバーはそのまま起動し、対応するビルドをバックグラウンドでダウンロードするため、MCP ハンドシェイクは遅れません。完了するまでブラウザログインは失敗し、その理由が表示されます。事前にインストールしておけば待つ必要はありません。自動ダウンロードは `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` で無効にできます。
 
 ---
 
@@ -682,15 +713,19 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 confirm ゲートに加えて、すべての書き込みは決定論的なガードを通過し、安全でない書き込みが ServiceNow に到達する *前* にブロックします。同時編集と重複作成のチェックは confirm ゲートの **後** に実行されるため、未確認の書き込みがネットワークに触れることは決してありません。各ガードは、拒否/失敗した事前読み取りに対して **フェイルオープン** します。先に確認できなかったというだけで正当な書き込みをブロックすることはありません。意図はシンプルです: **チームメイトの変更を黙って上書きできてはならない**。他の誰かがレコードに触れていた場合、書き込みは停止してそれを通知し、上書きして進むことはありません。
 
+> **確認できなかった場合:** ネットワークエラーや ACL のために事前の読み取りができないと、既定では書き込みが続行され、同時編集を検出できないことがあります。確認できない書き込みを拒否するには `SERVICENOW_WRITE_GUARDS_FAIL=closed` を設定してください。`base_mod_count` を指定した書き込みは、この設定に関係なく、確認できなければ拒否されます。
+
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
+| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
 | ソースプッシュのドリフト（ライブアンカー + update-set HOLD） | 編集したソースを `update_remote_from_local` で書き戻す際、時間ウィンドウでは捕捉できない 2 つのチェックを追加します: リモートの現在の `sys_updated_on` を、ダウンロード時に記録された値と **時間に依存せず** 比較すること（数時間後、あるいは数 **日** 後の上書きを捕捉）、およびそのレコードが **別ユーザーの未コミット update set に保持されている** かのライブチェック。 | 検出されたドリフトを押し通すには `force=true` |
 | 重複作成 (G9) | ServiceNow が一意性を保証しないテーブル（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）で、既に存在する名前の 2 つ目のレコードを黙って作成すること。 | それでも作成するには `allow_duplicate='true'` を渡す |
-| 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。 | `confirm_update_set='<セット名>'`（セッション中セットごとに記憶、`Default` は記憶しない） |
+| 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。`manage_session_context(action='set_update_set')` で選んだセットは回答済みとして扱います。`update_set` を受け取るツール（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）は、その呼び出しだけを指定したセットに記録し、セッションを元のアプリとセットに戻します。 | `confirm_update_set='<セット名>'`（セットごとに 12 時間記憶し、再接続後も有効。`Default` は記憶しない）、または書き込みに `update_set='<セット>'` |
 | Flow Designer の生書き込み (G6) | フロースナップショットを破損させる `sys_hub_*` テーブルへの生の `sn_write`。代わりに `manage_flow_designer` を強制します。 | - |
 | Publish 系 (G7) | 偶発的な publish/commit/push。2 つ目の `confirm_publish='approve'` が必要です。 | - |
 | インスタンス横断プッシュ | インスタンス A からダウンロードしたローカルソースをインスタンス B にプッシュすること（origin は `_settings.json` / `_manifest.json` から読み取り）。 | 正しいインスタンスから再ダウンロードする |
+
+> **待たずに再試行する:** レコードを読み直すだけでは 10 分のウィンドウは解除されません。変更するフィールドと一緒に `sys_mod_count` を読み、その整数を書き込み時に `base_mod_count` として渡してください。直前の確認で値が同じなら書き込み、異なる場合や確認できない場合は拒否します。書き込み前の確認であり、アトミックなロックではありません。
 
 レイヤー全体を無効化するには `SERVICENOW_WRITE_GUARDS=off` を使用します。マルチインスタンスモードでは、すべての書き込みレスポンスに `instance_target` フィールドも付属し（他所にルーティングされた読み取りには `instance_source`）、呼び出しが当たったインスタンスが常に可視になります。
 
@@ -732,10 +767,11 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 ### Network
 
 - **デフォルトでブラウザ相当の TLS**: HTTP レイヤーは Chrome のインパーソネーションプロファイル（デフォルト `chrome120`）を備えた `curl_cffi` を経由するため、TLS ハンドシェイクは実際のブラウザとバイト単位で同一になります。Cloudflare/Akamai や JA3 ボット検出の背後にあり、標準の Python `requests` を拒否するインスタンスでも追加設定なしで動作します。`SERVICENOW_TLS_IMPERSONATE=off` でオプトアウトします。
+- **セッションの維持（ブラウザ認証）**: 作業中は 5 分ごとに軽いリクエストを送り、ServiceNow のアイドルタイムアウトでセッションが切れないようにします。ブラウザを開くことはなく、実際の操作が 6 時間なければ停止します。`SERVICENOW_SESSION_KEEPALIVE=off` で無効にでき、`SERVICENOW_SESSION_KEEPALIVE_INTERVAL_S`（既定 300 秒、最小 60 秒）と `SERVICENOW_SESSION_KEEPALIVE_MAX_IDLE_S`（既定 21600 秒）で調整できます。
 - **HTTP セッションプーリング**: TCP keep-alive と gzip/deflate 圧縮を備えた永続セッション（大きな JSON でペイロードを 60〜80% 削減）。標準 `requests` のオプトアウトパスは 20 接続の `HTTPAdapter` をマウントします。
 - **並列ページネーション**: `sn_query_all` は合計件数のために最初のページを逐次的に取得し、残りのページを `ThreadPoolExecutor`（最大 4 ワーカー）で並行取得します。
 - **デバッグブラウザーの常時接続**: 共有デバッグウィンドウは、ツール呼び出しごとにドライバーのサブプロセスと新しい WebSocket を作るのではなく、Playwright ドライバーとエンドポイント別 CDP 接続を保持する 1 本の長寿命ワーカースレッドで駆動されます。実際の Chromium での実測で、ウォーム呼び出しは約 2ms（従来方式は約 750ms）。キャッシュされた接続は再利用のたびにウィンドウ自身の DevTools エンドポイントで検証されるため、閉じられたウィンドウは古いハンドルで応答せず再接続します。
-- **ターミナルごとにデバッグウィンドウ 1 つ**: 各 MCP プロセス（ターミナルごとに 1 つ）が初回使用時にウィンドウ番号を確保し（最大 4）、ウィンドウごとに専用のブラウザープロファイルを持ちます。2 つのターミナルが別々のユーザーとして同時に代理ログインできます（申請者と承認者など）。ウィンドウ 1 は既存のプロファイルと記憶済みの MFA デバイスをそのまま使い、2 つ目以降のバッジには `MCP DEBUG 2` のように番号が付きます。ターミナルが終了すると、ログイン済みセッションのないウィンドウだけが閉じられ、ログイン済みのウィンドウ（MFA を通ったかもしれないセッション）は次のターミナルが再利用できるよう残り、誰も使わなければ 4 時間後にアイドル回収が閉じます（セッションのないウィンドウは 30 分）。実行中のターミナルが確保したウィンドウは自動で閉じられず、4 つすべてが使用中なら 5 つ目のターミナルはウィンドウ 1 を共有し、その旨を伝えます。
+- **デバッグウィンドウ（数の上限なし）**: ウィンドウごとに専用のブラウザプロファイルとセッションを持ちます。ターミナルは初回使用時に番号を 1 つ確保します。申請者と承認者のように複数のユーザーを同時に使うには、呼び出しごとに `window=<n>` を指定します。1 つあたり約 550MB を使います。ウィンドウ 1 は既存のプロファイルと記憶済みの MFA デバイスを使い、2 つ目からはバッジに `MCP DEBUG 2` のような番号が付きます。ターミナルが終了すると、ログインしていないウィンドウは閉じ、ログイン済みのウィンドウは次のターミナルのために残ります。使われなければ 1 時間後（ログインしていないものは 30 分後）に閉じます。
 - **動的ページサイズ調整**: 残りのレコードが 1 ページ（<=100）に収まる場合、余分なラウンドトリップを避けるためにページサイズが拡大されます。
 - **バッチ API**: `sn_batch` は複数の REST サブリクエストを単一の `/api/now/batch` POST にまとめ、150 リクエストの上限で自動的にチャンク化します。
 - **並列チャンク化 M2M クエリ**: 100 ID チャンクに分割された Widget-to-provider の M2M ルックアップは、逐次ではなく並行に実行されます。
@@ -778,12 +814,8 @@ download_app_sources(scope="x_company_app")                      # 1st run: full
 download_app_sources(scope="x_company_app", incremental=True)    # later: changed records only
 ```
 
-- **仕組み:** 最初のダウンロードで各レコードの `sys_updated_on` を `_sync_meta.json` に記録します。増分実行では、
-  すべてのソースファミリーが `sys_updated_on >= <latest seen>`（サーバー側タイムスタンプ、クロックスキューなし）を
-  クエリし、それらのレコードだけを再ダウンロードし、変更されていないローカルファイルはそのままにします。
-- **削除:** タイムスタンプの差分では削除されたレコードを認識できません。`reconcile_deletions=True` を追加すると、
-  ローカルには存在するがインスタンス上では消えているレコードを列挙します。これは `deletion_candidates` の下に警告として
-  報告され、**自動的に削除されることはありません**。
+- **変更の見つけ方:** まずサーバーから `sys_id`、`sys_updated_on`、`sys_mod_count` だけの軽い一覧を読み、レコードごとに `_sync_meta.json` の記録と比べます。値が異なるもの、ローカルファイルがないもの、編集されたものを取得し、残りはそのままにします。
+- **削除:** 一覧をすべて読めたと確認できた場合に限り、サーバーで削除されたレコードのローカルコピーを削除します。編集したファイルは残します。`reconcile_deletions=True` を付けると、ローカルにだけあるレコードを `deletion_candidates` に表示します。
 - **初回実行 / 過去データなし:** 自動的に完全ダウンロードにフォールバックします。
 - 完全に同期した状態を保つため、定期的に完全（非増分）ダウンロードを実行してください。
 
@@ -812,7 +844,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 | `_execution_order.json` | テーブルごとの BR/CS/ACL 実行シーケンス（順序番号付き） |
 | `_domain_knowledge.md` | 自動生成されたアプリプロファイル：テーブルマップ、ハブスクリプト、警告 |
 | `_schema/*.json` | 参照されるすべてのテーブルのフィールド定義 |
-| `_sync_meta.json` | 増分同期を支えるファミリーごとの `sys_updated_on` ウォーターマーク |
+| `_sync_meta.json` | ダウンロード時点のレコードの状態（`sys_updated_on`、`sys_mod_count`、内容のハッシュ）。増分同期とプッシュ前の確認で比較に使用 |
 
 ### Individual Download Tools
 
@@ -833,7 +865,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 ツールは生の API 呼び出しです。スキルこそが、あなたの LLM を実際に役立つものにします。安全ゲート、ロールバック、コンテキスト認識のサブエージェント委譲を備えた検証済みパイプラインです。**MCP サーバー + スキルが、** LLM 駆動の ServiceNow 自動化のための **完全なセットアップ** です。
 
-現在 4 スキル、リリースごとに増えていきます。
+現在 10 スキル、リリースごとに増えていきます。
 
 | | Tools Only | Tools + Skills |
 |---|---|---|
@@ -883,9 +915,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **ローカルソース監査**：相互参照、デッドコード、実行順序、HTML レポート |
-| `explore/` | 1 | **フロートリガートレース**：テーブル変更時にどのワークフロー/フローが発火するか |
-| `manage/` | 2 | **アプリソースダウンロード**、**ローカル同期**（diff → 競合検出付きプッシュ） |
+| `analyze/` | 3 | **ローカルソース監査**、**クエリ条件の検証**、**データの照会と一括変更** |
+| `explore/` | 3 | **テーブル変更時に実行されるロジックの追跡**、**レコード 1 件の履歴の再構成**、**資産・CMDB・ITOM テーブルマップ** |
+| `manage/` | 4 | **アプリソースのダウンロード**、**ローカル同期**（diff と競合検出の後にプッシュ）、**Flow Designer の作成**、**UI テストの証跡** |
 
 ### Skill Metadata
 

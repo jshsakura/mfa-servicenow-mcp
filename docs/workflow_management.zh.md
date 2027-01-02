@@ -1,288 +1,142 @@
-# ServiceNow MCP 中的工作流管理
+# 工作流管理
 
-本文档涵盖 MCP 服务器暴露的两个工作流引擎：
+ServiceNow 有两个工作流引擎，分别使用不同的工具。
 
-1. **旧版 Workflow**（`wf_workflow`）：由下方的 `manage_workflow` 操作路由器驱动。
-2. **Flow Designer**（`sys_hub_flow`）：带操作分派的统一 `manage_flow_designer` 工具。在所有包中均为只读（`list` / `get_detail` / `get_executions` / `compare` 以及操作源读取）；写入操作已撤销。Action/SubFlow/Playbook 表记录在 [Flow Designer 表对照](#flow-designer-表对照)中。
+| 引擎 | 表 | 工具 | 权限 |
+| --- | --- | --- | --- |
+| 旧版工作流 | `wf_workflow` | `manage_workflow` | 读取和写入，取决于所用的包 |
+| Flow Designer | `sys_hub_flow` | `manage_flow_designer` | 在所有包中均为只读 |
 
-如果你不确定某个流程使用哪个引擎，从 `manage_flow_designer(action="list")`（现代实例）开始，并回退到 `manage_workflow(action="list")` 以查找旧版 `wf_workflow` 记录。
+如果不确定流程使用哪个引擎，请先运行 `manage_flow_designer(action="list")`。如果没有找到，再用 `manage_workflow(action="list")` 查找旧版记录。
 
-## 概述
+## `manage_workflow`
 
-ServiceNow 工作流是一项强大的自动化功能，让你能够定义并自动化业务流程。ServiceNow MCP 服务器中的工作流管理工具让你能够查看、创建和修改 ServiceNow 实例中的工作流。
+旧版引擎只用这一个工具，通过 `action` 选择操作。所有写入都需要 `confirm="approve"`。可以先传入 `dry_run=true`，只预览改动而不实际写入。
 
-## 可用工具
+### 读取操作
 
-### 查看工作流
+| 操作 | 必填 | 可选 | 作用 |
+| --- | --- | --- | --- |
+| `list` | - | `name`, `active`, `table`, `query`, `limit`, `offset`, `count_only` | 列出工作流。未指定 `limit` 时返回 10 条记录。`table` 可以填写多个表名，用逗号分隔。 |
+| `get` | `workflow_id` | `include_versions`, `include_activities` | 获取一个工作流，并可按需返回版本历史或活动。 |
+| `list_versions` | `workflow_id` | `published_only` | 列出工作流的各个版本。`published_only=true` 只返回已发布的版本。 |
+| `get_activities` | `workflow_id` / `version_id` | - | 列出某个版本的活动。未指定 `version_id` 时读取最新的已发布版本。 |
+| `export` | `workflow_id` | `version_id`, `output_dir` | 将一个版本的完整结构写入磁盘，包括活动及其变量和脚本、转换关系以及触发条件。 |
+| `verify` | `workflow_id` | `output_dir` | 将服务器与导出的文件进行比较，确认你在 Workflow Editor 中所做的脚本修改是否已经生效。 |
 
-1. **manage_workflow(action="list")** - 从 ServiceNow 列出工作流
-   - 参数：
-     - `limit`（可选）：要返回的最大记录数（默认值：10）
-     - `offset`（可选）：起始偏移量（默认值：0）
-     - `active`（可选）：按活动状态过滤（true/false）
-     - `name`（可选）：按名称过滤（包含）
-     - `query`（可选）：附加的查询字符串
+### 写入操作
 
-2. **manage_workflow(action="get")** - 获取特定工作流的详细信息
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
+| 操作 | 必填 | 可选 | 作用 |
+| --- | --- | --- | --- |
+| `create` | `name` | `description`, `table`, `attributes` | 创建工作流记录。 |
+| `update` | `workflow_id` | `name`, `description`, `table`, `attributes` | 更新工作流记录。至少需要指定一个可选字段。 |
+| `activate` | `workflow_id` | - | 发布最新的版本。如果已有发布的版本，则不做任何更改。 |
+| `deactivate` | `workflow_id` | - | 取消发布当前已发布的版本。 |
+| `delete` | `workflow_id` | `force` | 删除工作流。如果仍有正在运行的上下文，除非传入 `force=true`，否则会阻止删除。 |
+| `add_activity` | `workflow_version_id`, `activity_name`, `activity_type` | `activity_description` | 向某个版本添加活动。`activity_type` 填写活动定义的名称或 sys_id。 |
+| `update_activity` | `activity_id` | `activity_name`, `activity_description` | 更新活动。至少需要指定一个可选字段。 |
+| `delete_activity` | `activity_id` | - | 删除活动。 |
+| `reorder_activities` | - | - | 不支持。返回 `REORDER_NOT_SUPPORTED`，不做任何更改。 |
 
-3. **manage_workflow(action="list_versions")** - 列出特定工作流的所有版本
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-     - `limit`（可选）：要返回的最大记录数（默认值：10）
-     - `offset`（可选）：起始偏移量（默认值：0）
+### 注意事项
 
-4. **manage_workflow(action="get_activities")** - 获取工作流中的所有活动
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-     - `version`（可选）：要获取活动的特定版本（如果未提供，将使用最新发布的版本）
+- **启用状态属于版本。** `wf_workflow` 没有 `active` 列，因此 `create` 和 `update` 不会写入 `active`，并会在响应中说明。请使用 `activate` 和 `deactivate`。
+- **执行顺序由连接关系决定。** `wf_activity` 没有顺序字段，下一步执行什么由 `wf_transition` 记录决定。要调整顺序，请在 Workflow Editor 中重新连接转换关系。
+- **请在 Workflow Editor 中编辑脚本。** 本工具不编辑活动脚本。先用 `export` 导出，修改导出的文件，在编辑器中应用（签出、粘贴、发布），再运行 `verify` 确认。
+- **可用的操作取决于包。** `standard` 提供 `list` 和 `get_activities`；`itsm_developer` 还提供 `export` 和 `verify`；`portal_developer` 提供所有读取操作；`platform_developer` 和 `full` 提供全部操作。
 
-### 修改工作流
+### 使用示例
 
-5. **manage_workflow**（action="create"）- 在 ServiceNow 中创建新工作流
-   - 参数：
-     - `name`（必填）：工作流的名称
-     - `description`（可选）：工作流的描述
-     - `table`（可选）：工作流适用的表
-     - `active`（可选）：工作流是否活动（默认值：true）
-     - `attributes`（可选）：工作流的附加属性
-
-6. **manage_workflow**（action="update"）- 更新现有工作流
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-     - `name`（可选）：工作流的名称
-     - `description`（可选）：工作流的描述
-     - `table`（可选）：工作流适用的表
-     - `active`（可选）：工作流是否活动
-     - `attributes`（可选）：工作流的附加属性
-
-7. **manage_workflow**（action="activate"）- 激活工作流
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-
-8. **manage_workflow**（action="deactivate"）- 停用工作流
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-
-### 管理工作流活动
-
-9. **manage_workflow**（action="add_activity"）- 向工作流添加新活动
-   - 参数：
-     - `workflow_id`（必填）：工作流 ID 或 sys_id
-     - `name`（必填）：活动的名称
-     - `description`（可选）：活动的描述
-     - `activity_type`（必填）：活动类型（例如 'approval'、'task'、'notification'）
-     - `attributes`（可选）：活动的附加属性
-     - `position`（可选）：在工作流中的位置（如果未提供，活动将添加到末尾）
-
-10. **manage_workflow**（action="update_activity"）- 更新工作流中的现有活动
-    - 参数：
-      - `activity_id`（必填）：活动 ID 或 sys_id
-      - `name`（可选）：活动的名称
-      - `description`（可选）：活动的描述
-      - `attributes`（可选）：活动的附加属性
-
-11. **manage_workflow**（action="delete_activity"）- 从工作流中删除活动
-    - 参数：
-      - `activity_id`（必填）：活动 ID 或 sys_id
-
-12. **manage_workflow**（action="reorder_activities"）- 更改工作流中活动的顺序
-    - 参数：
-      - `workflow_id`（必填）：工作流 ID 或 sys_id
-      - `activity_ids`（必填）：按期望顺序排列的活动 ID 列表
-
-## 使用示例
-
-### 查看工作流
-
-#### 列出所有活动的工作流
+列出活动状态的工作流:
 
 ```python
-result = list_workflows({
-    "active": True,
-    "limit": 20
-})
+manage_workflow(action="list", active=True, limit=20)
 ```
 
-#### 获取特定工作流的详情
+获取一个工作流及其版本:
 
 ```python
-result = get_workflow_details({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", include_versions=True)
 ```
 
-#### 列出工作流的所有版本
+读取特定版本的活动:
 
 ```python
-result = list_workflow_versions({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get_activities", version_id="aaaa1111bbbb2222cccc3333dddd0002")
 ```
 
-#### 获取工作流中的所有活动
+将工作流导出到磁盘:
 
 ```python
-result = get_workflow_activities({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="export", workflow_id="aaaa1111bbbb2222cccc3333dddd0001")
 ```
 
-### 修改工作流
-
-#### 创建新工作流
+先预览新工作流，再创建:
 
 ```python
-result = manage_workflow({"action": "create",
-    "name": "Software License Request",
-    "description": "Workflow for handling software license requests",
-    "table": "sc_request"
-})
+manage_workflow(action="create", name="Software License Request", table="sc_request", dry_run=True)
+manage_workflow(action="create", name="Software License Request", table="sc_request", confirm="approve")
 ```
 
-#### 更新现有工作流
+发布最新的版本:
 
 ```python
-result = manage_workflow({"action": "update",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "description": "Updated workflow description",
-    "active": True
-})
+manage_workflow(action="activate", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", confirm="approve")
 ```
 
-#### 激活工作流
+向某个版本添加活动:
 
 ```python
-result = manage_workflow({"action": "activate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(
+    action="add_activity",
+    workflow_version_id="aaaa1111bbbb2222cccc3333dddd0002",
+    activity_name="Manager Approval",
+    activity_type="Approval - User",
+    confirm="approve",
+)
 ```
 
-#### 停用工作流
+## Flow Designer
 
-```python
-result = manage_workflow({"action": "deactivate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
-```
+`manage_flow_designer` 用于读取和分析流程，不会修改流程。
 
-### 管理工作流活动
+| 操作 | 必填 | 可选 | 作用 |
+| --- | --- | --- | --- |
+| `list` | - | `flow_type`, `name_filter`, `scope`, `flow_status`, `include_inactive`, `query`, `limit`, `offset`, `count_only` | 搜索流程和子流程。指定 `flow_type` 还可以列出操作、playbook 和决策表。 |
+| `get_detail` | `flow_id` / `flow_name` | `include_structure`, `include_triggers`, `include_executions_summary`, `include_subflow_tree`, `trace_pill`, `node_id`, `summary_format`, `repeat_full` | 读取一个流程。`include_structure=true` 会附上步骤树，其中的条件已转换为可读文本；`node_id` 用于完整读取某一个步骤。 |
+| `get_executions` | - | `context_id`, `flow_id`, `flow_name`, `exec_state`, `source_record`, `source_table`, `errors_only`, `limit`, `offset` | 显示运行历史，至少需要一个筛选条件；指定 `context_id` 时显示某一次运行。`source_record` 填写 sys_id 或记录编号。如果编号不属于 `task` 系列的表，还需指定 `source_table`。 |
+| `compare` | `flow_id_a` / `name_a`, `flow_id_b` / `name_b` | `include_label_cache` | 比较两个流程的结构、子流程绑定和触发器。 |
+| `get_action_source` | `action_ref` | `include_versions`, `limit` | 读取自定义操作中各步骤的脚本。 |
+| `read_action` | `flow_id` / `action_ref` | - | 读取一个自定义操作的定义。 |
 
-#### 向工作流添加新活动
+`standard`、`itsm_developer` 和 `scripting` 附加包提供 `list`、`get_detail`、`get_executions` 和 `get_action_source`。`portal_developer`、`platform_developer` 和 `full` 还提供 `compare` 和 `read_action`。`core` 只有 `list`。
 
-```python
-result = manage_workflow({"action": "add_activity",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "name": "Manager Approval",
-    "description": "Approval step for the manager",
-    "activity_type": "approval"
-})
-```
+### 修改流程
 
-#### 更新现有活动
+保存流程时需要送回完整的 processflow 负载，而本工具只能处理该内部格式的一部分。曾经出现过通过 API 读取正常、在界面上却为空的条件，因此写入操作已被移除。
 
-```python
-result = manage_workflow({"action": "update_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002",
-    "name": "Updated Activity Name",
-    "description": "Updated activity description"
-})
-```
+请在 Workflow Studio 中修改。代理也可以在调试浏览器中通过 `act_in_debug_window` 自行操作，该工具包含在 `debug_window` 附加包中。这样，保存由 Workflow Studio 自己完成。
 
-#### 删除活动
-
-```python
-result = manage_workflow({"action": "delete_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002"
-})
-```
-
-#### 重新排序工作流中的活动
-
-```python
-result = manage_workflow({"action": "reorder_activities",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "activity_ids": [
-        "aaaa1111bbbb2222cccc3333dddd0002",
-        "aaaa1111bbbb2222cccc3333dddd0003",
-        "aaaa1111bbbb2222cccc3333dddd0004"
-    ]
-})
-```
-
-## Flow Designer 工具
-
-Flow Designer（`sys_hub_flow`）是旧版工作流的现代继任者。MCP 服务器通过 processflow API 暴露了一个屏幕保真级的读取，加上一个经验证的编辑面（条件、action 输入、属性、复制、激活），并按工具包进行门控。它唯一**不会**伪造的是发布：快照重编译受编辑器门控，因此该工具会返回一条手动发布指令，而非伪造的成功。对 `sys_hub_*` 的原始 Table-API 写入被阻止（守卫 G6），因为它们会损坏 flow 快照。
-
-### `manage_flow_designer`（统一）
-带操作分派的单个复合工具。取代了此前 6 个独立的 flow 工具（`list_flow_designers`、`get_flow_designer_detail`、`get_flow_designer_executions`、`compare_flows`、`update_flow_designer`、`manage_flow_edit`）。action 枚举在所有包中均为只读，写操作已移除；请在 Flow Designer UI 中编辑流程。
-
-读取操作（在 `standard` 中可用）：
-- `action="read"`（v1.18.6）：**屏幕保真**级的读取：一棵有序的、If/Else 嵌套的步骤树（action + 逻辑 + subflow 按执行顺序合并），条件**解码为人类可读文本**，data pill 解析到其生成步骤的标签，并附带自定义 Action 类型及其 Script 正文。已对环路/缺失 uid 加守卫。一个 142 节点的 flow 约 18K token（此前约 130K）。从这里开始理解一个 flow。
-- `action="read_action"`：读取单个自定义 Action 定义的 Script 正文。关键参数：`flow_id` 或 `action_ref`（sys_id 或精确的 name/internal_name）。
-- `action="list"`：搜索 flow/subflow。关键参数：`limit`、`offset`、`include_inactive`、`flow_status`、`scope`、`name_filter`。
-- `action="get_detail"`：flow 元数据 + 可选的重型区段。关键参数：`flow_id`（必填）、`include_structure`、`include_triggers`、`include_executions_summary`、`trace_pill`、`include_subflow_tree`、`summary_format`。
-- `action="get_executions"`：运行时历史（过滤器）或单次执行详情。关键参数：`context_id`（单次模式）、`flow_id`、`flow_name`、`exec_state`、`source_record`（sys_id 或记录编号）、`source_table`（默认 `task`；不继承 task 的自定义表必须指定）、`errors_only`、`limit`/`offset`。
-- `action="compare"`：按 `flow_id_a`/`flow_id_b` 或 `name_a`/`name_b` 比对两个 flow。报告结构差异、subflow 绑定、触发器差异。优于两次调用 `get_detail`。
-
-写入操作已撤销。`manage_flow_designer` 只读取和分析流程，不会修改它们：请在 Flow Designer 界面中编辑。流程编辑会将整个 processflow 负载 PUT 回去，而本工具只是部分建模了该内部格式：`label_cache` 中缺失的一个 pill 会产生通过 API 读取正常、**在界面上为空**的条件，并且每次保存都会成为随之发布的更新集条目。处理函数也一并删除；原因记录在 `flow_tools.py` 的 `git log` 中。
-
-**在 UI 中编辑的是代理本身。**“在 Flow Designer UI 中编辑”并不是把工作交还给用户。代理在调试浏览器中操作 Workflow Studio（`act_in_debug_window`）来创建和修改流程；保存由 Workflow Studio 自己完成，因此不会出现上述 `label_cache` 问题。每次保存后用 `get_detail` 读回结果，并在 `sys_update_xml` 中确认被哪个更新集捕获。参见 `flow-designer-build` 技能。
+每次保存后，请用 `get_detail` 重新读取流程，并在 `sys_update_xml` 中确认它被哪个更新集捕获。完整步骤见 `flow-designer-build` 技能。
 
 ### Flow Designer 表对照
 
 | Workflow Studio 标签页 | 表 |
 | --- | --- |
-| Flows / SubFlows | `sys_hub_flow` |
+| Flows / Subflows | `sys_hub_flow` |
 | Actions | `sys_hub_action_type_definition` |
 | Playbooks | `sys_pd_process_definition` |
 | Decision Tables | `sys_decision` |
 
-### 只读偏向
-
-在本代码库中，修改 flow 风险最高，损坏一个已发布的 flow 可能破坏整个实例的自动化。默认使用读取操作，把写入门控在明确的用户确认之后，并在任何更改之前优先用 `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` 来验证行为。
-
-## 常见活动类型
-
-ServiceNow 提供了若干在向工作流添加活动时可用的活动类型：
-
-1. **approval** - 需要用户操作的审批活动
-2. **task** - 需要完成的任务
-3. **notification** - 向用户发送通知
-4. **timer** - 等待指定时长
-5. **condition** - 评估条件并对工作流分支
-6. **script** - 执行脚本
-7. **wait_for_condition** - 等待直到某个条件满足
-8. **end** - 结束工作流
-
-## 最佳实践
-
-1. **版本控制**：在做出重大更改之前，始终创建工作流的新版本。
-2. **测试**：在部署到生产之前，先在非生产环境中测试工作流。
-3. **文档**：记录每个工作流和活动的目的与行为。
-4. **错误处理**：在工作流中包含错误处理，以应对意外情况。
-5. **通知**：使用通知活动让相关方了解工作流进度。
-
 ## 故障排查
 
-### 常见问题
-
-1. **错误："No published versions found for this workflow"**
-   - 此错误发生在尝试获取一个没有已发布版本的工作流的活动时。
-   - 解决方法：在尝试获取其活动之前，先发布该工作流的一个版本。
-
-2. **错误："Activity type is required"**
-   - 此错误发生在尝试添加活动时未指定其类型。
-   - 解决方法：添加活动时提供有效的活动类型。
-
-3. **错误："Cannot modify a published workflow version"**
-   - 此错误发生在尝试修改一个已发布的工作流版本时。
-   - 解决方法：在做出更改之前，先创建工作流的新草稿版本。
-
-4. **错误："Workflow ID is required"**
-   - 此错误发生在未为需要工作流 ID 的操作提供该 ID 时。
-   - 解决方法：确保在请求中包含工作流 ID。
+| 消息 | 原因与解决方法 |
+| --- | --- |
+| `No published versions found for workflow ...` | 该工作流没有已发布的版本。请指定从 `list_versions` 获得的 `version_id`。 |
+| `No activity definition named '...'` | 没有与 `activity_type` 匹配的活动定义。请从 `candidates` 列出的名称中选择。 |
+| `REORDER_NOT_SUPPORTED` | `wf_activity` 没有顺序字段。请在 Workflow Editor 中重新连接转换关系。 |
+| `... active workflow context(s) are still running ...` | 该工作流仍有正在运行的实例。请先用 `dry_run=true` 检查；确定仍要删除时再传入 `force=true`。 |
+| `Tool '...' is not available in the current package` | 当前包不包含该工具。消息中会列出包含它的包。请修改 `MCP_TOOL_PACKAGE` 并重启客户端。 |
 
 ## 其他资源
 
