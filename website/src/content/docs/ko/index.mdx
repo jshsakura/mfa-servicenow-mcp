@@ -27,8 +27,8 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
       Don't script your AI. <span class="hero-accent">Arm it.</span>
     </h1>
     <div class="hero-subtitle">
-      자연스럽게 AI에게 물어보세요.<br />
-      나머지는 MCP 스킬이 알아서 처리합니다.
+      필요한 일을 평소 쓰는 말로 AI에게 요청하세요.<br />
+      나머지는 MCP 스킬이 처리합니다.
     </div>
     <div class="hero-buttons">
       <a href="CLIENT_SETUP/" class="btn btn-primary">
@@ -49,55 +49,54 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
 <div class="section reveal" id="story">
   <div class="section-inner">
     <span class="section-label">개발 배경</span>
-    <h2 class="section-title">ServiceNow 관리자를 위한 브라우저 인증 MCP가 없어서, 직접 만들었습니다.</h2>
+    <h2 class="section-title">브라우저로 인증하는 ServiceNow 관리자용 MCP가 없어서 직접 만들었습니다.</h2>
     <div class="section-desc">
-      ServiceNow 포털을 개발하면서 시작된 일입니다. 위젯, 페이지, 스크립트 인클루드까지 얽힌
-      의존성 그래프였습니다.<br />
-      진짜 어려운 건 코드를 고치는 게 아니라, 뭐가 왜 깨졌는지 손대기 전에 정확히 진단하는
-      거였습니다.<br />
-      AI 에이전트가 그 진단을 믿을 만하게 해낼 수 있다는 걸 확인하고 나니, 다음 질문은 자연스럽게
-      테스트와 배포까지 안전하게 맡길 수 있느냐였습니다.
+      ServiceNow 포털을 개발하면서 시작한 프로젝트입니다. 위젯, 페이지, 스크립트 인클루드가 서로 복잡하게
+      얽혀 있었습니다.<br />
+      코드를 고치는 일보다, 고치기 전에 무엇이 왜 잘못됐는지 정확히 알아내는 일이 더
+      어려웠습니다.<br />
+      AI 에이전트가 이 진단을 제대로 해내는 것을 확인한 뒤에는, 테스트와 배포까지 안전하게 맡길 수
+      있을지 고민했습니다.
     </div>
     <div class="section-desc">
-      그 진단을 위해서는 Table API만으로는 부족했습니다.<br />
-      Flow Designer의 실제 구조(트리거, 액션, 플로우가 왜 실행됐는지 안 됐는지)는 일반 REST
-      인증으로는 닿을 수 없는 세션 전용 엔드포인트 뒤에 있습니다.<br />
-      그래서 이 도구는 설정 파일에 박힌 API 키가 아니라 진짜 브라우저 인증으로 확장돼야
-      했습니다.<br />
-      관리자에게 진짜 필요한 건 실제 관리자가 이미 갖고 있는 것, 곧 MFA/SSO/SAML로 보호되는 진짜
-      세션입니다.<br />
-      ServiceNow에 대해 이걸 해주는 MCP가 없길래, 그게 이 프로젝트의 핵심 구조가 됐습니다.
-      에이전트는 키를 들고 있는 대신 살아있는 브라우저 세션을 그대로 물려받습니다.
+      제대로 진단하려면 Table API만으로는 부족했습니다.<br />
+      Flow Designer의 실제 구조(트리거, 액션, 플로우가 왜 실행됐는지 안 됐는지)는 로그인한
+      세션으로만 읽을 수 있고, 일반 REST 인증으로는 접근할 수 없습니다.<br />
+      그래서 설정 파일에 API 키를 적는 대신 실제 브라우저로 로그인하는 방식을
+      선택했습니다.<br />
+      필요한 것은 관리자가 이미 쓰고 있는, MFA/SSO/SAML로 보호되는
+      세션이었습니다.<br />
+      그렇게 하는 ServiceNow용 MCP가 없었기 때문에 이 방식을 프로젝트의 중심에 두었습니다.
+      에이전트는 API 키 없이 로그인된 브라우저 세션을 사용합니다.
     </div>
     <div class="section-desc">
-      거기서부터 이건 단순한 API 래퍼가 아니게 됐습니다.<br />
-      모든 쓰기 작업은 숙련된 엔지니어가 손으로 직접 할 때와 같은 절차를 거칩니다. 로컬에서 먼저 작업하고,
-      푸시 전에 라이브 서버와 diff하고, 충돌하는 수정은 조용히 덮어써지는 대신 잡아내도록 앵커링합니다.
-      그리고 결과를 증명할 수 있습니다. 배포 XML은 실제로 라이브 인스턴스에서 나왔다는 증명서를 함께 지니고
-      있습니다.
+      소스를 수정할 때는 숙련된 엔지니어가 직접 할 때와 같은 절차를 따릅니다.<br />
+      로컬에서 먼저 작업하고, 반영하기 전에 현재 서버의 내용과 비교합니다. 그사이 다른 사람이 수정했다면
+      덮어쓰지 않고 충돌을 알립니다. 배포 XML에는 실제 인스턴스에서 내보냈다는 기록을 함께
+      남깁니다.
     </div>
     <div class="section-desc" style="margin-bottom:24px;">
-      토큰 비용도 같은 취급을 받았습니다. 모든 스키마는 압축되고, 모든 패키지는 에이전트가
-      실제로 쓸 수 있는 만큼만 노출됩니다.<br />
-      여기 있는 모든 설계 결정은 스펙이 아니라 실제 ServiceNow 포털 업무에서 실전 검증을 거쳐
-      나온 것들입니다.
+      토큰 비용도 줄였습니다. 도구 스키마를 압축하고, 작업에 필요한 도구만 패키지로 묶어
+      제공합니다.<br />
+      이런 기능은 모두 실제 ServiceNow 포털 업무에서 필요해서 만들고, 업무에 쓰면서
+      다듬었습니다.
     </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> 정확한 진단</h3>
-        <p>어떤 위젯, 어떤 스크립트 인클루드, 어떤 플로우인지, 스택 트레이스로 대충 짐작하는 대신 실제 의존성 체인을 추적합니다.</p>
+        <p>스택 트레이스만 보고 짐작하지 않고, 어떤 위젯과 스크립트 인클루드, 플로우가 연결되어 있는지 실제 의존 관계를 따라가며 확인합니다.</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3><CardIcon name="key" /> 비밀 값이 아니라 세션</h3>
-        <p>Flow Designer의 실제 구조는 Table API가 닿지 못하는 세션 전용 엔드포인트 뒤에 있습니다. 에이전트는 API 키 대신 살아있는 관리자 세션(MFA, SSO, SAML)을 그대로 물려받습니다.</p>
+        <h3><CardIcon name="key" /> API 키 대신 로그인 세션</h3>
+        <p>Flow Designer의 실제 구조는 로그인한 세션으로만 읽을 수 있습니다. 에이전트는 API 키 대신 MFA, SSO, SAML로 로그인한 관리자 세션을 사용합니다.</p>
       </div>
       <div class="step-card" style="--i:3">
-        <h3><CardIcon name="compass" /> 앵커링된 동기화</h3>
-        <p>모든 푸시는 먼저 라이브 레코드와 diff되고 앵커링됩니다. 그래서 충돌하는 수정은 조용히 덮어써지지 않고 잡힙니다.</p>
+        <h3><CardIcon name="compass" /> 충돌을 확인하는 동기화</h3>
+        <p>서버에 반영하기 전에 현재 레코드와 비교합니다. 내려받은 뒤에 다른 사람이 수정했다면 덮어쓰지 않고 충돌을 알립니다.</p>
       </div>
       <div class="step-card" style="--i:4">
-        <h3><CardIcon name="feather" /> 설계 단계부터 토큰을 의식함</h3>
-        <p>압축된 스키마, 패키지 단위 도구, 필요한 필드만 읽기. 비용은 나중에 생각할 문제가 아니라 설계 제약입니다.</p>
+        <h3><CardIcon name="feather" /> 토큰을 아끼는 설계</h3>
+        <p>스키마를 압축하고, 패키지에 든 도구만 불러오고, 필요한 필드만 읽습니다.</p>
       </div>
     </div>
   </div>
@@ -106,10 +105,10 @@ export const mcpEnvSnippet = `"SERVICENOW_INSTANCE_URL": "https://your-instance.
 <div class="section reveal" id="install" style="padding-top:48px;">
   <div class="section-inner">
     <span class="section-label">빠른 시작</span>
-    <h2 class="section-title">이 한 줄만 복사하세요. 끝입니다.</h2>
+    <h2 class="section-title">이 명령만 복사하면 됩니다.</h2>
     <div class="section-desc">
-      아래 명령어를 AI 코딩 어시스턴트에 붙여넣으세요.<br />
-      uv, Playwright, MCP 설정, 스킬 설치까지 한 번에 자동으로 설정됩니다.
+      아래 내용을 AI 코딩 어시스턴트에 붙여 넣으세요.<br />
+      uv와 Playwright 설치부터 MCP 설정, 스킬 설치까지 AI가 진행합니다.
     </div>
 
     <InstallTabs
@@ -131,7 +130,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
     </div>
 
     <div class="section-desc" style="margin-top:16px; font-size:0.9rem;">
-      회사 보안툴이 <code>uvx</code>를 막는 환경이라면 아래{" "}
+      회사 보안 프로그램이 <code>uvx</code>를 차단한다면 아래{" "}
       <a href="#local-install">uvx가 막힐 때 (pip)</a> 섹션을 참고하세요.
     </div>
 
@@ -139,8 +138,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">수동 설치 · 설치 + 설정</span>
       <h2 class="section-title">설치 후 클라이언트 설정에 추가</h2>
       <div class="section-desc">
-        터미널에서 직접 하려면: uv + Chromium 설치 후, MCP 클라이언트 설정파일에 서버를 추가하세요(아래 예시).<br />
-        별도 installer 명령도, 클라이언트별 플래그도 없습니다.
+        터미널에서 직접 설치하려면 uv와 Chromium을 설치한 뒤, 아래 예시를 참고해 MCP 클라이언트 설정 파일에 서버를 추가하세요.
       </div>
     </div>
 
@@ -227,7 +225,7 @@ python -m playwright install chromium`,
       <span class="section-label">수동 복구용</span>
       <h2 class="section-title">클라이언트 설정을 직접 점검하거나 복구하기</h2>
       <div class="section-desc">
-        installer가 권장 경로입니다. 아래 원시 설정 예시는 설정 파일을 직접 점검하거나 복구해야 할 때만 사용하세요.
+        가장 쉬운 방법은 이 페이지 위쪽의 명령을 AI에 붙여 넣는 것입니다. 아래 예시는 서버를 직접 추가하거나 클라이언트 설정을 점검하고 복구할 때 사용하세요.
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -314,9 +312,9 @@ SERVICENOW_PASSWORD = "your-password"`,
       <span class="section-label">수동 설치 · 3단계</span>
       <h2 class="section-title">LLM 최적화 스킬 추가하기</h2>
       <div class="section-desc">
-        도구(Tool)만으로는 단순한 API 호출일 뿐입니다.<br />
-        안전 장치, 롤백, 문맥 인식을 통한 위임 파이프라인이 포함된 스킬(Skill)들이 결합되었을 때<br />
-        LLM은 진정으로 유용해집니다. 현재 10개 스킬을 지원하며 릴리스마다 더 추가되고 있습니다.
+        스킬은 도구를 어떤 순서로 쓰고 무엇을 확인해야 하는지 적어 둔 작업 절차입니다.<br />
+        AI가 매번 방법을 새로 찾지 않고, 검증된 절차를 따라 작업하게 합니다.<br />
+        현재 10개 스킬을 지원하며, 세 가지 카테고리로 나뉩니다.
       </div>
     </div>
 
@@ -333,15 +331,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>스킬 1개: 로컬 소스 감사: 상호참조, 데드코드, 실행 순서, HTML 리포트</p>
+        <p>스킬 3개: 로컬 소스 감사, 조건 점검, 데이터로 질문에 답하기</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>스킬 1개: 플로우 트리거 추적: 테이블 변경 시 어떤 워크플로우/플로우가 실행되는지</p>
+        <p>스킬 3개: 플로우 트리거 추적, 레코드 변경 이력 조사, 자산과 ITOM 연결 관계 파악</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>스킬 2개: 앱 소스 다운로드, 로컬 동기화(diff → 충돌 탐지 후 푸시)</p>
+        <p>스킬 4개: 앱 소스 다운로드, 충돌을 확인하는 로컬 동기화, Flow Designer 플로우 제작, UI 테스트 증적</p>
       </div>
     </div>
   </div>
@@ -374,37 +372,37 @@ SERVICENOW_PASSWORD = "your-password"`,
   </div>
   <div class="hero-stat">
     <span class="hero-stat-value">3</span>
-    <span class="hero-stat-label">스킬 패키지</span>
+    <span class="hero-stat-label">스킬 카테고리</span>
   </div>
   <div class="hero-stat">
     <span class="hero-stat-value">0</span>
-    <span class="hero-stat-label">외부 공유되는 자격 증명</span>
+    <span class="hero-stat-label">외부로 보내는 로그인 정보</span>
   </div>
 </div>
 
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">작동 방식</span>
-    <h2 class="section-title">운영 환경까지 단 3단계</h2>
+    <h2 class="section-title">세 단계로 시작하기</h2>
     <div class="section-desc">
-      설정할 API 키나 구성 파일에 넣을 비밀번호가 없습니다.<br />
-      브라우저를 통해 한 번만 인증하면 AI 에이전트가 실시간 세션을 상속받습니다.
+      API 키를 만들거나 설정 파일에 비밀번호를 적지 않아도 됩니다.<br />
+      브라우저에서 로그인하면 AI 에이전트가 그 세션을 사용합니다.
     </div>
     <div class="steps-grid reveal-stagger">
       <div class="step-card" style="--i:1">
         <div class="step-number">1</div>
         <h3>설치</h3>
-        <p><code>uvx</code>를 사용한 명령 한 줄로 모든 설정이 끝납니다. 제로 구성(Zero config).</p>
+        <p><code>uvx</code>로 서버를 설치하고 MCP 클라이언트 설정에 추가합니다.</p>
       </div>
       <div class="step-card" style="--i:2">
         <div class="step-number">2</div>
         <h3>인증</h3>
-        <p>실제 브라우저가 열려 조직에서 요구하는 MFA, SSO, SAML을 처리합니다.</p>
+        <p>브라우저가 열리면 조직에서 쓰는 방식(MFA, SSO, SAML)대로 로그인합니다.</p>
       </div>
       <div class="step-card" style="--i:3">
         <div class="step-number">3</div>
         <h3>연결</h3>
-        <p>Claude, Cursor, Zed 또는 모든 MCP 클라이언트에 연결하세요. 등록 도구 83개가 활성 패키지 프로필을 통해 준비됩니다.</p>
+        <p>Claude, Cursor, Zed 등 원하는 MCP 클라이언트에서 사용하세요. 등록 도구 83개 중 선택한 패키지에 든 도구만 불러옵니다.</p>
       </div>
     </div>
   </div>
@@ -413,23 +411,23 @@ SERVICENOW_PASSWORD = "your-password"`,
 <div class="section reveal">
   <div class="section-inner">
     <span class="section-label">주요 기능</span>
-    <h2 class="section-title">엔터프라이즈 환경에 맞게 구축됨</h2>
+    <h2 class="section-title">기업 환경을 위한 기능</h2>
     <div class="section-desc">
-      AI 에이전트와 ServiceNow를<br />
-      대규모로 안전하게 연결하는 데 필요한 모든 것을 제공합니다.
+      AI 에이전트를 ServiceNow에<br />
+      안전하게 연결하는 데 필요한 기능을 제공합니다.
     </div>
     <div class="feature-grid reveal-stagger">
       <div class="step-card" style="--i:1">
-        <h3><CardIcon name="lock" /> 제로 트러스트 보안</h3>
-        <p>브라우저 기반 인증은 자격 증명이 절대 로컬 장치를 벗어나지 않음을 의미합니다. MFA, SSO, SAML 및 조직에서 사용하는 모든 로그인 흐름을 지원합니다.</p>
+        <h3><CardIcon name="lock" /> 브라우저 로그인</h3>
+        <p>내 PC의 브라우저에서 직접 로그인하며, 세션도 내 PC에만 저장합니다. MFA, SSO, SAML 등 조직에서 쓰는 로그인 방식을 그대로 사용합니다.</p>
       </div>
       <div class="step-card" style="--i:2">
-        <h3><CardIcon name="bolt" /> 토큰 효율 성능</h3>
-        <p>레이지 도구 디스커버리, 패키지별 스키마, 컴팩트 JSON, 응답 캐싱, 배치 조회로 startup과 LLM 컨텍스트 비용을 낮춥니다.</p>
+        <h3><CardIcon name="bolt" /> 적은 토큰 사용량</h3>
+        <p>필요한 도구만 불러오고, 스키마와 JSON을 압축하고, 응답을 캐시하고, 여러 조회를 묶어 처리합니다. 시작이 빠르고 LLM 컨텍스트도 적게 씁니다.</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> 안전한 데이터 비교</h3>
-        <p>선택형 named instance는 read-only dev/test drift 확인으로 제한됩니다. 일반 도구는 하나의 active 인스턴스에만 고정됩니다.</p>
+        <p>이름을 붙인 여러 인스턴스에서 같은 레코드를 비교합니다. 따로 지정하지 않으면 활성 인스턴스만 호출하며, 다른 인스턴스에 쓰려면 명시적인 승인이 필요합니다.</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> 폭넓은 클라이언트 지원</h3>
@@ -440,8 +438,8 @@ SERVICENOW_PASSWORD = "your-password"`,
 </div>
 
 <div class="cta-banner reveal">
-  <h2>AI를 ServiceNow에 연결할 준비 되셨나요?</h2>
-  <p>단계별 가이드로 5분 안에 설정을 완료하세요.</p>
+  <h2>AI를 ServiceNow에 연결해 보세요</h2>
+  <p>설정 가이드를 따라 차례대로 진행하면 됩니다.</p>
   <a href="CLIENT_SETUP/" class="btn btn-primary">설정 가이드 보기</a>
 </div>
 

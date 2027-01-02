@@ -177,7 +177,6 @@ All that changes is an alias list taking the place of `SERVICENOW_INSTANCE_URL`;
 - **Production is protected by default**: an alias without `allow_writes` is read-only. In the example above, `prod` cannot be written to at all.
 - **Query another instance without restarting**: pass `instance` to a read tool, as in `sn_query(instance="prod", ...)`.
 - **Compare across instances**: `compare_instances` puts the same component from dev and prod side by side.
-- **One login**: the browser session is shared across aliases.
 
 The full rules (write routing, gates, `${ENV}` references) live in [Multiple instances: two approaches](#profiles-vs-multi-process). Only reach for **B. Multi-process** there if the connections have to look separate in your client's UI.
 
@@ -339,12 +338,12 @@ The examples above are single-instance, and that stays the default. With more th
 | Connections the client sees | 1 | 3 |
 | Choosing an instance | `instance="test"` per call | pinned to the process |
 | Cross-instance comparison | **works** (`compare_instances`) | impossible: processes don't know each other |
-| Browser login | one shared session | one login per process |
+| Browser login | once per instance | once per instance |
 | Write control | `allow_writes` per alias | per-process config |
 
-**Most people want A.** Write safety is already solved there: leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison and a single login.
+**Most people want A.** Write safety is already solved there: leave `allow_writes` off a prod alias and it's read-only, and writes to a non-active instance have to clear the `confirm_instance` gate. On top of that, only A gives you cross-instance comparison.
 
-**Pick B only when the connections need to be visibly separate in the client UI.** Tool names come through as `mcp_snow-prd_*`, so a human tells them apart at a glance. The cost is three logins, no comparison, and three copies of the config. Details: [Telling multiple connections apart](#telling-multiple-connections-apart---server-name).
+**Pick B only when the connections need to be visibly separate in the client UI.** Tool names come through as `mcp_snow-prd_*`, so a human tells them apart at a glance. The cost is no comparison and three copies of the config. Details: [Telling multiple connections apart](#telling-multiple-connections-apart---server-name).
 
 ##### A. Profiles
 
@@ -728,7 +727,7 @@ Beyond the confirm gate, every write runs through deterministic guards that bloc
 
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools, including `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on`, never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
+| Concurrent edit (G3/G8) | Blindly overwriting a record a **different user** edited within the last 10 min. Covers `sn_write`, `manage_portal_component`, and the `manage_*` update tools, including `manage_script_include`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, and `manage_widget_dependency`. Decided by a **live remote read** of `sys_updated_by`/`sys_updated_on`, never the local copy. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window via `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (default `10`); fail-closed via `SERVICENOW_WRITE_GUARDS_FAIL=closed` |
 | Source push drift (live anchor + update-set HOLD) | Pushing edited source back with `update_remote_from_local` adds two checks the time-window can't catch: a **time-independent** compare of the remote's current `sys_updated_on` against the value recorded at download (catches an overwrite hours or **days** later), and a live check for the record being **held in another user's uncommitted update set**. | `force=true` to push past a detected drift |
 | Duplicate create (G9) | Silently creating a second record with a name that already exists, on tables ServiceNow does not make unique (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pass `allow_duplicate='true'` to create anyway |
 | Update set confirmation (G11) | Writing config into an update set nobody chose this session: `Default` (never promotes), the previous task's set, or one another session switched to. The first write into each set stops **once** and asks: shows the current set, your open sets, and your recent set names (to propose a new name in your own pattern), with continue / switch / create as calls. Browser auth only; data-record tools (incident, user, asset, …) skip it. Picking a set via `manage_session_context(action='set_update_set')` counts as the answer. A write tool that takes `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) captures into the named set for that call only and puts the session's app and set back, so parallel sessions of one user do not land in each other's set. | `confirm_update_set='<set name>'` (remembered per set for 12 hours, across reconnects; never for `Default`), or `update_set='<set>'` on the write |

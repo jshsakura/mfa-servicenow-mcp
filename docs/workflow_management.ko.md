@@ -1,288 +1,142 @@
-# ServiceNow MCP 워크플로우 관리
+# 워크플로우 관리
 
-이 문서는 두 종류의 워크플로우 엔진을 다룹니다.
+ServiceNow에는 워크플로우 엔진이 두 가지 있고, 엔진마다 쓰는 도구가 다릅니다.
 
-1. **레거시 워크플로우** (`wf_workflow`): 아래의 `manage_workflow` 액션 라우터로 조작합니다.
-2. **Flow Designer** (`sys_hub_flow`): 단일 통합 도구 `manage_flow_designer`(action 디스패치). 모든 패키지에서 읽기 전용입니다(`list` / `get_detail` / `get_executions` / `compare` 및 액션 소스 읽기). 쓰기 액션은 철회되었습니다. Action / SubFlow / Playbook 테이블은 [Flow Designer 테이블 맵](#flow-designer-테이블-맵) 참고.
+| 엔진 | 테이블 | 도구 | 권한 |
+| --- | --- | --- | --- |
+| 레거시 워크플로우 | `wf_workflow` | `manage_workflow` | 패키지에 따라 읽기와 쓰기 |
+| Flow Designer | `sys_hub_flow` | `manage_flow_designer` | 모든 패키지에서 읽기 전용 |
 
-어느 엔진을 쓰는지 모르겠으면 최신 인스턴스에서는 `manage_flow_designer(action="list")`로 시작하고, 레거시 `wf_workflow` 레코드는 `manage_workflow(action="list")`로 폴백하세요.
+프로세스가 어느 엔진을 쓰는지 모르면 `manage_flow_designer(action="list")`부터 확인하세요. 여기에 없으면 `manage_workflow(action="list")`로 레거시 레코드를 찾아보세요.
 
-## 개요
+## `manage_workflow`
 
-ServiceNow 워크플로우는 비즈니스 프로세스를 정의하고 자동화할 수 있는 강력한 기능입니다. ServiceNow MCP 서버의 워크플로우 관리 도구를 사용하면 ServiceNow 인스턴스의 워크플로우를 조회, 생성, 수정할 수 있습니다.
+레거시 엔진은 이 도구 하나로 다루며, 할 일은 `action`으로 고릅니다. 모든 쓰기에는 `confirm="approve"`가 필요합니다. 먼저 `dry_run=true`로 호출하면 실제로 쓰지 않고 바뀔 내용만 볼 수 있습니다.
 
-## 사용 가능한 도구
+### 읽기 action
 
-### 워크플로우 조회
+| Action | 필수 | 선택 | 하는 일 |
+| --- | --- | --- | --- |
+| `list` | - | `name`, `active`, `table`, `query`, `limit`, `offset`, `count_only` | 워크플로우 목록을 조회합니다. `limit`을 지정하지 않으면 10개를 반환합니다. `table`에는 테이블 이름을 쉼표로 구분해 여러 개 넣을 수 있습니다. |
+| `get` | `workflow_id` | `include_versions`, `include_activities` | 워크플로우 하나를 조회합니다. 요청하면 버전 이력과 액티비티도 함께 반환합니다. |
+| `list_versions` | `workflow_id` | `published_only` | 워크플로우의 버전 목록을 조회합니다. `published_only=true`를 주면 게시된 버전만 나옵니다. |
+| `get_activities` | `workflow_id` / `version_id` | - | 한 버전의 액티비티 목록을 조회합니다. `version_id`가 없으면 가장 최근에 게시된 버전을 읽습니다. |
+| `export` | `workflow_id` | `version_id`, `output_dir` | 한 버전의 전체 구조를 파일로 저장합니다. 액티비티와 변수, 스크립트, 트랜지션, 시작 조건이 모두 들어갑니다. |
+| `verify` | `workflow_id` | `output_dir` | Workflow Editor에서 적용한 스크립트 수정이 서버에 반영됐는지, 내보낸 파일과 비교해 확인합니다. |
 
-1. **manage_workflow(action="list")** - ServiceNow에서 워크플로우 목록을 조회합니다.
-   - 매개변수:
-     - `limit` (선택): 반환할 최대 레코드 수 (기본값: 10)
-     - `offset` (선택): 조회 시작 위치 (기본값: 0)
-     - `active` (선택): 활성 상태로 필터링 (true/false)
-     - `name` (선택): 이름으로 필터링 (포함 검색)
-     - `query` (선택): 추가 쿼리 문자열
+### 쓰기 action
 
-2. **manage_workflow(action="get")** - 특정 워크플로우의 상세 정보를 조회합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
+| Action | 필수 | 선택 | 하는 일 |
+| --- | --- | --- | --- |
+| `create` | `name` | `description`, `table`, `attributes` | 워크플로우 레코드를 만듭니다. |
+| `update` | `workflow_id` | `name`, `description`, `table`, `attributes` | 워크플로우 레코드를 수정합니다. 선택 항목을 하나 이상 지정해야 합니다. |
+| `activate` | `workflow_id` | - | 가장 최근 버전을 게시합니다. 이미 게시된 버전이 있으면 아무것도 바꾸지 않습니다. |
+| `deactivate` | `workflow_id` | - | 게시된 버전의 게시를 해제합니다. |
+| `delete` | `workflow_id` | `force` | 워크플로우를 삭제합니다. 실행 중인 컨텍스트가 있으면 `force=true`를 주지 않는 한 삭제를 막습니다. |
+| `add_activity` | `workflow_version_id`, `activity_name`, `activity_type` | `activity_description` | 버전에 액티비티를 추가합니다. `activity_type`에는 액티비티 정의의 이름이나 sys_id를 넣습니다. |
+| `update_activity` | `activity_id` | `activity_name`, `activity_description` | 액티비티를 수정합니다. 선택 항목을 하나 이상 지정해야 합니다. |
+| `delete_activity` | `activity_id` | - | 액티비티를 삭제합니다. |
+| `reorder_activities` | - | - | 지원하지 않습니다. `REORDER_NOT_SUPPORTED`를 반환하고 아무것도 바꾸지 않습니다. |
 
-3. **manage_workflow(action="list_versions")** - 특정 워크플로우의 모든 버전을 조회합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-     - `limit` (선택): 반환할 최대 레코드 수 (기본값: 10)
-     - `offset` (선택): 조회 시작 위치 (기본값: 0)
+### 알아 둘 점
 
-4. **manage_workflow(action="get_activities")** - 워크플로우의 모든 액티비티를 조회합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-     - `version` (선택): 액티비티를 조회할 특정 버전 (지정하지 않으면 최신 게시된 버전이 사용됩니다)
+- **활성화는 버전 단위로 합니다.** `wf_workflow`에는 `active` 컬럼이 없습니다. 그래서 `create`와 `update`는 `active` 값을 쓰지 않고, 쓰지 않았다는 사실을 응답으로 알려 줍니다. `activate`와 `deactivate`를 사용하세요.
+- **실행 순서는 연결 관계로 정해집니다.** `wf_activity`에는 순서 필드가 없고, `wf_transition` 레코드가 다음에 실행할 액티비티를 정합니다. 순서를 바꾸려면 Workflow Editor에서 트랜지션을 다시 연결하세요.
+- **스크립트는 Workflow Editor에서 수정합니다.** 이 도구로는 액티비티 스크립트를 수정하지 않습니다. `export`로 내보낸 파일을 고치고, 에디터에서 적용한 다음(체크아웃, 붙여넣기, 게시) `verify`로 확인하세요.
+- **쓸 수 있는 action은 패키지마다 다릅니다.** `standard`에서는 `list`와 `get_activities`를 쓸 수 있습니다. `itsm_developer`에는 `export`와 `verify`가 추가됩니다. `portal_developer`에서는 읽기 action을 모두, `platform_developer`와 `full`에서는 모든 action을 쓸 수 있습니다.
 
-### 워크플로우 수정
+### 사용 예시
 
-5. **manage_workflow** (action="create") - ServiceNow에 새 워크플로우를 생성합니다.
-   - 매개변수:
-     - `name` (필수): 워크플로우 이름
-     - `description` (선택): 워크플로우 설명
-     - `table` (선택): 워크플로우가 적용되는 테이블
-     - `active` (선택): 워크플로우 활성화 여부 (기본값: true)
-     - `attributes` (선택): 워크플로우 추가 속성
-
-6. **manage_workflow** (action="update") - 기존 워크플로우를 업데이트합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-     - `name` (선택): 워크플로우 이름
-     - `description` (선택): 워크플로우 설명
-     - `table` (선택): 워크플로우가 적용되는 테이블
-     - `active` (선택): 워크플로우 활성화 여부
-     - `attributes` (선택): 워크플로우 추가 속성
-
-7. **manage_workflow** (action="activate") - 워크플로우를 활성화합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-
-8. **manage_workflow** (action="deactivate") - 워크플로우를 비활성화합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-
-### 워크플로우 액티비티 관리
-
-9. **manage_workflow** (action="add_activity") - 워크플로우에 새 액티비티를 추가합니다.
-   - 매개변수:
-     - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-     - `name` (필수): 액티비티 이름
-     - `description` (선택): 액티비티 설명
-     - `activity_type` (필수): 액티비티 유형 (예: 'approval', 'task', 'notification')
-     - `attributes` (선택): 액티비티 추가 속성
-     - `position` (선택): 워크플로우 내 위치 (지정하지 않으면 마지막에 추가됩니다)
-
-10. **manage_workflow** (action="update_activity") - 워크플로우의 기존 액티비티를 업데이트합니다.
-    - 매개변수:
-      - `activity_id` (필수): 액티비티 ID 또는 sys_id
-      - `name` (선택): 액티비티 이름
-      - `description` (선택): 액티비티 설명
-      - `attributes` (선택): 액티비티 추가 속성
-
-11. **manage_workflow** (action="delete_activity") - 워크플로우에서 액티비티를 삭제합니다.
-    - 매개변수:
-      - `activity_id` (필수): 액티비티 ID 또는 sys_id
-
-12. **manage_workflow** (action="reorder_activities") - 워크플로우 내 액티비티 순서를 변경합니다.
-    - 매개변수:
-      - `workflow_id` (필수): 워크플로우 ID 또는 sys_id
-      - `activity_ids` (필수): 원하는 순서대로 정렬된 액티비티 ID 목록
-
-## 사용 예시
-
-### 워크플로우 조회
-
-#### 모든 활성 워크플로우 조회
+활성 워크플로우 목록 조회:
 
 ```python
-result = list_workflows({
-    "active": True,
-    "limit": 20
-})
+manage_workflow(action="list", active=True, limit=20)
 ```
 
-#### 특정 워크플로우 상세 조회
+워크플로우와 버전 이력 조회:
 
 ```python
-result = get_workflow_details({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", include_versions=True)
 ```
 
-#### 워크플로우의 모든 버전 조회
+특정 버전의 액티비티 조회:
 
 ```python
-result = list_workflow_versions({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get_activities", version_id="aaaa1111bbbb2222cccc3333dddd0002")
 ```
 
-#### 워크플로우의 모든 액티비티 조회
+워크플로우를 파일로 내보내기:
 
 ```python
-result = get_workflow_activities({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="export", workflow_id="aaaa1111bbbb2222cccc3333dddd0001")
 ```
 
-### 워크플로우 수정
-
-#### 새 워크플로우 생성
+새 워크플로우를 미리 확인한 뒤 생성:
 
 ```python
-result = manage_workflow({"action": "create",
-    "name": "Software License Request",
-    "description": "Workflow for handling software license requests",
-    "table": "sc_request"
-})
+manage_workflow(action="create", name="Software License Request", table="sc_request", dry_run=True)
+manage_workflow(action="create", name="Software License Request", table="sc_request", confirm="approve")
 ```
 
-#### 기존 워크플로우 업데이트
+가장 최근 버전 게시:
 
 ```python
-result = manage_workflow({"action": "update",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "description": "Updated workflow description",
-    "active": True
-})
+manage_workflow(action="activate", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", confirm="approve")
 ```
 
-#### 워크플로우 활성화
+버전에 액티비티 추가:
 
 ```python
-result = manage_workflow({"action": "activate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(
+    action="add_activity",
+    workflow_version_id="aaaa1111bbbb2222cccc3333dddd0002",
+    activity_name="Manager Approval",
+    activity_type="Approval - User",
+    confirm="approve",
+)
 ```
 
-#### 워크플로우 비활성화
+## Flow Designer
 
-```python
-result = manage_workflow({"action": "deactivate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
-```
+`manage_flow_designer`는 플로우를 읽고 분석하는 도구입니다. 플로우를 변경하지는 않습니다.
 
-### 워크플로우 액티비티 관리
+| Action | 필수 | 선택 | 하는 일 |
+| --- | --- | --- | --- |
+| `list` | - | `flow_type`, `name_filter`, `scope`, `flow_status`, `include_inactive`, `query`, `limit`, `offset`, `count_only` | 플로우와 서브플로우를 검색합니다. `flow_type`을 지정하면 액션, 플레이북, 의사결정 테이블 목록도 볼 수 있습니다. |
+| `get_detail` | `flow_id` / `flow_name` | `include_structure`, `include_triggers`, `include_executions_summary`, `include_subflow_tree`, `trace_pill`, `node_id`, `summary_format`, `repeat_full` | 플로우 하나를 읽습니다. `include_structure=true`를 주면 조건을 읽기 쉬운 글로 바꾼 단계 트리가 포함됩니다. `node_id`를 주면 한 단계를 전부 읽습니다. |
+| `get_executions` | - | `context_id`, `flow_id`, `flow_name`, `exec_state`, `source_record`, `source_table`, `errors_only`, `limit`, `offset` | 실행 이력을 조회합니다. 필터를 하나 이상 지정해야 하며, `context_id`를 주면 실행 한 건을 봅니다. `source_record`에는 sys_id나 레코드 번호를 넣습니다. `task` 계열이 아닌 테이블의 번호라면 `source_table`도 지정하세요. |
+| `compare` | `flow_id_a` / `name_a`, `flow_id_b` / `name_b` | `include_label_cache` | 두 플로우의 구조, 서브플로우 연결, 트리거를 비교합니다. |
+| `get_action_source` | `action_ref` | `include_versions`, `limit` | 커스텀 액션의 단계별 스크립트를 읽습니다. |
+| `read_action` | `flow_id` / `action_ref` | - | 커스텀 액션 정의 하나를 읽습니다. |
 
-#### 새 액티비티 추가
+`standard`, `itsm_developer`, `scripting` 애드온에서는 `list`, `get_detail`, `get_executions`, `get_action_source`를 쓸 수 있습니다. `portal_developer`, `platform_developer`, `full`에서는 `compare`와 `read_action`도 쓸 수 있습니다. `core`에는 `list`만 있습니다.
 
-```python
-result = manage_workflow({"action": "add_activity",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "name": "Manager Approval",
-    "description": "Approval step for the manager",
-    "activity_type": "approval"
-})
-```
+### 플로우를 변경하려면
 
-#### 기존 액티비티 업데이트
+플로우를 저장할 때는 processflow 페이로드 전체를 다시 보내야 하는데, 이 도구는 그 내부 형식을 일부만 다룰 수 있습니다. 실제로 API로는 정상으로 읽히는 조건이 화면에서는 비어 있는 일이 있었습니다. 그래서 쓰기 action을 제거했습니다.
 
-```python
-result = manage_workflow({"action": "update_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002",
-    "name": "Updated Activity Name",
-    "description": "Updated activity description"
-})
-```
+변경은 Workflow Studio에서 하세요. 에이전트가 디버그 브라우저에서 `act_in_debug_window`로 직접 조작할 수도 있습니다. 이 도구는 `debug_window` 애드온에 들어 있습니다. 이렇게 하면 저장은 Workflow Studio가 직접 처리합니다.
 
-#### 액티비티 삭제
-
-```python
-result = manage_workflow({"action": "delete_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002"
-})
-```
-
-#### 액티비티 순서 변경
-
-```python
-result = manage_workflow({"action": "reorder_activities",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "activity_ids": [
-        "aaaa1111bbbb2222cccc3333dddd0002",
-        "aaaa1111bbbb2222cccc3333dddd0003",
-        "aaaa1111bbbb2222cccc3333dddd0004"
-    ]
-})
-```
-
-## Flow Designer 도구
-
-Flow Designer(`sys_hub_flow`)는 레거시 워크플로우의 후속 엔진입니다. MCP 서버는 화면 충실도(screen-fidelity) 읽기 + 검증된 편집 표면(조건/액션입력/속성/복사/활성화)을 processflow API로 노출하며, 패키지 단위로 게이팅합니다. 단 **퍼블리시는 위조하지 않습니다.** 스냅샷 재컴파일은 에디터 전용이라, 거짓 성공 대신 수동 퍼블리시 안내를 반환합니다. `sys_hub_*`로의 원시 Table API 쓰기는 플로우 스냅샷을 손상시키므로 가드 G6가 차단합니다.
-
-### `manage_flow_designer` (통합 도구)
-단일 합성 도구. 기존 6개 개별 도구(`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`)를 대체합니다. 모든 패키지에서 action enum은 읽기 전용입니다. 쓰기 액션은 제거되었고, 플로우 수정은 Flow Designer UI에서 합니다.
-
-읽기 액션 (`standard` 포함):
-- `action="read"` (v1.18.6): **화면 충실도** 읽기: 실행 순서로 병합된 하나의 If/Else 중첩 스텝 트리(액션+로직+서브플로우), 조건을 **사람이 읽는 텍스트로 디코드**, 데이터 pill을 생산 스텝 라벨로 해석, 커스텀 Action 타입의 Script 본문까지. 사이클/누락 uid 가드. 142노드 플로우 ~18K 토큰(이전 ~130K). 플로우 이해는 여기서 시작.
-- `action="read_action"`: 단일 커스텀 Action 정의의 Script 본문 읽기. 주요 파라미터: `flow_id` 또는 `action_ref`(sys_id 또는 정확한 name/internal_name).
-- `action="list"`: 플로우/서브플로우 검색. 주요 파라미터: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`.
-- `action="get_detail"`: 단일 플로우 메타데이터 + 선택적 heavy 섹션. 주요 파라미터: `flow_id`(필수), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`.
-- `action="get_executions"`: 실행 이력(필터) 또는 단일 실행 상세. 주요 파라미터: `context_id`(단일 모드), `flow_id`, `flow_name`, `exec_state`, `source_record`(sys_id 또는 레코드 번호), `source_table`(기본 `task`, task 를 상속하지 않는 커스텀 테이블은 필수), `errors_only`, `limit`/`offset`. 필터 하나면 충분하며 `flow_id`는 필수가 아닙니다.
-- `action="compare"`: 두 플로우 diff. `flow_id_a`/`flow_id_b` 또는 `name_a`/`name_b`. 구조/서브플로우/트리거 차이 리포트. `get_detail` 두 번 호출보다 권장.
-
-쓰기 액션은 철회되었습니다. `manage_flow_designer`는 플로우를 읽고 분석할 뿐 변경하지 않습니다. 편집은 Flow Designer UI에서 하세요. 플로우 편집은 processflow 페이로드를 통째로 PUT하는데 이 툴은 그 내부 포맷을 부분적으로만 모델링합니다. `label_cache`에서 빠진 pill 하나 때문에 API로는 정상으로 읽히고 **화면에서는 빈 칸**인 조건이 만들어졌고, 저장은 매번 배포되는 업데이트셋 항목이 됩니다. 핸들러도 함께 제거했습니다. 이유는 `flow_tools.py`의 `git log`에 남아 있습니다.
-
-**UI에서 편집하는 주체는 에이전트입니다.** "Flow Designer UI에서 편집"은 사용자에게 작업을 넘기라는 뜻이 아닙니다. 에이전트가 디버그 브라우저에서 Workflow Studio를 직접 조작해(`act_in_debug_window`) 플로우를 만들고 고칩니다. 저장은 Workflow Studio가 직접 하므로 위의 `label_cache` 문제는 생기지 않습니다. 저장할 때마다 `get_detail`로 결과를 다시 읽고, `sys_update_xml`에서 어느 업데이트셋에 담겼는지 확인합니다. `flow-designer-build` 스킬을 참고하세요.
+저장할 때마다 `get_detail`로 플로우를 다시 읽고, 어느 업데이트 세트에 담겼는지 `sys_update_xml`에서 확인하세요. 전체 절차는 `flow-designer-build` 스킬에 있습니다.
 
 ### Flow Designer 테이블 맵
 
 | Workflow Studio 탭 | 테이블 |
 | --- | --- |
-| Flows / SubFlows | `sys_hub_flow` |
+| Flows / Subflows | `sys_hub_flow` |
 | Actions | `sys_hub_action_type_definition` |
 | Playbooks | `sys_pd_process_definition` |
 | Decision Tables | `sys_decision` |
 
-### 읽기 위주 정책
-
-플로우 변경은 이 코드베이스에서 가장 위험한 작업입니다. 퍼블리시된 플로우가 깨지면 인스턴스 전반의 자동화가 멈출 수 있습니다. 기본적으로 읽기 액션만 쓰고, 쓰기는 사용자 명시 확인을 게이트로 두며, 변경 전 `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")`로 동작을 검증하세요.
-
-## 주요 액티비티 유형
-
-ServiceNow에서는 워크플로우에 액티비티를 추가할 때 여러 가지 액티비티 유형을 사용할 수 있습니다.
-
-1. **approval** - 사용자의 승인이 필요한 승인 액티비티
-2. **task** - 완료해야 하는 작업
-3. **notification** - 사용자에게 알림을 전송합니다.
-4. **timer** - 지정된 시간 동안 대기합니다.
-5. **condition** - 조건을 평가하고 워크플로우를 분기합니다.
-6. **script** - 스크립트를 실행합니다.
-7. **wait_for_condition** - 조건이 충족될 때까지 대기합니다.
-8. **end** - 워크플로우를 종료합니다.
-
-## 모범 사례
-
-1. **버전 관리**: 중요한 변경을 하기 전에 항상 워크플로우의 새 버전을 생성하세요.
-2. **테스트**: 프로덕션에 배포하기 전에 비프로덕션 환경에서 워크플로우를 테스트하세요.
-3. **문서화**: 각 워크플로우와 액티비티의 목적과 동작을 문서화하세요.
-4. **오류 처리**: 예상치 못한 상황에 대비해 워크플로우에 오류 처리를 포함하세요.
-5. **알림**: 알림 액티비티를 사용하여 관계자들에게 워크플로우 진행 상황을 알려주세요.
-
 ## 문제 해결
 
-### 자주 발생하는 문제
-
-1. **오류: "No published versions found for this workflow"**
-   - 게시된 버전이 없는 워크플로우의 액티비티를 조회하려 할 때 발생합니다.
-   - 해결 방법: 액티비티를 조회하기 전에 워크플로우 버전을 먼저 게시하세요.
-
-2. **오류: "Activity type is required"**
-   - 액티비티 유형을 지정하지 않고 액티비티를 추가하려 할 때 발생합니다.
-   - 해결 방법: 액티비티를 추가할 때 유효한 액티비티 유형을 지정하세요.
-
-3. **오류: "Cannot modify a published workflow version"**
-   - 게시된 워크플로우 버전을 수정하려 할 때 발생합니다.
-   - 해결 방법: 변경하기 전에 워크플로우의 새 초안 버전을 생성하세요.
-
-4. **오류: "Workflow ID is required"**
-   - 워크플로우 ID가 필요한 작업에서 ID를 제공하지 않았을 때 발생합니다.
-   - 해결 방법: 요청에 워크플로우 ID를 반드시 포함하세요.
+| 메시지 | 원인과 해결 방법 |
+| --- | --- |
+| `No published versions found for workflow ...` | 게시된 버전이 없는 워크플로우입니다. `list_versions`로 찾은 `version_id`를 지정하세요. |
+| `No activity definition named '...'` | `activity_type`과 일치하는 액티비티 정의가 없습니다. `candidates`에 나온 이름 중에서 고르세요. |
+| `REORDER_NOT_SUPPORTED` | `wf_activity`에는 순서 필드가 없습니다. Workflow Editor에서 트랜지션을 다시 연결하세요. |
+| `... active workflow context(s) are still running ...` | 아직 실행 중인 건이 있습니다. `dry_run=true`로 먼저 확인하고, 그래도 삭제하려면 `force=true`를 지정하세요. |
+| `Tool '...' is not available in the current package` | 현재 패키지에 없는 도구입니다. 이 도구가 들어 있는 패키지가 메시지에 나옵니다. `MCP_TOOL_PACKAGE`를 바꾸고 클라이언트를 재시작하세요. |
 
 ## 추가 자료
 

@@ -177,7 +177,6 @@ Lo único que cambia es que una lista de alias ocupa el lugar de `SERVICENOW_INS
 - **Producción queda protegida por defecto**: un alias sin `allow_writes` es de solo lectura. En el ejemplo de arriba, en `prod` no se puede escribir en absoluto.
 - **Consulta otra instancia sin reiniciar**: pasa `instance` a una herramienta de lectura, como en `sn_query(instance="prod", ...)`.
 - **Compara entre instancias**: `compare_instances` enfrenta el mismo componente de dev y de prod.
-- **Un solo inicio de sesión**: la sesión del navegador se comparte entre alias.
 
 Las reglas completas (enrutado de escrituras, guardas, referencias `${ENV}`) están en [Múltiples instancias: dos enfoques](#perfiles-vs-multiproceso). Solo recurre allí a **B. Multiproceso** si necesitas que las conexiones se vean separadas en la interfaz de tu cliente.
 
@@ -339,12 +338,12 @@ Los ejemplos de arriba son de instancia única, y eso sigue siendo el valor por 
 | Conexiones que ve el cliente | 1 | 3 |
 | Elegir instancia | `instance="test"` en cada llamada | fijada al proceso |
 | Comparación entre instancias | **funciona** (`compare_instances`) | imposible: los procesos no se conocen entre sí |
-| Inicio de sesión del navegador | una sesión compartida | un inicio de sesión por proceso |
+| Inicio de sesión del navegador | uno por instancia | uno por instancia |
 | Control de escritura | `allow_writes` por alias | configuración por proceso |
 
-**La mayoría quiere A.** Ahí la seguridad de escritura ya está resuelta: deja `allow_writes` fuera del alias de producción y queda en solo lectura, y las escrituras a una instancia no activa tienen que pasar la compuerta `confirm_instance`. Además, solo A te da comparación entre instancias y un único inicio de sesión.
+**La mayoría quiere A.** Ahí la seguridad de escritura ya está resuelta: deja `allow_writes` fuera del alias de producción y queda en solo lectura, y las escrituras a una instancia no activa tienen que pasar la compuerta `confirm_instance`. Además, solo A te da comparación entre instancias.
 
-**Elige B únicamente cuando las conexiones tengan que verse separadas en la interfaz del cliente.** Los nombres de las herramientas llegan como `mcp_snow-prd_*`, así que una persona las distingue de un vistazo. El precio son tres inicios de sesión, ninguna comparación y tres copias de la configuración. Detalles: [Distinguir varias conexiones](#distinguir-varias-conexiones---server-name).
+**Elige B únicamente cuando las conexiones tengan que verse separadas en la interfaz del cliente.** Los nombres de las herramientas llegan como `mcp_snow-prd_*`, así que una persona las distingue de un vistazo. A cambio, no hay comparación y debes mantener tres copias de la configuración. Detalles: [Distinguir varias conexiones](#distinguir-varias-conexiones---server-name).
 
 ##### A. Perfiles
 
@@ -718,7 +717,7 @@ Más allá de la compuerta de confirmación, cada escritura pasa por guardas det
 
 | Guarda | Protege contra | Anulación / interruptor |
 |---|---|---|
-| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
+| Edición concurrente (G3/G8) | Sobrescribir a ciegas un registro que un **usuario diferente** editó en los últimos 10 min. Cubre `sn_write`, `manage_portal_component` y las herramientas de actualización `manage_*`, incluyendo `manage_script_include`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout` y `manage_widget_dependency`. Se decide mediante una **lectura remota en vivo** de `sys_updated_by`/`sys_updated_on`, nunca la copia local. | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; ventana mediante `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` (predeterminado `10`) |
 | Drift de push de fuente (ancla en vivo + HOLD de update-set) | Volver a empujar la fuente editada con `update_remote_from_local` añade dos comprobaciones que la ventana de tiempo no puede captar: una comparación **independiente del tiempo** del `sys_updated_on` actual del remoto contra el valor registrado en la descarga (capta una sobrescritura horas o **días** después), y una comprobación en vivo de que el registro esté **retenido en el update set sin confirmar de otro usuario**. | `force=true` para empujar más allá de un drift detectado |
 | Creación duplicada (G9) | Crear silenciosamente un segundo registro con un nombre que ya existe, en tablas que ServiceNow no hace únicas (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`). | pasa `allow_duplicate='true'` para crear de todos modos |
 | Confirmación de update set (G11) | Escribir configuración en un update set que nadie eligió en esta sesión (`Default`, el de la tarea anterior, o uno que otra sesión cambió). La primera escritura en cada set se detiene **una vez** y pregunta: muestra el set actual, tus sets abiertos y tus nombres recientes, con continuar / cambiar / crear como llamadas. Solo autenticación por navegador; las herramientas de registros de datos lo omiten. Elegir un set con `manage_session_context(action='set_update_set')` cuenta como respuesta. Una herramienta que acepta `update_set` (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) registra solo esa llamada en el set indicado y devuelve la sesión a su aplicación y set anteriores. | `confirm_update_set='<nombre del set>'` (se recuerda por set durante 12 horas, también tras reconectar; nunca para `Default`), o `update_set='<set>'` en la escritura |

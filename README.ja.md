@@ -177,7 +177,6 @@ dev / test / prod をまとめて扱うなら、**サーバーを複数立ち上
 - **本番の保護がデフォルト**：`allow_writes` を与えていない alias は読み取り専用です。上の例の `prod` には一切書き込めません。
 - **再起動なしで別インスタンスを参照**：`sn_query(instance="prod", ...)` のように、読み取り系ツールに `instance` を渡すだけです。
 - **インスタンス間の比較**：`compare_instances` で dev と prod の同じコンポーネントを直接突き合わせられます。
-- **ログインは 1 回**：ブラウザセッションを alias 間で共有します。
 
 完全なルール（書き込みルーティング、ゲート、`${ENV}` 参照）は [複数のインスタンス（dev / test / prod）：2 つのアプローチ](#プロファイル-vs-マルチプロセス) にあります。クライアントの画面上で接続を見た目から分けたい場合にだけ、そこの **B. マルチプロセス** を参照してください。
 
@@ -339,12 +338,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | クライアントから見える接続 | 1 つ | 3 つ |
 | インスタンスの選択 | 呼び出しごとに `instance="test"` | プロセスに固定 |
 | インスタンス間の比較 | **可能**（`compare_instances`） | 不可（プロセス同士は互いを知りません） |
-| ブラウザログイン | 1 つのセッションを共有 | プロセスごとに 1 回ログイン |
+| ブラウザログイン | インスタンスごとに 1 回 | インスタンスごとに 1 回 |
 | 書き込みの制御 | エイリアスごとの `allow_writes` | プロセスごとの設定 |
 
-**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです。prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較とログイン 1 回で済むのは A だけです。
+**ほとんどの方には A が向いています。** 書き込みの安全性は A で既に解決済みです。prod のエイリアスで `allow_writes` を省けば読み取り専用になり、非アクティブなインスタンスへの書き込みは `confirm_instance` ゲートを通過する必要があります。さらに、インスタンス間の比較ができるのは A だけです。
 
-**B を選ぶのは、クライアントの UI 上で接続が目に見えて分かれている必要がある場合だけです。** ツール名が `mcp_snow-prd_*` として現れるため、人間が一目で見分けられます。その代償はログイン 3 回、比較不可、設定 3 つ分です。詳細: [複数の接続を見分ける](#複数の接続を見分ける--server-name)。
+**B を選ぶのは、クライアントの UI 上で接続が目に見えて分かれている必要がある場合だけです。** ツール名が `mcp_snow-prd_*` として現れるため、人間が一目で見分けられます。その代わり、比較はできず、設定も 3 つ管理することになります。詳細: [複数の接続を見分ける](#複数の接続を見分ける--server-name)。
 
 ##### A. プロファイル
 
@@ -718,7 +717,7 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 
 | Guard | Protects against | Override / toggle |
 |---|---|---|
-| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
+| 同時編集 (G3/G8) | 直近 10 分以内に **別のユーザー** が編集したレコードを盲目的に上書きすること。`sn_write`、`manage_portal_component`、および `manage_*` 更新ツール（`manage_script_include`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout`、`manage_widget_dependency` を含む）をカバーします。`sys_updated_by`/`sys_updated_on` の **ライブリモート読み取り** によって判定され、ローカルコピーは決して使いません。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`。ウィンドウは `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` で指定（デフォルト `10`） |
 | ソースプッシュのドリフト（ライブアンカー + update-set HOLD） | 編集したソースを `update_remote_from_local` で書き戻す際、時間ウィンドウでは捕捉できない 2 つのチェックを追加します: リモートの現在の `sys_updated_on` を、ダウンロード時に記録された値と **時間に依存せず** 比較すること（数時間後、あるいは数 **日** 後の上書きを捕捉）、およびそのレコードが **別ユーザーの未コミット update set に保持されている** かのライブチェック。 | 検出されたドリフトを押し通すには `force=true` |
 | 重複作成 (G9) | ServiceNow が一意性を保証しないテーブル（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）で、既に存在する名前の 2 つ目のレコードを黙って作成すること。 | それでも作成するには `allow_duplicate='true'` を渡す |
 | 更新セット確認 (G11) | このセッションで誰も選んでいない更新セット（`Default`、前の作業のセット、別セッションが切り替えたセット）への設定書き込み。セットごとに最初の書き込みで**一度だけ**止まり、現在のセット・自分の進行中セット・最近のセット名を示して、継続 / 切替 / 新規作成を提示します。ブラウザ認証のみ。データレコード系ツールは対象外。`manage_session_context(action='set_update_set')` で選んだセットは回答済みとして扱います。`update_set` を受け取るツール（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）は、その呼び出しだけを指定したセットに記録し、セッションを元のアプリとセットに戻します。 | `confirm_update_set='<セット名>'`（セットごとに 12 時間記憶し、再接続後も有効。`Default` は記憶しない）、または書き込みに `update_set='<セット>'` |

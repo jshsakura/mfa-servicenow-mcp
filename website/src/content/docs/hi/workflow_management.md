@@ -1,294 +1,148 @@
 ---
-title: "ServiceNow MCP में Workflow प्रबंधन"
+title: "वर्कफ़्लो प्रबंधन"
 description: "Workflow and Flow Designer tooling exposed by the MCP server."
 slug: hi/workflow_management
 ---
 
-यह दस्तावेज़ MCP सर्वर द्वारा उजागर किए गए दो workflow इंजनों को कवर करता है:
+ServiceNow में दो वर्कफ़्लो इंजन हैं, और दोनों के लिए अलग टूल है।
 
-1. **Legacy Workflow** (`wf_workflow`): नीचे दिए गए `manage_workflow` action राउटर द्वारा संचालित।
-2. **Flow Designer** (`sys_hub_flow`): action डिस्पैच के साथ एकीकृत `manage_flow_designer` टूल। सभी पैकेजों में केवल-पठन (`list` / `get_detail` / `get_executions` / `compare`, और ऐक्शन-सोर्स रीड); राइट ऐक्शन वापस ले लिए गए। Action/SubFlow/Playbook तालिकाएँ [Flow Designer table map](#flow-designer-table-map) में प्रलेखित हैं।
+| इंजन | टेबल | टूल | अनुमति |
+| --- | --- | --- | --- |
+| पुराना (legacy) Workflow | `wf_workflow` | `manage_workflow` | पैकेज के अनुसार पढ़ना और लिखना |
+| Flow Designer | `sys_hub_flow` | `manage_flow_designer` | हर पैकेज में केवल पढ़ना |
 
-यदि आप निश्चित नहीं हैं कि कोई प्रक्रिया किस इंजन का उपयोग करती है, तो `manage_flow_designer(action="list")` (आधुनिक इंस्टेंस) से शुरू करें और legacy `wf_workflow` रिकॉर्ड के लिए `manage_workflow(action="list")` पर वापस जाएँ।
+अगर पता नहीं कि कोई प्रक्रिया कौन सा इंजन इस्तेमाल करती है, तो पहले `manage_flow_designer(action="list")` चलाएँ। वहाँ न मिले, तो `manage_workflow(action="list")` से पुराने रिकॉर्ड देखें।
 
-## अवलोकन
+## `manage_workflow`
 
-ServiceNow workflows एक शक्तिशाली स्वचालन सुविधा है जो आपको व्यावसायिक प्रक्रियाओं को परिभाषित और स्वचालित करने की अनुमति देती है। ServiceNow MCP सर्वर में workflow प्रबंधन टूल आपको अपने ServiceNow इंस्टेंस में workflows देखने, बनाने और संशोधित करने में सक्षम बनाते हैं।
+पुराने इंजन के लिए यही एक टूल है; काम `action` से चुना जाता है। हर बदलाव के लिए `confirm="approve"` ज़रूरी है। पहले `dry_run=true` देकर बिना कुछ लिखे बदलाव का पूर्वावलोकन देख सकते हैं।
 
-## उपलब्ध टूल
+### पढ़ने वाले action
 
-### Workflows देखना
+| Action | ज़रूरी | वैकल्पिक | क्या करता है |
+| --- | --- | --- | --- |
+| `list` | - | `name`, `active`, `table`, `query`, `limit`, `offset`, `count_only` | वर्कफ़्लो की सूची देता है। `limit` न देने पर 10 रिकॉर्ड लौटाता है। `table` में कॉमा से अलग करके कई टेबल दे सकते हैं। |
+| `get` | `workflow_id` | `include_versions`, `include_activities` | एक वर्कफ़्लो लौटाता है। माँगने पर उसके वर्शन या एक्टिविटी भी साथ देता है। |
+| `list_versions` | `workflow_id` | `published_only` | वर्कफ़्लो के वर्शन की सूची देता है। `published_only=true` देने पर केवल प्रकाशित वर्शन आते हैं। |
+| `get_activities` | `workflow_id` / `version_id` | - | एक वर्शन की एक्टिविटी की सूची देता है। `version_id` न होने पर सबसे नया प्रकाशित वर्शन पढ़ता है। |
+| `export` | `workflow_id` | `version_id`, `output_dir` | किसी वर्शन की पूरी संरचना डिस्क पर सहेजता है: एक्टिविटी, उनके वेरिएबल और स्क्रिप्ट, ट्रांज़िशन और शुरू होने की शर्त। |
+| `verify` | `workflow_id` | `output_dir` | Workflow Editor में लागू किए गए स्क्रिप्ट बदलाव सर्वर तक पहुँचे या नहीं, यह एक्सपोर्ट की गई फ़ाइलों से मिलाकर जाँचता है। |
 
-1. **manage_workflow(action="list")** - ServiceNow से workflows सूचीबद्ध करें
-   - पैरामीटर:
-     - `limit` (optional): वापस करने के लिए रिकॉर्ड की अधिकतम संख्या (default: 10)
-     - `offset` (optional): किस स्थान से शुरू करना है उसका Offset (default: 0)
-     - `active` (optional): सक्रिय स्थिति के अनुसार फ़िल्टर करें (true/false)
-     - `name` (optional): नाम के अनुसार फ़िल्टर करें (contains)
-     - `query` (optional): अतिरिक्त query स्ट्रिंग
+### लिखने वाले action
 
-2. **manage_workflow(action="get")** - किसी विशिष्ट workflow के बारे में विस्तृत जानकारी प्राप्त करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
+| Action | ज़रूरी | वैकल्पिक | क्या करता है |
+| --- | --- | --- | --- |
+| `create` | `name` | `description`, `table`, `attributes` | वर्कफ़्लो रिकॉर्ड बनाता है। |
+| `update` | `workflow_id` | `name`, `description`, `table`, `attributes` | वर्कफ़्लो रिकॉर्ड अपडेट करता है। कम से कम एक वैकल्पिक फ़ील्ड देना ज़रूरी है। |
+| `activate` | `workflow_id` | - | सबसे नया वर्शन प्रकाशित करता है। पहले से कोई वर्शन प्रकाशित हो, तो कुछ नहीं बदलता। |
+| `deactivate` | `workflow_id` | - | प्रकाशित वर्शन का प्रकाशन हटाता है। |
+| `delete` | `workflow_id` | `force` | वर्कफ़्लो हटाता है। अगर कोई context अब भी चल रहा है, तो `force=true` दिए बिना नहीं हटाता। |
+| `add_activity` | `workflow_version_id`, `activity_name`, `activity_type` | `activity_description` | किसी वर्शन में एक्टिविटी जोड़ता है। `activity_type` में एक्टिविटी परिभाषा का नाम या sys_id दें। |
+| `update_activity` | `activity_id` | `activity_name`, `activity_description` | एक्टिविटी अपडेट करता है। कम से कम एक वैकल्पिक फ़ील्ड देना ज़रूरी है। |
+| `delete_activity` | `activity_id` | - | एक्टिविटी हटाता है। |
+| `reorder_activities` | - | - | समर्थित नहीं है। `REORDER_NOT_SUPPORTED` लौटाता है और कुछ नहीं बदलता। |
 
-3. **manage_workflow(action="list_versions")** - किसी विशिष्ट workflow के सभी संस्करण सूचीबद्ध करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-     - `limit` (optional): वापस करने के लिए रिकॉर्ड की अधिकतम संख्या (default: 10)
-     - `offset` (optional): किस स्थान से शुरू करना है उसका Offset (default: 0)
+### ध्यान रखने योग्य बातें
 
-4. **manage_workflow(action="get_activities")** - किसी workflow में सभी activities प्राप्त करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-     - `version` (optional): activities प्राप्त करने के लिए विशिष्ट संस्करण (यदि प्रदान नहीं किया गया, तो नवीनतम प्रकाशित संस्करण का उपयोग किया जाएगा)
+- **सक्रियता वर्शन से जुड़ी है।** `wf_workflow` में `active` कॉलम नहीं है, इसलिए `create` और `update` इसे नहीं लिखते और जवाब में यह बता देते हैं। `activate` और `deactivate` का उपयोग करें।
+- **क्रम कनेक्शन से तय होता है।** `wf_activity` में क्रम का कोई फ़ील्ड नहीं है; आगे क्या चलेगा, यह `wf_transition` रिकॉर्ड तय करते हैं। क्रम बदलने के लिए Workflow Editor में ट्रांज़िशन दोबारा जोड़ें।
+- **स्क्रिप्ट Workflow Editor में बदलें।** यह टूल एक्टिविटी की स्क्रिप्ट नहीं बदलता। `export` चलाएँ, एक्सपोर्ट की गई फ़ाइल बदलें, उसे एडिटर में लागू करें (checkout, paste, publish) और फिर `verify` चलाएँ।
+- **कौन से action मिलेंगे, यह पैकेज तय करता है।** `standard` में `list` और `get_activities` हैं; `itsm_developer` में `export` और `verify` भी हैं; `portal_developer` में पढ़ने वाले सभी action हैं; `platform_developer` और `full` में सभी action हैं।
 
-### Workflows संशोधित करना
+### उदाहरण
 
-5. **manage_workflow** (action="create") - ServiceNow में एक नया workflow बनाएँ
-   - पैरामीटर:
-     - `name` (required): workflow का नाम
-     - `description` (optional): workflow का विवरण
-     - `table` (optional): वह तालिका जिस पर workflow लागू होता है
-     - `active` (optional): workflow सक्रिय है या नहीं (default: true)
-     - `attributes` (optional): workflow के लिए अतिरिक्त विशेषताएँ
-
-6. **manage_workflow** (action="update") - किसी मौजूदा workflow को अपडेट करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-     - `name` (optional): workflow का नाम
-     - `description` (optional): workflow का विवरण
-     - `table` (optional): वह तालिका जिस पर workflow लागू होता है
-     - `active` (optional): workflow सक्रिय है या नहीं
-     - `attributes` (optional): workflow के लिए अतिरिक्त विशेषताएँ
-
-7. **manage_workflow** (action="activate") - किसी workflow को सक्रिय करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-
-8. **manage_workflow** (action="deactivate") - किसी workflow को निष्क्रिय करें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-
-### Workflow Activities का प्रबंधन
-
-9. **manage_workflow** (action="add_activity") - किसी workflow में एक नई activity जोड़ें
-   - पैरामीटर:
-     - `workflow_id` (required): Workflow ID या sys_id
-     - `name` (required): activity का नाम
-     - `description` (optional): activity का विवरण
-     - `activity_type` (required): activity का प्रकार (उदा., 'approval', 'task', 'notification')
-     - `attributes` (optional): activity के लिए अतिरिक्त विशेषताएँ
-     - `position` (optional): workflow में स्थिति (यदि प्रदान नहीं किया गया, तो activity अंत में जोड़ी जाएगी)
-
-10. **manage_workflow** (action="update_activity") - किसी workflow में मौजूदा activity को अपडेट करें
-    - पैरामीटर:
-      - `activity_id` (required): Activity ID या sys_id
-      - `name` (optional): activity का नाम
-      - `description` (optional): activity का विवरण
-      - `attributes` (optional): activity के लिए अतिरिक्त विशेषताएँ
-
-11. **manage_workflow** (action="delete_activity") - किसी workflow से एक activity हटाएँ
-    - पैरामीटर:
-      - `activity_id` (required): Activity ID या sys_id
-
-12. **manage_workflow** (action="reorder_activities") - किसी workflow में activities का क्रम बदलें
-    - पैरामीटर:
-      - `workflow_id` (required): Workflow ID या sys_id
-      - `activity_ids` (required): वांछित क्रम में activity ID की सूची
-
-## उपयोग के उदाहरण
-
-### Workflows देखना
-
-#### सभी सक्रिय workflows सूचीबद्ध करें
+सक्रिय वर्कफ़्लो की सूची देखें:
 
 ```python
-result = list_workflows({
-    "active": True,
-    "limit": 20
-})
+manage_workflow(action="list", active=True, limit=20)
 ```
 
-#### किसी विशिष्ट workflow के बारे में विवरण प्राप्त करें
+एक वर्कफ़्लो को उसके वर्शन के साथ देखें:
 
 ```python
-result = get_workflow_details({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", include_versions=True)
 ```
 
-#### किसी workflow के सभी संस्करण सूचीबद्ध करें
+किसी खास वर्शन की एक्टिविटी देखें:
 
 ```python
-result = list_workflow_versions({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="get_activities", version_id="aaaa1111bbbb2222cccc3333dddd0002")
 ```
 
-#### किसी workflow में सभी activities प्राप्त करें
+वर्कफ़्लो को डिस्क पर एक्सपोर्ट करें:
 
 ```python
-result = get_workflow_activities({
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(action="export", workflow_id="aaaa1111bbbb2222cccc3333dddd0001")
 ```
 
-### Workflows संशोधित करना
-
-#### एक नया workflow बनाएँ
+नए वर्कफ़्लो का पूर्वावलोकन देखें, फिर उसे बनाएँ:
 
 ```python
-result = manage_workflow({"action": "create",
-    "name": "Software License Request",
-    "description": "Workflow for handling software license requests",
-    "table": "sc_request"
-})
+manage_workflow(action="create", name="Software License Request", table="sc_request", dry_run=True)
+manage_workflow(action="create", name="Software License Request", table="sc_request", confirm="approve")
 ```
 
-#### किसी मौजूदा workflow को अपडेट करें
+सबसे नया वर्शन प्रकाशित करें:
 
 ```python
-result = manage_workflow({"action": "update",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "description": "Updated workflow description",
-    "active": True
-})
+manage_workflow(action="activate", workflow_id="aaaa1111bbbb2222cccc3333dddd0001", confirm="approve")
 ```
 
-#### किसी workflow को सक्रिय करें
+किसी वर्शन में एक्टिविटी जोड़ें:
 
 ```python
-result = manage_workflow({"action": "activate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
+manage_workflow(
+    action="add_activity",
+    workflow_version_id="aaaa1111bbbb2222cccc3333dddd0002",
+    activity_name="Manager Approval",
+    activity_type="Approval - User",
+    confirm="approve",
+)
 ```
 
-#### किसी workflow को निष्क्रिय करें
+## Flow Designer
 
-```python
-result = manage_workflow({"action": "deactivate",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001"
-})
-```
+`manage_flow_designer` फ़्लो को पढ़ता और उनका विश्लेषण करता है। उन्हें बदलता नहीं है।
 
-### Workflow Activities का प्रबंधन
+| Action | ज़रूरी | वैकल्पिक | क्या करता है |
+| --- | --- | --- | --- |
+| `list` | - | `flow_type`, `name_filter`, `scope`, `flow_status`, `include_inactive`, `query`, `limit`, `offset`, `count_only` | फ़्लो और सबफ़्लो खोजता है। `flow_type` देने पर action, playbook और decision table की सूची भी मिलती है। |
+| `get_detail` | `flow_id` / `flow_name` | `include_structure`, `include_triggers`, `include_executions_summary`, `include_subflow_tree`, `trace_pill`, `node_id`, `summary_format`, `repeat_full` | एक फ़्लो पढ़ता है। `include_structure=true` से चरणों का ट्री मिलता है, जिसमें शर्तें पढ़ने लायक टेक्स्ट में होती हैं; `node_id` से एक चरण पूरा पढ़ा जाता है। |
+| `get_executions` | - | `context_id`, `flow_id`, `flow_name`, `exec_state`, `source_record`, `source_table`, `errors_only`, `limit`, `offset` | रन का इतिहास दिखाता है। कम से कम एक फ़िल्टर ज़रूरी है; `context_id` देने पर एक रन दिखाता है। `source_record` में sys_id या रिकॉर्ड नंबर दें। नंबर `task` से बाहर की टेबल का हो, तो `source_table` भी दें। |
+| `compare` | `flow_id_a` / `name_a`, `flow_id_b` / `name_b` | `include_label_cache` | दो फ़्लो की संरचना, जुड़े सबफ़्लो और ट्रिगर की तुलना करता है। |
+| `get_action_source` | `action_ref` | `include_versions`, `limit` | कस्टम action के चरणों की स्क्रिप्ट पढ़ता है। |
+| `read_action` | `flow_id` / `action_ref` | - | एक कस्टम action की परिभाषा पढ़ता है। |
 
-#### किसी workflow में एक नई activity जोड़ें
+`standard`, `itsm_developer` और `scripting` ऐड-ऑन में `list`, `get_detail`, `get_executions` और `get_action_source` हैं। `portal_developer`, `platform_developer` और `full` में `compare` और `read_action` भी हैं। `core` में केवल `list` है।
 
-```python
-result = manage_workflow({"action": "add_activity",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "name": "Manager Approval",
-    "description": "Approval step for the manager",
-    "activity_type": "approval"
-})
-```
+### फ़्लो बदलना
 
-#### किसी मौजूदा activity को अपडेट करें
+फ़्लो सहेजते समय पूरा processflow पेलोड वापस भेजा जाता है, और यह टूल उस आंतरिक फ़ॉर्मैट का केवल कुछ हिस्सा सँभालता है। एक मामले में शर्त API से सही पढ़ी गई, लेकिन स्क्रीन पर खाली थी। इसी वजह से लिखने वाले action हटा दिए गए।
 
-```python
-result = manage_workflow({"action": "update_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002",
-    "name": "Updated Activity Name",
-    "description": "Updated activity description"
-})
-```
+बदलाव Workflow Studio में करें। एजेंट यह काम डिबग ब्राउज़र में `act_in_debug_window` से खुद भी कर सकता है; यह टूल `debug_window` ऐड-ऑन में है। तब पेलोड Workflow Studio खुद सहेजता है।
 
-#### किसी activity को हटाएँ
+हर बार सहेजने के बाद `get_detail` से फ़्लो दोबारा पढ़ें और `sys_update_xml` में देखें कि वह किस अपडेट सेट में दर्ज हुआ। पूरी प्रक्रिया `flow-designer-build` स्किल में है।
 
-```python
-result = manage_workflow({"action": "delete_activity",
-    "activity_id": "aaaa1111bbbb2222cccc3333dddd0002"
-})
-```
+### Flow Designer टेबल मैप
 
-#### किसी workflow में activities का क्रम पुनः व्यवस्थित करें
-
-```python
-result = manage_workflow({"action": "reorder_activities",
-    "workflow_id": "aaaa1111bbbb2222cccc3333dddd0001",
-    "activity_ids": [
-        "aaaa1111bbbb2222cccc3333dddd0002",
-        "aaaa1111bbbb2222cccc3333dddd0003",
-        "aaaa1111bbbb2222cccc3333dddd0004"
-    ]
-})
-```
-
-## Flow Designer टूल
-
-Flow Designer (`sys_hub_flow`) legacy workflows का आधुनिक उत्तराधिकारी है। MCP सर्वर processflow API के माध्यम से एक स्क्रीन-फ़िडेलिटी read के साथ-साथ एक सत्यापित edit सतह (conditions, action inputs, properties, copy, activate) उजागर करता है, जो tool पैकेज द्वारा गेट किया गया है। एक चीज़ जिसे यह **नकली नहीं बनाएगा** वह है publish: snapshot recompile editor-गेटेड है, इसलिए टूल झूठी सफलता के बजाय एक manual-publish निर्देश लौटाता है। `sys_hub_*` पर Raw Table-API writes अवरुद्ध (guard G6) हैं क्योंकि वे flow snapshots को भ्रष्ट कर देते हैं।
-
-### `manage_flow_designer` (एकीकृत)
-action डिस्पैच के साथ एकल समग्र टूल। पिछले 6 स्टैंडअलोन flow टूल (`list_flow_designers`, `get_flow_designer_detail`, `get_flow_designer_executions`, `compare_flows`, `update_flow_designer`, `manage_flow_edit`) को प्रतिस्थापित करता है। Action enum हर पैकेज में read-only है: लिखने की क्रियाएँ हटा दी गई हैं; फ़्लो को Flow Designer UI में संपादित करें।
-
-Read actions (`standard` में उपलब्ध):
-- `action="read"` (v1.18.6): **स्क्रीन-फ़िडेलिटी** read: एक क्रमबद्ध, If/Else-नेस्टेड step वृक्ष (actions + logic + subflows निष्पादन क्रम के अनुसार मर्ज किए गए), conditions **मानव-पठनीय पाठ में डिकोड की गई**, data pills उन्हें उत्पन्न करने वाले step लेबल्स से हल किए गए, और custom Action प्रकार उनके Script बॉडी के साथ। Cycle/missing-uid गार्डेड। 142-नोड flow के लिए ~18K टोकन (पहले के ~130K की तुलना में); किसी flow को समझने के लिए यहाँ से शुरू करें।
-- `action="read_action"`: किसी एकल custom Action परिभाषा की Script बॉडी पढ़ें। मुख्य params: `flow_id` या `action_ref` (sys_id या सटीक name/internal_name)।
-- `action="list"`: flows/subflows खोजें। मुख्य params: `limit`, `offset`, `include_inactive`, `flow_status`, `scope`, `name_filter`।
-- `action="get_detail"`: flow मेटाडेटा + वैकल्पिक भारी अनुभाग। मुख्य params: `flow_id` (required), `include_structure`, `include_triggers`, `include_executions_summary`, `trace_pill`, `include_subflow_tree`, `summary_format`।
-- `action="get_executions"`: रनटाइम इतिहास (फ़िल्टर) या एकल execution विवरण। मुख्य params: `context_id` (single mode), `flow_id`, `flow_name`, `exec_state`, `source_record` (sys_id या record number), `source_table` (डिफ़ॉल्ट `task`; task को extend न करने वाली custom tables के लिए ज़रूरी), `errors_only`, `limit`/`offset`।
-- `action="compare"`: दो flows की तुलना `flow_id_a`/`flow_id_b` या `name_a`/`name_b` द्वारा करें। संरचनात्मक diff, subflow bindings, trigger अंतर रिपोर्ट करता है। `get_detail` को दो बार कॉल करने की तुलना में प्राथमिकता दी जाती है।
-
-राइट ऐक्शन वापस ले लिए गए हैं। `manage_flow_designer` फ़्लो को पढ़ता और विश्लेषित करता है, बदलता नहीं; संपादन Flow Designer UI में करें। फ़्लो संपादन पूरा processflow पेलोड वापस PUT करता है, और यह टूल उस आंतरिक फ़ॉर्मैट को केवल आंशिक रूप से मॉडल करता है: `label_cache` से छूटे एक pill ने ऐसी कंडीशन बनाई जो API से सही पढ़ी जाती थी और **स्क्रीन पर खाली** थी, और हर सेव एक अपडेट-सेट प्रविष्टि बन जाता है जो आगे भेजी जाती है। हैंडलर भी हटा दिए गए; कारण `flow_tools.py` के `git log` में दर्ज है।
-
-**UI में संपादन एजेंट करता है।** "Flow Designer UI में संपादित करें" का अर्थ काम उपयोगकर्ता को लौटाना नहीं है। एजेंट डिबग ब्राउज़र में Workflow Studio चलाकर (`act_in_debug_window`) फ़्लो बनाता और बदलता है; सेव Workflow Studio स्वयं करता है, इसलिए ऊपर वाली `label_cache` समस्या नहीं होती। हर सेव के बाद `get_detail` से परिणाम दोबारा पढ़ता है और `sys_update_xml` में देखता है कि किस अपडेट सेट ने उसे कैप्चर किया। `flow-designer-build` स्किल देखें।
-
-### Flow Designer Table Map
-
-| Workflow Studio टैब | तालिका |
+| Workflow Studio टैब | टेबल |
 | --- | --- |
-| Flows / SubFlows | `sys_hub_flow` |
+| Flows / Subflows | `sys_hub_flow` |
 | Actions | `sys_hub_action_type_definition` |
 | Playbooks | `sys_pd_process_definition` |
 | Decision Tables | `sys_decision` |
 
-### Read-only पूर्वाग्रह
-
-इस कोडबेस में flow संशोधन सबसे अधिक जोखिम वहन करते हैं, क्योंकि एक प्रकाशित flow को भ्रष्ट करना पूरे इंस्टेंस में स्वचालन को तोड़ सकता है। डिफ़ॉल्ट रूप से read actions का उपयोग करें, writes को स्पष्ट उपयोगकर्ता पुष्टि के पीछे गेट करें, और किसी भी परिवर्तन से पहले व्यवहार सत्यापित करने के लिए `manage_flow_designer(action="compare")` + `manage_flow_designer(action="get_executions")` को प्राथमिकता दें।
-
-## सामान्य Activity प्रकार
-
-ServiceNow कई activity प्रकार प्रदान करता है जिनका उपयोग किसी workflow में activities जोड़ते समय किया जा सकता है:
-
-1. **approval** - एक approval activity जिसके लिए उपयोगकर्ता क्रिया आवश्यक है
-2. **task** - एक कार्य जिसे पूरा करने की आवश्यकता है
-3. **notification** - उपयोगकर्ताओं को एक सूचना भेजता है
-4. **timer** - एक निर्दिष्ट समय अवधि की प्रतीक्षा करता है
-5. **condition** - एक condition का मूल्यांकन करता है और workflow को शाखाओं में विभाजित करता है
-6. **script** - एक स्क्रिप्ट निष्पादित करता है
-7. **wait_for_condition** - तब तक प्रतीक्षा करता है जब तक कोई condition पूरी न हो जाए
-8. **end** - workflow को समाप्त करता है
-
-## सर्वोत्तम प्रथाएँ
-
-1. **Version Control**: महत्वपूर्ण परिवर्तन करने से पहले हमेशा किसी workflow का एक नया संस्करण बनाएँ।
-2. **Testing**: उत्पादन में परिनियोजन से पहले गैर-उत्पादन परिवेश में workflows का परीक्षण करें।
-3. **Documentation**: प्रत्येक workflow और activity के उद्देश्य और व्यवहार का दस्तावेज़ीकरण करें।
-4. **Error Handling**: अप्रत्याशित स्थितियों को संभालने के लिए अपने workflows में error handling शामिल करें।
-5. **Notifications**: workflow प्रगति के बारे में हितधारकों को सूचित रखने के लिए notification activities का उपयोग करें।
-
 ## समस्या निवारण
 
-### सामान्य समस्याएँ
-
-1. **Error: "No published versions found for this workflow"**
-   - यह त्रुटि तब होती है जब किसी ऐसे workflow के लिए activities प्राप्त करने का प्रयास किया जाता है जिसका कोई प्रकाशित संस्करण नहीं है।
-   - समाधान: workflow की activities प्राप्त करने का प्रयास करने से पहले उसका एक संस्करण प्रकाशित करें।
-
-2. **Error: "Activity type is required"**
-   - यह त्रुटि तब होती है जब किसी activity को उसके प्रकार को निर्दिष्ट किए बिना जोड़ने का प्रयास किया जाता है।
-   - समाधान: activity जोड़ते समय एक मान्य activity प्रकार प्रदान करें।
-
-3. **Error: "Cannot modify a published workflow version"**
-   - यह त्रुटि तब होती है जब किसी प्रकाशित workflow संस्करण को संशोधित करने का प्रयास किया जाता है।
-   - समाधान: परिवर्तन करने से पहले workflow का एक नया draft संस्करण बनाएँ।
-
-4. **Error: "Workflow ID is required"**
-   - यह त्रुटि तब होती है जब उन ऑपरेशनों के लिए workflow ID प्रदान नहीं किया जाता जिनके लिए यह आवश्यक है।
-   - समाधान: सुनिश्चित करें कि आप अपने अनुरोध में workflow ID शामिल करें।
+| संदेश | कारण और समाधान |
+| --- | --- |
+| `No published versions found for workflow ...` | इस वर्कफ़्लो का कोई प्रकाशित वर्शन नहीं है। `list_versions` से मिला `version_id` दें। |
+| `No activity definition named '...'` | `activity_type` किसी एक्टिविटी परिभाषा से मेल नहीं खाता। `candidates` में दिए नामों में से चुनें। |
+| `REORDER_NOT_SUPPORTED` | `wf_activity` में क्रम का फ़ील्ड नहीं है। Workflow Editor में ट्रांज़िशन दोबारा जोड़ें। |
+| `... active workflow context(s) are still running ...` | इस वर्कफ़्लो के कुछ रन अब भी चल रहे हैं। `dry_run=true` से जाँचें; फिर भी हटाना हो तभी `force=true` दें। |
+| `Tool '...' is not available in the current package` | मौजूदा पैकेज में यह टूल नहीं है। किन पैकेज में है, यह संदेश में लिखा होता है। `MCP_TOOL_PACKAGE` बदलें और क्लाइंट को रीस्टार्ट करें। |
 
 ## अतिरिक्त संसाधन
 
-- [ServiceNow Workflow Documentation](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
-- [ServiceNow Workflow API Reference](https://developer.servicenow.com/dev.do#!/reference/api/tokyo/rest/c_WorkflowAPI)
+- [ServiceNow Workflow दस्तावेज़](https://docs.servicenow.com/bundle/tokyo-platform-administration/page/administer/workflow-administration/concept/c_WorkflowAdministration.html)
+- [ServiceNow Workflow API संदर्भ](https://developer.servicenow.com/dev.do#!/reference/api/tokyo/rest/c_WorkflowAPI)

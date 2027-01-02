@@ -177,7 +177,6 @@ SERVICENOW_AUTH_TYPE = "browser"
 - **生产环境默认受保护**：没有给 `allow_writes` 的 alias 是只读的。上面例子里的 `prod` 根本写不进去。
 - **无需重启即可查询另一个实例**：给读取类工具传 `instance` 即可，例如 `sn_query(instance="prod", ...)`。
 - **跨实例比较**：用 `compare_instances` 直接对照 dev 和 prod 上的同一个组件。
-- **只登录一次**：浏览器会话在各 alias 之间共享。
 
 完整规则（写入路由、防护门、`${ENV}` 引用）见[多个实例：两种方式](#配置档-vs-多进程)。只有当你必须在客户端界面上把连接从视觉上分开时，才去看那里的 **B. 多进程**。
 
@@ -339,12 +338,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | 客户端看到的连接 | 1 个 | 3 个 |
 | 如何选择实例 | 每次调用传 `instance="test"` | 固定绑定到该进程 |
 | 跨实例比较 | **可用**（`compare_instances`） | 做不到，进程之间互不知情 |
-| 浏览器登录 | 共享一次会话 | 每个进程各登录一次 |
+| 浏览器登录 | 每个实例登录一次 | 每个实例登录一次 |
 | 写入控制 | 逐别名的 `allow_writes` | 逐进程的配置 |
 
-**大多数人想要的是 A。** 写入安全在那边已经解决了，不给 prod 别名设 `allow_writes`，它就是只读的；而写入非活动实例还必须过 `confirm_instance` 这道门。除此之外，只有 A 才能做跨实例比较，并且只需登录一次。
+**大多数人想要的是 A。** 写入安全在那边已经解决了，不给 prod 别名设 `allow_writes`，它就是只读的；而写入非活动实例还必须过 `confirm_instance` 这道门。除此之外，只有 A 才能做跨实例比较。
 
-**只有当这些连接需要在客户端界面里明显分开时，才选 B。** 那样工具名会显示为 `mcp_snow-prd_*`，人一眼就能分辨。代价是三次登录、无法比较，以及三份配置。详见[区分多个连接](#区分多个连接--server-name)。
+**只有当这些连接需要在客户端界面里明显分开时，才选 B。** 那样工具名会显示为 `mcp_snow-prd_*`，人一眼就能分辨。代价是无法比较，并且要维护三份配置。详见[区分多个连接](#区分多个连接--server-name)。
 
 ##### A. 配置档
 
@@ -718,7 +717,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 | 防护 | 防范的对象 | 覆盖 / 开关 |
 |---|---|---|
-| 并发编辑 (G3/G8) | 盲目覆盖**另一个用户**在过去 10 分钟内编辑过的记录。覆盖 `sn_write`、`manage_portal_component` 以及 `manage_*` 更新工具，包括 `manage_script_include`、`manage_flow_designer`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout` 和 `manage_widget_dependency`。由对 `sys_updated_by`/`sys_updated_on` 的**实时远程读取**决定，绝非本地副本。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`；时间窗口通过 `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN`（默认 `10`） |
+| 并发编辑 (G3/G8) | 盲目覆盖**另一个用户**在过去 10 分钟内编辑过的记录。覆盖 `sn_write`、`manage_portal_component` 以及 `manage_*` 更新工具，包括 `manage_script_include`、`manage_workflow`、`manage_kb_article`、`manage_portal_layout` 和 `manage_widget_dependency`。由对 `sys_updated_by`/`sys_updated_on` 的**实时远程读取**决定，绝非本地副本。 | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`；时间窗口通过 `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN`（默认 `10`） |
 | 源码推送漂移（实时锚点 + update-set HOLD） | 用 `update_remote_from_local` 将编辑后的源码推回会增加两项时间窗口无法捕捉的检查：一项是将远程当前的 `sys_updated_on` 与下载时记录的值进行**与时间无关**的比较（捕捉数小时甚至**数天**之后的覆盖），以及一项对该记录是否被**保留在另一个用户未提交的 update set 中**的实时检查。 | 用 `force=true` 推送越过已检测到的漂移 |
 | 重复创建 (G9) | 在 ServiceNow 不强制唯一的表（`sys_update_set`、`wf_workflow`、`sys_user_group`、`sys_user`）上，悄无声息地创建第二条同名记录。 | 传入 `allow_duplicate='true'` 以仍然创建 |
 | 更新集确认 (G11) | 向本会话中无人选择的更新集（`Default`、上一个任务的集、被其他会话切换的集）写入配置。每个集的首次写入**只停一次**并询问：显示当前集、你进行中的集和最近的集名称，并给出继续 / 切换 / 新建三种调用。仅限浏览器认证；数据记录类工具不受影响。通过 `manage_session_context(action='set_update_set')` 选择的集视为已确认。接受 `update_set` 的工具（`update_remote_from_local`、`manage_config_record`、`manage_portal_component`、`manage_portal_action`、`manage_mobile_config`）只把该次调用记录到指定的集，然后恢复会话原来的应用和集。 | `confirm_update_set='<集名称>'`（按集记住 12 小时，重新连接后仍有效；`Default` 不记住），或在写入时传入 `update_set='<集>'` |

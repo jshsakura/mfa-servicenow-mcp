@@ -142,7 +142,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">Manual · instalar + configurar</span>
       <h2 class="section-title">Instala y luego añádelo a la configuración de tu cliente</h2>
       <div class="section-desc">
-        ¿Prefieres la terminal? Instala uv + Chromium y luego añade el servidor al archivo de configuración de tu cliente MCP (fragmentos abajo). Sin comando de instalación, sin opciones específicas por cliente.
+        ¿Prefieres la terminal? Instala uv y Chromium y añade el servidor al archivo de configuración de tu cliente MCP (ejemplos abajo).
       </div>
     </div>
 
@@ -229,7 +229,7 @@ python -m playwright install chromium`,
       <span class="section-label">Manual de respaldo</span>
       <h2 class="section-title">Repara o inspecciona la configuración del cliente manualmente</h2>
       <div class="section-desc">
-        El instalador es la vía recomendada. Usa los ejemplos de configuración en bruto de abajo solo si necesitas inspeccionar o reparar la configuración de un cliente a mano.
+        Lo más sencillo es pegar en tu IA el comando del principio de esta página. Usa los ejemplos de abajo para añadir el servidor a mano, o para revisar o reparar la configuración de un cliente.
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -335,15 +335,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 skill · auditoría de fuentes locales: referencias cruzadas, código muerto, orden de ejecución, informe HTML</p>
+        <p>3 skills: auditoría de fuentes locales, comprobación de condiciones, respuestas a partir de datos</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 skill · trazado de triggers de flujo: qué workflows/flujos se activan cuando cambia una tabla</p>
+        <p>3 skills: rastreo de triggers de flujos, investigación de cambios en registros, mapa de activos e ITOM</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 skills · descarga de fuentes de la app, sincronización local (diff → push con detección de conflictos)</p>
+        <p>4 skills: descarga de fuentes de la app, sincronización local con detección de conflictos, creación de flujos en Flow Designer, evidencias de pruebas de UI</p>
       </div>
     </div>
   </div>
@@ -430,7 +430,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> Comparación segura de datos</h3>
-        <p>Las instancias nombradas opcionales se limitan a comprobaciones de deriva de solo lectura entre dev/test. Las herramientas ordinarias permanecen ancladas a una única instancia activa.</p>
+        <p>Compara los mismos registros entre instancias con nombre. Las llamadas van a la instancia activa salvo que indiques otra, y escribir en otra instancia requiere aprobación explícita.</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> Amplio soporte de clientes</h3>

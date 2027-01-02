@@ -177,7 +177,7 @@ claude mcp list
 
 ### OpenAI Codex
 
-Config file location: `%USERPROFILE%\.codex\agents.toml` or `.codex\agents.toml` in your project root.
+Config file location: `%USERPROFILE%\.codex\config.toml` or `.codex\config.toml` in your project root.
 
 > Create the file and folder if they don't exist.
 
@@ -311,11 +311,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 6 | Widget analysis, portal diagnosis, dependency mapping, code detection |
-| `fix/` | 3 | Widget patching (staged safety gates), debugging, code review |
-| `manage/` | 8 | Page layout, script includes, source export, app source download, changeset workflow, local sync, workflow management, skill management |
-| `deploy/` | 2 | Change request lifecycle, incident triage |
-| `explore/` | 5 | Health check, schema discovery, route tracing, flow trigger tracing, ESC catalog flow |
+| `analyze/` | 3 | Local source audit, condition (reference qualifier/ACL) checks, answering questions from data |
+| `manage/` | 4 | App source download, local sync, Flow Designer builds, UI test evidence |
+| `explore/` | 3 | Flow trigger tracing, record forensics, asset and ITOM mapping |
 
 **Update:** Re-run the same install command to replace all existing skill files.
 **Remove skills only:** delete the skill directory manually (for example `Remove-Item -Recurse .claude\commands\servicenow\`).
@@ -339,8 +337,8 @@ Test: call the `sn_health` tool from your client.
 
 Authenticated sessions are saved to disk automatically; no need to log in every time.
 
-- **Session file location**: `%USERPROFILE%\.servicenow_mcp\session_*.json`
-- **Default session TTL**: 30 minutes (keepalive thread extends every 15 minutes)
+- **Session file location**: `%USERPROFILE%\.mfa_servicenow_mcp\session_*.json`
+- **Default session TTL**: 30 minutes (a keep-alive request every 5 minutes renews it)
 - **On session expiry**: browser window opens automatically for re-authentication
 
 To change the TTL, use the `--browser-session-ttl` option (in minutes):
@@ -348,11 +346,11 @@ To change the TTL, use the `--browser-session-ttl` option (in minutes):
 --browser-session-ttl 60
 ```
 
-To persist the browser profile, add the `--browser-user-data-dir` option:
+The browser profile is already kept between runs under `%USERPROFILE%\.mfa_servicenow_mcp`. Use `--browser-user-data-dir` only to keep it somewhere else:
 ```
 --browser-user-data-dir "%USERPROFILE%\.mfa-servicenow-browser"
 ```
-This stores cookies and login state in the directory for longer session persistence.
+Each instance and user keeps its own profile inside that folder.
 
 ---
 
@@ -428,7 +426,7 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ### Reset Session
 If login issues persist, delete the session cache and retry:
 ```powershell
-Remove-Item "$env:USERPROFILE\.servicenow_mcp\session_*.json"
+Remove-Item "$env:USERPROFILE\.mfa_servicenow_mcp\session_*.json"
 ```
 
 ### Version Update

@@ -90,11 +90,10 @@ En la configuración de tu cliente MCP:
 Si llamas a una herramienta que no está activa en tu paquete actual, el servidor devuelve un error claro:
 
 ```
-Tool 'manage_widget' is not available in package 'standard'.
-Enable package 'portal_developer' or higher to use this tool.
+Tool 'manage_portal_component' is not available in the current package 'standard'. This tool is available in: ['portal_developer', 'platform_developer', 'portal_design', 'full']. Switch by setting MCP_TOOL_PACKAGE environment variable. Alternatively, use sn_query for basic read operations.
 ```
 
-Sin fallos silenciosos: el LLM sabe exactamente qué paquete solicitar.
+El mensaje indica todos los paquetes que incluyen la herramienta, así que el LLM sabe cuál solicitar.
 
 ---
 

@@ -138,7 +138,7 @@ curl -s https://raw.githubusercontent.com/jshsakura/mfa-servicenow-mcp/main/docs
       <span class="section-label">मैनुअल · इंस्टॉल + कॉन्फ़िगर</span>
       <h2 class="section-title">इंस्टॉल करें, फिर अपने क्लाइंट कॉन्फ़िग में जोड़ें</h2>
       <div class="section-desc">
-        टर्मिनल पसंद है? uv + Chromium इंस्टॉल करें, फिर सर्वर को अपनी MCP क्लाइंट कॉन्फ़िग फ़ाइल में जोड़ें (नीचे स्निपेट दिए गए हैं)। कोई इंस्टॉलर कमांड नहीं, कोई प्रति-क्लाइंट फ़्लैग नहीं।
+        टर्मिनल से करना चाहें, तो uv और Chromium इंस्टॉल करें और नीचे दिए उदाहरण देखकर सर्वर को अपने MCP क्लाइंट की कॉन्फ़िग फ़ाइल में जोड़ें।
       </div>
     </div>
 
@@ -225,7 +225,7 @@ python -m playwright install chromium`,
       <span class="section-label">मैनुअल फ़ॉलबैक</span>
       <h2 class="section-title">क्लाइंट कॉन्फ़िग को मैन्युअल रूप से ठीक करें या जाँचें</h2>
       <div class="section-desc">
-        इंस्टॉलर अनुशंसित रास्ता है। नीचे दिए गए रॉ कॉन्फ़िग उदाहरणों का उपयोग केवल तभी करें जब आपको किसी क्लाइंट कॉन्फ़िग को हाथ से जाँचना या ठीक करना हो।
+        सबसे आसान तरीका है इस पेज के ऊपर दी गई कमांड अपने AI में पेस्ट करना। नीचे के उदाहरण सर्वर को खुद जोड़ने, या क्लाइंट कॉन्फ़िग जाँचने और ठीक करने के लिए हैं।
       </div>
     </div>
     <div class="section-desc" style="margin-top:8px;font-size:0.9rem;">
@@ -331,15 +331,15 @@ SERVICENOW_PASSWORD = "your-password"`,
     <div class="skill-categories reveal-stagger">
       <div class="step-card" style="--i:1">
         <h3><CardIcon name="search" /> analyze/</h3>
-        <p>1 स्किल · लोकल सोर्स ऑडिट: cross-references, dead code, execution order, HTML रिपोर्ट</p>
+        <p>3 स्किल: लोकल सोर्स ऑडिट, शर्तों की जाँच, डेटा से सवालों के जवाब</p>
       </div>
       <div class="step-card" style="--i:2">
         <h3><CardIcon name="compass" /> explore/</h3>
-        <p>1 स्किल · flow trigger tracing: किसी table के बदलने पर कौन से workflows/flows चलते हैं</p>
+        <p>3 स्किल: फ़्लो ट्रिगर की पहचान, रिकॉर्ड के बदलावों की जाँच, एसेट और ITOM के संबंध</p>
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="box" /> manage/</h3>
-        <p>2 स्किल्स · app source download, local sync (diff → conflict detection के साथ push)</p>
+        <p>4 स्किल: ऐप सोर्स डाउनलोड, टकराव पकड़ने वाला लोकल सिंक, Flow Designer में फ़्लो बनाना, UI टेस्ट के प्रमाण</p>
       </div>
     </div>
   </div>
@@ -426,7 +426,7 @@ SERVICENOW_PASSWORD = "your-password"`,
       </div>
       <div class="step-card" style="--i:3">
         <h3><CardIcon name="compare" /> सुरक्षित डेटा तुलना</h3>
-        <p>वैकल्पिक नामित इंस्टेंसेस केवल-पढ़ने वाली dev/test ड्रिफ़्ट जाँच तक सीमित हैं। सामान्य टूल्स एक सक्रिय इंस्टेंस पर ही पिन रहते हैं।</p>
+        <p>नाम दिए गए कई इंस्टेंस में एक ही रिकॉर्ड की तुलना करें। कुछ न बताने पर कॉल सक्रिय इंस्टेंस पर जाती है, और किसी दूसरे इंस्टेंस में लिखने के लिए स्पष्ट मंज़ूरी चाहिए।</p>
       </div>
       <div class="step-card" style="--i:4">
         <h3><CardIcon name="plug" /> व्यापक क्लाइंट समर्थन</h3>

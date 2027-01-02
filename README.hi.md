@@ -177,7 +177,6 @@ SERVICENOW_AUTH_TYPE = "browser"
 - **प्रोडक्शन डिफ़ॉल्ट रूप से सुरक्षित**: जिस alias को `allow_writes` नहीं दिया, वह read-only है। ऊपर के उदाहरण में `prod` पर लिखा ही नहीं जा सकता।
 - **बिना रीस्टार्ट दूसरे इंस्टेंस से पूछताछ**: पढ़ने वाले टूल को `instance` दे दें, जैसे `sn_query(instance="prod", ...)`।
 - **इंस्टेंस के बीच तुलना**: `compare_instances` से dev और prod के एक ही कंपोनेंट को आमने-सामने रखें।
-- **लॉगिन एक बार**: ब्राउज़र सत्र सभी alias में साझा रहता है।
 
 पूरे नियम (write routing, गेट, `${ENV}` संदर्भ) [कई इंस्टेंस: दो तरीके](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.hi.md#प्रोफ़ाइल-बनाम-मल्टी-प्रोसेस) में हैं। वहाँ का **B. मल्टी-प्रोसेस** केवल तभी देखें जब क्लाइंट के UI में कनेक्शन दिखने में अलग-अलग होने ज़रूरी हों।
 
@@ -339,12 +338,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | क्लाइंट को दिखने वाले कनेक्शन | 1 | 3 |
 | इंस्टेंस चुनना | प्रति कॉल `instance="test"` | प्रक्रिया पर fixed |
 | इंस्टेंस-के-पार तुलना | **काम करती है** (`compare_instances`) | असंभव: प्रक्रियाएँ एक-दूसरे को जानती ही नहीं |
-| ब्राउज़र लॉगिन | एक साझा सत्र | प्रति प्रक्रिया एक लॉगिन |
+| ब्राउज़र लॉगिन | हर इंस्टेंस पर एक बार | हर इंस्टेंस पर एक बार |
 | Write नियंत्रण | प्रति alias `allow_writes` | प्रति-प्रक्रिया कॉन्फ़िग |
 
-**अधिकांश लोगों को A चाहिए।** Write सुरक्षा वहाँ पहले से हल है: किसी prod alias पर `allow_writes` न लगाएँ और वह read-only हो जाता है, और किसी non-active इंस्टेंस पर write को `confirm_instance` गेट पार करना ही पड़ता है। इसके ऊपर से, इंस्टेंस-के-पार तुलना और एक ही लॉगिन केवल A में मिलते हैं।
+**अधिकांश लोगों को A चाहिए।** Write सुरक्षा वहाँ पहले से हल है: किसी prod alias पर `allow_writes` न लगाएँ और वह read-only हो जाता है, और किसी non-active इंस्टेंस पर write को `confirm_instance` गेट पार करना ही पड़ता है। इसके ऊपर से, इंस्टेंस-के-पार तुलना केवल A में मिलती है।
 
-**B तभी चुनें जब कनेक्शन क्लाइंट UI में दिखने में अलग-अलग होने चाहिए।** टूल के नाम `mcp_snow-prd_*` की तरह आते हैं, इसलिए इंसान एक नज़र में फ़र्क़ कर लेता है। क़ीमत है तीन लॉगिन, कोई तुलना नहीं, और कॉन्फ़िग की तीन प्रतियाँ। विवरण: [कई कनेक्शन में फ़र्क़ करना](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.hi.md#कई-कनेक्शन-में-फ़र्क़-करना---server-name)।
+**B तभी चुनें जब कनेक्शन क्लाइंट UI में दिखने में अलग-अलग होने चाहिए।** टूल के नाम `mcp_snow-prd_*` की तरह आते हैं, इसलिए इंसान एक नज़र में फ़र्क़ कर लेता है। बदले में तुलना नहीं मिलती और कॉन्फ़िग की तीन प्रतियाँ सँभालनी पड़ती हैं। विवरण: [कई कनेक्शन में फ़र्क़ करना](https://github.com/jshsakura/mfa-servicenow-mcp/blob/main/README.hi.md#कई-कनेक्शन-में-फ़र्क़-करना---server-name)।
 
 ##### A. प्रोफ़ाइल
 
@@ -718,7 +717,7 @@ confirm गेट से परे, हर write deterministic गार्ड �
 
 | Guard | किससे बचाता है | Override / toggle |
 |---|---|---|
-| Concurrent edit (G3/G8) | किसी रिकॉर्ड को आँख मूँदकर overwrite करना जिसे एक **भिन्न उपयोगकर्ता** ने पिछले 10 मिनट के भीतर संपादित किया। `sn_write`, `manage_portal_component`, और `manage_*` update टूल को कवर करता है, जिसमें `manage_script_include`, `manage_flow_designer`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, और `manage_widget_dependency` शामिल हैं। `sys_updated_by`/`sys_updated_on` के एक **लाइव remote read** द्वारा निर्णय लिया जाता है, कभी लोकल कॉपी द्वारा नहीं। | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` के माध्यम से (डिफ़ॉल्ट `10`) |
+| Concurrent edit (G3/G8) | किसी रिकॉर्ड को आँख मूँदकर overwrite करना जिसे एक **भिन्न उपयोगकर्ता** ने पिछले 10 मिनट के भीतर संपादित किया। `sn_write`, `manage_portal_component`, और `manage_*` update टूल को कवर करता है, जिसमें `manage_script_include`, `manage_workflow`, `manage_kb_article`, `manage_portal_layout`, और `manage_widget_dependency` शामिल हैं। `sys_updated_by`/`sys_updated_on` के एक **लाइव remote read** द्वारा निर्णय लिया जाता है, कभी लोकल कॉपी द्वारा नहीं। | `SERVICENOW_CONCURRENT_EDIT_GUARD=off`; window `SERVICENOW_CONCURRENT_EDIT_WINDOW_MIN` के माध्यम से (डिफ़ॉल्ट `10`) |
 | Source push drift (लाइव ऐंकर + update-set HOLD) | `update_remote_from_local` के साथ संपादित source को वापस push करना दो जाँच जोड़ता है जिन्हें time-window नहीं पकड़ सकता: remote के वर्तमान `sys_updated_on` की डाउनलोड के समय दर्ज मूल्य के विरुद्ध एक **time-independent** तुलना (घंटों या **दिनों** बाद के overwrite को पकड़ता है), और रिकॉर्ड के किसी अन्य उपयोगकर्ता के अप्रतिबद्ध update set में **रखे जाने** की एक लाइव जाँच। | किसी पहचाने गए drift को पार करके push करने के लिए `force=true` |
 | Duplicate create (G9) | ऐसे नाम के साथ चुपचाप एक दूसरा रिकॉर्ड बनाना जो पहले से मौजूद है, उन तालिकाओं पर जिन्हें ServiceNow unique नहीं बनाता (`sys_update_set`, `wf_workflow`, `sys_user_group`, `sys_user`)। | वैसे भी बनाने के लिए `allow_duplicate='true'` पास करें |
 | Update set confirmation (G11) | इस सत्र में किसी के न चुने गए update set (`Default`, पिछले काम का set, या किसी अन्य सत्र द्वारा बदला गया) में config लिखना। हर set में पहली write पर **एक बार** रुककर पूछता है: वर्तमान set, आपके खुले sets और हाल के set नाम दिखाता है, और जारी रखें / बदलें / नया बनाएँ विकल्प देता है। केवल browser auth; data-record tools इसे छोड़ते हैं। `manage_session_context(action='set_update_set')` से चुना गया set उत्तर माना जाता है। `update_set` लेने वाले टूल (`update_remote_from_local`, `manage_config_record`, `manage_portal_component`, `manage_portal_action`, `manage_mobile_config`) केवल उसी कॉल को बताए गए set में दर्ज करते हैं और session को पहले वाले app और set पर लौटा देते हैं। | `confirm_update_set='<set नाम>'` (हर set के लिए 12 घंटे याद, दोबारा जुड़ने पर भी; `Default` के लिए कभी नहीं), या write में `update_set='<set>'` |

@@ -177,7 +177,7 @@ claude mcp list
 
 ### OpenAI Codex
 
-Ubicación del archivo de configuración: `%USERPROFILE%\.codex\agents.toml` o `.codex\agents.toml` en la raíz de tu proyecto.
+Ubicación del archivo de configuración: `%USERPROFILE%\.codex\config.toml` o `.codex\config.toml` en la raíz de tu proyecto.
 
 > Crea el archivo y la carpeta si no existen.
 
@@ -311,11 +311,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills claude
 
 | Categoría | Skills | Propósito |
 |----------|--------|---------|
-| `analyze/` | 6 | Análisis de widgets, diagnóstico de portal, mapeo de dependencias, detección de código |
-| `fix/` | 3 | Parcheo de widgets (controles de seguridad por etapas), depuración, revisión de código |
-| `manage/` | 8 | Diseño de página, script includes, exportación de fuentes, descarga de fuentes de la aplicación, flujo de trabajo de changeset, sincronización local, gestión de flujos de trabajo, gestión de skills |
-| `deploy/` | 2 | Ciclo de vida de change request, triaje de incidentes |
-| `explore/` | 5 | Comprobación de estado, descubrimiento de esquema, rastreo de rutas, rastreo de disparadores de flujo, flujo del catálogo ESC |
+| `analyze/` | 3 | Auditoría de fuentes locales, comprobación de condiciones (reference qualifier, ACL), respuestas a partir de datos |
+| `manage/` | 4 | Descarga de fuentes de la aplicación, sincronización local, creación de flujos en Flow Designer, evidencias de pruebas de UI |
+| `explore/` | 3 | Rastreo de triggers de flujos, investigación de cambios en registros, mapa de activos e ITOM |
 
 **Actualizar:** Vuelve a ejecutar el mismo comando de instalación para reemplazar todos los archivos de skills existentes.
 **Eliminar solo las skills:** elimina manualmente el directorio de skills (por ejemplo `Remove-Item -Recurse .claude\commands\servicenow\`).
@@ -339,8 +337,8 @@ Prueba: llama a la herramienta `sn_health` desde tu cliente.
 
 Las sesiones autenticadas se guardan en disco automáticamente: no es necesario iniciar sesión cada vez.
 
-- **Ubicación del archivo de sesión**: `%USERPROFILE%\.servicenow_mcp\session_*.json`
-- **TTL de sesión predeterminado**: 30 minutos (el hilo de keepalive lo extiende cada 15 minutos)
+- **Ubicación del archivo de sesión**: `%USERPROFILE%\.mfa_servicenow_mcp\session_*.json`
+- **TTL de sesión predeterminado**: 30 minutos (una solicitud de keep-alive cada 5 minutos lo renueva)
 - **Al expirar la sesión**: la ventana del navegador se abre automáticamente para reautenticarse
 
 Para cambiar el TTL, usa la opción `--browser-session-ttl` (en minutos):
@@ -348,11 +346,11 @@ Para cambiar el TTL, usa la opción `--browser-session-ttl` (en minutos):
 --browser-session-ttl 60
 ```
 
-Para mantener el perfil del navegador, añade la opción `--browser-user-data-dir`:
+El perfil del navegador ya se conserva entre ejecuciones en `%USERPROFILE%\.mfa_servicenow_mcp`. Usa `--browser-user-data-dir` solo para guardarlo en otro lugar:
 ```
 --browser-user-data-dir "%USERPROFILE%\.mfa-servicenow-browser"
 ```
-Esto almacena las cookies y el estado de inicio de sesión en el directorio para una persistencia de sesión más prolongada.
+Dentro de esa carpeta, cada instancia y usuario conserva su propio perfil.
 
 ---
 
@@ -428,7 +426,7 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ### Restablecer la sesión
 Si los problemas de inicio de sesión persisten, elimina la caché de sesión y vuelve a intentarlo:
 ```powershell
-Remove-Item "$env:USERPROFILE\.servicenow_mcp\session_*.json"
+Remove-Item "$env:USERPROFILE\.mfa_servicenow_mcp\session_*.json"
 ```
 
 ### Actualización de versión
