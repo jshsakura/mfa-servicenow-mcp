@@ -49,6 +49,16 @@ def chromium_status() -> Tuple[str, Optional[str]]:
     exact install command goes out through every user-visible channel (MCP
     `instructions` + sn_health), so the LLM can guide the user immediately.
     """
+    channel = (os.environ.get("SERVICENOW_BROWSER_CHANNEL") or "").strip()
+    if channel:
+        # A system browser (msedge, chrome) is used instead of the bundled
+        # Chromium — nothing to install, and its presence is checked at launch.
+        return (
+            "undetermined",
+            f"SERVICENOW_BROWSER_CHANNEL={channel}: system browser used, "
+            "bundled Chromium not checked",
+        )
+
     try:
         import playwright.sync_api  # type: ignore[import-not-found]  # noqa: F401
     except ImportError:
