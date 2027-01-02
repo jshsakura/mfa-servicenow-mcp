@@ -9,13 +9,15 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/mdx": "^8.1.6",
-    "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.13",
-    "sharp": "^0.35.5"
+    "@astrojs/mdx": "^8.2.0",
+    "@astrojs/starlight": "^0.43.3",
+    "astro": "^7.5.2",
+    "sharp": "^0.35.6"
   },
   "overrides": {
     "postcss-nested": "^7.0.2",
-    "css-what": "^8.1.0"
+    "css-what": "^8.1.0",
+    "css-select": "^7.0.0",
+    "domutils": "^4.1.0"
   }
 }
