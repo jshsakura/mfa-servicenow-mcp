@@ -422,6 +422,7 @@ The [Setup](https://github.com/jshsakura/mfa-servicenow-mcp#setup) command uses 
 | `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Override the Chromium profile path. Rarely needed; see the sandbox note below before setting it. |
 | `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | user-specific `sys_user` lookup when a username is known, otherwise `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Session validation endpoint (avoids 401 on non-admin sessions) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | Custom login page URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Use an installed Microsoft Edge (`msedge`) or Google Chrome (`chrome`) instead of the bundled Chromium, for login and the debug window. No Chromium is downloaded while it is set, and each browser keeps its own profile, so the first login after a switch asks again. |
 
 #### Login sharing across hosts and instances: how it actually works
 
@@ -697,7 +698,7 @@ This policy applies regardless of the selected tool package.
 
 ### Write Guards
 
-Beyond the confirm gate, every write runs through deterministic guards that block unsafe writes *before* they reach ServiceNow. The concurrent-edit and duplicate-create checks run **after** the confirm gate, so an unconfirmed write never touches the network. Each guard fails **open** on a denied/failed pre-read; it never blocks a legitimate write just because it couldn't look first. The intent is simple: **you should never be able to silently clobber a teammate's change**. If someone else touched the record, the write stops and tells you, rather than overwriting and moving on.
+Beyond the confirm gate, every write runs through deterministic guards that block unsafe writes *before* they reach ServiceNow. The concurrent-edit and duplicate-create checks run **after** the confirm gate, so an unconfirmed write never touches the network. Without an explicit record-version precondition, the recent-editor heuristic fails **open** on a denied/failed pre-read; it never blocks a legitimate write just because it couldn't look first. The intent is simple: **you should never be able to silently clobber a teammate's change**. If someone else touched the record, the write stops and tells you, rather than overwriting and moving on.
 
 > **Fail-open vs fail-closed.** The default (fail-open) favors availability: if the pre-write audit read cannot run (network error, ACL denial, 5xx), the write proceeds. That means the concurrent-edit guard can silently no-op exactly when the instance is unreachable. Security-sensitive deployments can set `SERVICENOW_WRITE_GUARDS_FAIL=closed` so a guard that **could not verify** blocks instead, trading availability for the guarantee that a lost-update check never silently passes. Scoped to genuine read *failures*; a successful read that finds no conflict still proceeds.
 
@@ -712,6 +713,16 @@ Beyond the confirm gate, every write runs through deterministic guards that bloc
 | Cross-instance push | Pushing local source downloaded from instance A into instance B (origin read from `_settings.json` / `_manifest.json`). | re-download from the correct instance |
 
 Disable the whole layer with `SERVICENOW_WRITE_GUARDS=off`. In multi-instance mode, every write response also carries an `instance_target` field (and reads routed elsewhere an `instance_source`) so the instance a call hit is always visible.
+
+#### Retry a recently edited record without waiting
+
+Re-reading a record does not end the 10-minute window by itself. To write straight away, read the record's `sys_mod_count` with the fields you are changing and pass it as `base_mod_count` (an integer) on the write, for example `sn_write(..., base_mod_count=7)` or `manage_incident(..., base_mod_count=7)`.
+
+- **Unchanged**: the live count is read again just before the write. If it still matches, the write goes through even though someone else edited the record minutes ago.
+- **Changed**: the write is refused. Re-read the fields, reapply your change to the current data, and retry with the new count. Never resend an old payload with a new count.
+- **Could not be checked**: refused as well. That covers a failed read, an action with no single existing record, and a disabled guard.
+
+Every other approval still applies, and the count is never sent to ServiceNow as a field. This is a check before the write, not an atomic lock: an edit that lands between the check and the write is not caught.
 
 ### Portal Investigation Safety
 

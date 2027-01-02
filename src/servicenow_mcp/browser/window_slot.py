@@ -116,7 +116,7 @@ def _top_number(root: str, base_key: str) -> int:
         return top
     # A lease, a profile dir or a window state file: any of them means the number was used.
     pattern = re.compile(
-        rf"^(?:{re.escape(_LEASE_PREFIX)}|debug_profile_|debug_window_)"
+        rf"^(?:{re.escape(_LEASE_PREFIX)}|debug_profile_(?:\w+\.)?|debug_window_)"
         rf"{re.escape(base_key)}__w(\d+)(?:\.lease|\.json)?$"
     )
     for name in names:

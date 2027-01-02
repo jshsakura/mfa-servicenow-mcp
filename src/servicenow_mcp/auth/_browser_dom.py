@@ -11,6 +11,7 @@ import time
 from typing import Any, Optional, Sequence
 from urllib.parse import urlparse
 
+from ..utils.login_browser import selected_browser
 from ._process import _is_pid_alive
 
 logger = logging.getLogger("servicenow_mcp.auth.auth_manager")
@@ -119,8 +120,9 @@ def _launch_persistent_with_retry(chromium, user_data_dir: str, *, headless: boo
     debug = _is_debug_mode()
     if debug:
         headless = False
-    launch_kwargs: dict = {"headless": headless}
-    if debug:
+    browser = selected_browser()
+    launch_kwargs: dict = {"headless": headless, **browser.launch_options()}
+    if debug and browser.speaks_cdp:
         launch_kwargs["args"] = ["--auto-open-devtools-for-tabs"]
 
     # A sibling tab (possibly an older-version server without the probe lock)

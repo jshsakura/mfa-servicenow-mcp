@@ -13,6 +13,12 @@ import logging
 import os
 from typing import Optional, Tuple
 
+from servicenow_mcp.utils.login_browser import (
+    BrowserConfigError,
+    browser_engine,
+    selected_browser,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -50,6 +56,13 @@ def chromium_status() -> Tuple[str, Optional[str]]:
     `instructions` + sn_health), so the LLM can guide the user immediately.
     """
     try:
+        browser = selected_browser()
+        if not browser.playwright_build:
+            browser.find_executable()
+    except BrowserConfigError as exc:
+        return "missing", str(exc)
+
+    try:
         import playwright.sync_api  # type: ignore[import-not-found]  # noqa: F401
     except ImportError:
         return (
@@ -58,6 +71,9 @@ def chromium_status() -> Tuple[str, Optional[str]]:
             "`uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp …` "
             "or install it manually (`pip install playwright`).",
         )
+
+    if not browser.playwright_build:
+        return "ready", None  # its executable was found above
 
     # The Sync API cannot run on a thread that already has a RUNNING asyncio
     # loop — MCP dispatches tools on the event-loop thread (see server.py), so a
@@ -167,7 +183,7 @@ def _probe_chromium() -> Tuple[str, Optional[str]]:
 def _probe_chromium_unfiltered(sync_playwright) -> Tuple[str, Optional[str]]:  # type: ignore[no-untyped-def]
     try:
         with sync_playwright() as pw:
-            path = pw.chromium.executable_path
+            path = browser_engine(pw).executable_path
     except Exception as exc:  # noqa: BLE001
         msg = str(exc).lower()
         if "executable" in msg or "browser" in msg or "doesn't exist" in msg:

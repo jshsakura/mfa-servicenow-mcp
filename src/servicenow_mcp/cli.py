@@ -951,6 +951,17 @@ def _warn_if_chromium_missing(args) -> None:
     if auth_type != "browser":
         return
 
+    from servicenow_mcp.utils.login_browser import BrowserConfigError, selected_browser
+
+    try:
+        browser = selected_browser()
+        if not browser.playwright_build:
+            browser.find_executable()
+            return
+    except BrowserConfigError as exc:
+        logger.warning("%s", exc)
+        return
+
     try:
         from playwright.sync_api import sync_playwright
 
