@@ -195,7 +195,7 @@ TLS 检查代理（Zscaler 之类）和被封锁的 PyPI 访问各有对应的�
 - 面向 MFA/SSO 环境（Okta、Entra ID、SAML、MFA）的**浏览器认证**
 - **4 种认证模式**：Browser、Basic、OAuth、API Key
 - **83 个已注册工具**，含 **6 个活动工具包配置**外加禁用的 `none`：从最简只读到广泛的捆绑式 CRUD
-- **4 个工作流技能**，带安全门、子代理委派和经过验证的流水线
+- **10 个工作流技能**，带安全门、子代理委派和经过验证的流水线
 - **可流式 HTTP 传输**：保留 stdio 作为默认值，或为支持 HTTP 的客户端和桥接器暴露 `/mcp`
 - **本地源代码审计**，带 HTML 报告、交叉引用图、死代码检测和自动生成的领域知识
 - **磁盘上的权威关系图**：`_graph.json`（widget→Angular Provider，来自实时 M2M）和 `_page_graph.json`（page→widget，来自 `sp_instance`）让 LLM 可以离线回答依赖问题，而无需重新查询实例
@@ -413,11 +413,12 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 | `--browser-username` | `SERVICENOW_USERNAME` | - | 预填充登录表单用户名 |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | 预填充登录表单密码 |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | 无 GUI 运行浏览器 |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | 登录超时（秒） |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | 登录超时（秒） |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | 会话 TTL（分钟） |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 覆盖 Chromium 配置文件路径。很少需要，设置前请参阅下面的沙箱说明。 |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | 当用户名已知时进行用户特定的 `sys_user` 查找，否则为 `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 会话验证端点（避免在非管理员会话上出现 401） |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | 保存会话和浏览器配置文件的基础文件夹。很少需要，设置前请参阅下面的说明。 |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | 会话验证端点（避免在非管理员会话上出现 401） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | 自定义登录页面 URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 登录和调试窗口使用已安装的 Microsoft Edge（`msedge`）或 Google Chrome（`chrome`），而不是内置的 Chromium。设置后不会下载 Chromium。每个浏览器使用各自的配置文件，因此切换后首次需要重新登录。 |
 
 #### 跨主机和跨实例的登录共享：它实际如何工作
 
@@ -428,14 +429,38 @@ UV_NATIVE_TLS=1 uvx --with playwright --from mfa-servicenow-mcp servicenow-mcp -
 - **多个主机共享一次登录。** 同一台机器上的 Claude Code 和 Codex 都解析到 `~/.mfa_servicenow_mcp/`，因此谁先登录谁就写入会话，另一个则复用它，不会有第二次 MFA 提示。
 - **不同实例 / 不同凭据保持隔离。** 每个实例+用户都获得自己的配置文件和会话文件，因此 dev 和 test（或两个账户）永不冲突。对于多个实例，在 `SERVICENOW_INSTANCE_CONFIG`（JSON）中配置它们，每个别名都获得自己的作用域缓存；你**不**用配置文件路径来管理这一点。
 
-**不要为了"共享"登录而设置 `SERVICENOW_BROWSER_USER_DATA_DIR`。** 它会原样覆盖配置文件路径，按实例的作用域划分被绕过，因此你运行的每个实例都被强制进入一个 Chromium 配置文件，它们的 cookies 会冲突。唯一合理的用途是一个狭窄的场景：一个**沙箱化的**主机（例如 macOS 上的 Claude Desktop）将 `HOME` 重映射到容器路径，因此它的 `~/.mfa_servicenow_mcp/` 不再与终端的相匹配。在这种单实例情形下，将沙箱化的主机指向真实的 home 路径：
+**共享登录不需要设置 `SERVICENOW_BROWSER_USER_DATA_DIR`。** 它改变的是存放上述文件的基础文件夹。只有当**沙箱化的**客户端（例如 macOS 上的 Claude Desktop）的 `HOME` 与终端不同时，才需要将其指向真实的主目录：
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-如果你运行多个实例，请将其保持未设置，让按实例的作用域划分发挥作用。
+该文件夹内的文件仍按实例和用户分开保存。
+
+### 通过 SSO 页面登录：`auth_type: "sso"`
+
+如果实例要求用户从“Login with SSO”页面（`login_locate_sso.do`）登录，而不是使用本地登录表单，请使用 `sso`。如果登录页面会自动跳转到 Okta、Entra ID 等身份提供商，保持 `browser` 即可。
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+在多实例配置中，写在对应的别名上：`"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. 登录窗口打开该实例的 `login_locate_sso.do`。
+2. 服务器填入用户 ID 并点击 Submit。调试浏览器的行为相同。
+3. 之后在身份提供商页面上的登录（密码、MFA）由您自己完成。
+
+| | `browser` | `sso` |
+|---|---|---|
+| 打开的页面 | 实例的登录页面 | `login_locate_sso.do` |
+| 自动填写 | 用户名和密码（两者都已设置时） | 仅用户名 |
+| `password` | 预填到表单 | 忽略，不会填写到任何地方 |
+
+`sso` 仍是浏览器认证，只是入口页面不同：会话的保持与复用、可用的工具都与 `browser` 相同。如需更换页面，请设置 `SERVICENOW_BROWSER_LOGIN_URL`（别名中为 `login_url`）。`servicenow-mcp setup` 菜单中没有 `sso`：请先选择 `browser`，再修改生成配置中的 `SERVICENOW_AUTH_TYPE`。
 
 ### 基本认证（Basic Auth）
 
@@ -560,7 +585,7 @@ export SERVICENOW_INSTANCE_CONFIG='{
 | 标志 | 环境变量 | 默认 | 说明 |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *必需* | ServiceNow 实例 URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | 认证模式：`basic`、`oauth`、`api_key`、`browser` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | 认证模式：`basic`、`oauth`、`api_key`、`browser`、`sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | 要加载的工具包 |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | 向客户端声明的 MCP 服务器名称 |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP 传输：`stdio` 或 `http` |
@@ -663,7 +688,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 这正是上面的升级命令每次都要跑 `playwright install chromium` 的原因。
 
-> **我们为何不再在 MCP 服务器内部自动安装 Chromium：** 那个下载过去会在首次工具调用期间运行。在慢速连接上，子进程的存活时间超过了主机的握手截止时间，客户端便报告"connection closed"。v1.13.1 改变了这一点：MCP 服务器现在仅在缺少 Chromium 时*警告*。请提前（带外执行，无握手计时器）安装它。
+> **缺少 Chromium 时服务器的行为：** 服务器照常启动，并在后台下载匹配的版本，因此不会拖慢 MCP 握手。下载完成前，浏览器登录会失败并说明原因。提前安装可以避免等待。如需关闭自动下载，请设置 `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`。
 
 ---
 
@@ -691,6 +716,8 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 | Flow Designer 原始写入 (G6) | 对会破坏 flow 快照的 `sys_hub_*` 表进行原始 `sn_write`：强制使用 `manage_flow_designer`。 | - |
 | 发布类 (G7) | 意外的发布/提交/推送，需要第二次 `confirm_publish='approve'`。 | - |
 | 跨实例推送 | 将从实例 A 下载的本地源码推送到实例 B（来源从 `_settings.json` / `_manifest.json` 读取）。 | 从正确的实例重新下载 |
+
+> **无需等待即可重试：** 仅重新读取记录并不会解除 10 分钟的时间窗口。请在读取要修改的字段时一并读取 `sys_mod_count`，并在写入时将该整数作为 `base_mod_count` 传入。写入前会再次核对：数值一致则写入，不一致或无法核对则拒绝。这是写入前的检查，不是原子锁。
 
 用 `SERVICENOW_WRITE_GUARDS=off` 禁用整个层。在多实例模式下，每个写入响应还携带一个 `instance_target` 字段（路由到别处的读取则携带 `instance_source`），因此调用命中的实例始终可见。
 
@@ -735,7 +762,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 - **HTTP 会话池化**：带 TCP keep-alive 和 gzip/deflate 压缩的持久会话（大型 JSON 负载减少 60-80%）。原生 `requests` 退出路径会挂载一个 20 连接的 `HTTPAdapter`。
 - **并行分页**：`sn_query_all` 顺序获取第一页以得到总数，然后通过 `ThreadPoolExecutor`（最多 4 个工作线程）并发检索剩余页。
 - **调试浏览器常驻连接**：共享调试窗口不再在每次工具调用时派生驱动子进程和新建 WebSocket，而是由一个持有 Playwright 驱动与按端点缓存的 CDP 连接的长生命周期工作线程驱动。在真实 Chromium 上实测：热调用约 2ms，旧的每次调用模式约 750ms。缓存连接在每次复用前都会向窗口自身的 DevTools 端点校验，因此窗口被关闭后会重新连接，而不是用陈旧句柄作答。
-- **每个终端一个调试窗口**：每个 MCP 进程（每个终端一个）首次使用时领取一个窗口编号（最多 4 个），每个窗口有独立的浏览器配置文件，因此两个终端可以同时模拟两个不同的用户（一个申请人，一个审批人）。窗口 1 沿用现有配置文件和已记住的 MFA 设备；从第二个窗口起徽标显示 `MCP DEBUG 2` 这样的编号。终端结束时，只有没有已登录会话的窗口会被关闭；已登录的窗口（其会话可能经过了 MFA）会保留给下一个终端复用，若无人使用，空闲回收在 4 小时后才关闭它（没有会话的窗口为 30 分钟）。运行中的终端所持有的窗口不会被自动回收；四个都被占用时，第五个终端会共享窗口 1 并提示这一点。
+- **调试窗口（数量不限）**：每个窗口都有独立的浏览器配置文件和会话。终端首次使用时领取一个窗口编号。如需同时使用多个用户（例如申请人和审批人），请在每次调用时传入 `window=<n>`。每个窗口约占 550MB。窗口 1 沿用现有配置文件和已记住的 MFA 设备；从第二个窗口起，徽标会显示 `MCP DEBUG 2` 这样的编号。终端结束时，未登录的窗口会关闭，已登录的窗口会保留给下一个终端；无人使用时在 1 小时后关闭（未登录的窗口为 30 分钟）。
 - **动态页大小**：当剩余记录能容纳在单页内（<=100）时，页大小会被扩大以避免额外的往返。
 - **批量 API**：`sn_batch` 将多个 REST 子请求合并到单次 `/api/now/batch` POST 中，并在 150 请求上限处自动分块。
 - **并行分块 M2M 查询**：拆分为 100-ID 块的 widget-to-provider M2M 查找会并发执行，而非顺序执行。
@@ -883,9 +910,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 | 分类 | 技能数 | 用途 |
 |----------|--------|---------|
-| `analyze/` | 1 | **本地源代码审计**：交叉引用、死代码、执行顺序、HTML 报告 |
-| `explore/` | 1 | **flow 触发器追踪**：当某个表发生更改时哪些 workflow/flow 会触发 |
-| `manage/` | 2 | **应用源码下载**、**本地同步**（diff → 推送，带冲突检测） |
+| `analyze/` | 3 | **本地源代码审计**、**查询条件验证**、**数据查询与批量更改** |
+| `explore/` | 3 | **追踪表更改时运行的逻辑**、**还原单条记录的历史**、**资产 / CMDB / ITOM 表地图** |
+| `manage/` | 4 | **应用源码下载**、**本地同步**（diff 与冲突检测后推送）、**Flow Designer 构建**、**UI 测试证据** |
 
 ### 技能元数据
 

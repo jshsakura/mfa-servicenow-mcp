@@ -195,7 +195,7 @@ TLS-निरीक्षण करने वाले proxies (Zscaler और �
 - MFA/SSO वातावरणों (Okta, Entra ID, SAML, MFA) के लिए **ब्राउज़र प्रमाणीकरण**
 - **4 auth मोड**: Browser, Basic, OAuth, API Key
 - **83 पंजीकृत टूल** के साथ **6 सक्रिय पैकेज प्रोफ़ाइल** और साथ ही disabled `none`, न्यूनतम read-only से लेकर व्यापक bundled CRUD तक
-- **4 वर्कफ़्लो skills** सुरक्षा गेट, sub-agent डेलिगेशन, और सत्यापित पाइपलाइनों के साथ
+- **10 वर्कफ़्लो skills** सुरक्षा गेट, sub-agent डेलिगेशन, और सत्यापित पाइपलाइनों के साथ
 - **Streamable HTTP transport**: डिफ़ॉल्ट के रूप में stdio रखें, या HTTP-सक्षम क्लाइंट और ब्रिज के लिए `/mcp` एक्सपोज़ करें
 - HTML रिपोर्ट, क्रॉस-रेफ़रेंस ग्राफ़, dead code पहचान, और स्वतः-जनित डोमेन ज्ञान के साथ **लोकल सोर्स ऑडिट**
 - **डिस्क पर आधिकारिक संबंध ग्राफ़**: `_graph.json` (widget→Angular Provider, लाइव M2M से) और `_page_graph.json` (page→widget, `sp_instance` से) LLM को इंस्टेंस को फिर से query किए बिना ऑफ़लाइन निर्भरता प्रश्नों के उत्तर देने देते हैं
@@ -413,11 +413,12 @@ production कनेक्शन को read-only रखने के लिए 
 | `--browser-username` | `SERVICENOW_USERNAME` | - | लॉगिन फ़ॉर्म username को prefill करें |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | लॉगिन फ़ॉर्म password को prefill करें |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | ब्राउज़र को GUI के बिना चलाएँ |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | सेकंड में लॉगिन timeout |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | सेकंड में लॉगिन timeout |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | मिनटों में सत्र TTL |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Chromium प्रोफ़ाइल path को override करें। शायद ही कभी आवश्यक। इसे सेट करने से पहले नीचे sandbox नोट देखें। |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | जब username ज्ञात हो तो उपयोगकर्ता-विशिष्ट `sys_user` lookup, अन्यथा `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | सत्र सत्यापन endpoint (non-admin सत्रों पर 401 से बचता है) |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | sessions और browser प्रोफ़ाइल रखने का मूल फ़ोल्डर। शायद ही कभी आवश्यक; सेट करने से पहले नीचे का नोट देखें। |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | सत्र सत्यापन endpoint (non-admin सत्रों पर 401 से बचता है) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | कस्टम लॉगिन पेज URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | लॉगिन और डिबग विंडो के लिए साथ आने वाले Chromium के बजाय पहले से install Microsoft Edge (`msedge`) या Google Chrome (`chrome`) का उपयोग करें। सेट होने पर Chromium डाउनलोड नहीं होता। हर ब्राउज़र की अपनी प्रोफ़ाइल होती है, इसलिए बदलने के बाद पहली बार फिर से लॉगिन करना होगा। |
 
 #### hosts और instances के बीच लॉगिन साझाकरण: यह वास्तव में कैसे काम करता है
 
@@ -428,14 +429,38 @@ production कनेक्शन को read-only रखने के लिए 
 - **कई hosts एक लॉगिन साझा करते हैं।** एक ही मशीन पर Claude Code और Codex दोनों `~/.mfa_servicenow_mcp/` को resolve करते हैं, इसलिए जो भी पहले लॉगिन करता है वह session लिखता है और दूसरा उसका पुनः उपयोग करता है, कोई दूसरा MFA प्रॉम्प्ट नहीं।
 - **विभिन्न instances / विभिन्न क्रेडेंशियल अलग रहते हैं।** प्रत्येक instance+user को अपनी प्रोफ़ाइल और session फ़ाइल मिलती है, इसलिए dev और test (या दो खाते) कभी टकराते नहीं। कई instances के लिए, उन्हें `SERVICENOW_INSTANCE_CONFIG` (JSON) में कॉन्फ़िगर करें; प्रत्येक alias को अपना स्कोप किया गया cache मिलता है; आप इसे प्रोफ़ाइल path से प्रबंधित **नहीं** करते।
 
-**logins को "साझा" करने के लिए `SERVICENOW_BROWSER_USER_DATA_DIR` सेट न करें।** यह प्रोफ़ाइल path को हू-ब-हू override करता है: प्रति-instance स्कोपिंग bypass हो जाती है, इसलिए आप जो भी instance चलाते हैं उसे एक Chromium प्रोफ़ाइल में बाध्य कर दिया जाता है और उनके cookies टकराते हैं। एकमात्र वैध उपयोग एक संकीर्ण है: एक **sandboxed** host (जैसे macOS पर Claude Desktop) जो `HOME` को एक कंटेनर path पर remap करता है, इसलिए इसका `~/.mfa_servicenow_mcp/` अब टर्मिनल के साथ मेल नहीं खाता। उस single-instance स्थिति में, sandboxed host को असली home path की ओर इंगित करें:
+**लॉगिन साझा करने के लिए `SERVICENOW_BROWSER_USER_DATA_DIR` की आवश्यकता नहीं है।** यह उस मूल फ़ोल्डर को बदलता है जहाँ ये फ़ाइलें रहती हैं। इसे केवल ऐसे **sandboxed** client (जैसे macOS पर Claude Desktop) के लिए सेट करें जिसका `HOME` टर्मिनल से अलग हो, और असली home दें:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-यदि आप एक से अधिक instance चलाते हैं, तो इसे unset छोड़ दें और प्रति-instance स्कोपिंग को अपना काम करने दें।
+उस फ़ोल्डर में भी फ़ाइलें instance और user के अनुसार अलग रहती हैं।
+
+### SSO पेज से लॉगिन: `auth_type: "sso"`
+
+जब instance के उपयोगकर्ता सामान्य लॉगिन फ़ॉर्म के बजाय "Login with SSO" पेज (`login_locate_sso.do`) से लॉगिन करते हैं, तब `sso` का उपयोग करें। अगर लॉगिन पेज अपने आप Okta, Entra ID या किसी अन्य identity provider पर भेज देता है, तो `browser` ही रखें।
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+Multi-instance कॉन्फ़िगरेशन में इसे alias पर लिखें: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. लॉगिन विंडो उस instance का `login_locate_sso.do` खोलती है।
+2. सर्वर user ID भरकर Submit दबाता है। डिबग ब्राउज़र भी यही करता है।
+3. इसके बाद identity provider का लॉगिन (पासवर्ड, MFA) आप स्वयं पूरा करते हैं।
+
+| | `browser` | `sso` |
+|---|---|---|
+| खुलने वाला पेज | instance का लॉगिन पेज | `login_locate_sso.do` |
+| अपने आप भरा जाता है | username और password (जब दोनों सेट हों) | केवल username |
+| `password` | फ़ॉर्म में पहले से भरा जाता है | अनदेखा किया जाता है, कहीं नहीं भरा जाता |
+
+`sso` भी browser auth ही है, केवल शुरुआती पेज अलग है: session, उसका पुनः उपयोग और उपलब्ध टूल `browser` जैसे ही हैं। पेज बदलने के लिए `SERVICENOW_BROWSER_LOGIN_URL` (alias में `login_url`) सेट करें। `servicenow-mcp setup` में `sso` का विकल्प नहीं है: वहाँ `browser` चुनें, फिर बने हुए कॉन्फ़िगरेशन में `SERVICENOW_AUTH_TYPE` बदलें।
 
 ### Basic Auth
 
@@ -560,7 +585,7 @@ dev/test drift जाँच के लिए `compare_instances` का उप�
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *आवश्यक* | ServiceNow instance URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | Auth मोड: `basic`, `oauth`, `api_key`, `browser`, `sso` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | Auth मोड: `basic`, `oauth`, `api_key`, `browser`, `sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | Load करने के लिए tool पैकेज |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | क्लाइंट को बताया जाने वाला MCP सर्वर नाम |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP transport: `stdio` या `http` |
@@ -663,7 +688,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 इसीलिए ऊपर दिए गए अपग्रेड कमांड हर बार `playwright install chromium` भी चलाते हैं।
 
-> **हम अब MCP सर्वर के अंदर Chromium स्वतः-install क्यों नहीं करते:** वह डाउनलोड पहले टूल कॉल के दौरान चलता था। धीमे लिंक पर subprocess host की handshake समय-सीमा से अधिक जीवित रहा और क्लाइंट ने "connection closed" की रिपोर्ट दी। v1.13.1 ने इसे बदल दिया: MCP सर्वर अब केवल *चेतावनी* देता है यदि Chromium गायब है। इसे पहले से install करें (out-of-band, कोई handshake timer नहीं)।
+> **Chromium न होने पर सर्वर क्या करता है:** सर्वर फिर भी शुरू होता है और सही build को background में डाउनलोड करता है, इसलिए MCP handshake नहीं रुकता। डाउनलोड पूरा होने तक browser लॉगिन विफल रहता है और कारण बताता है। पहले से install करने पर प्रतीक्षा नहीं करनी पड़ती। इसे बंद करने के लिए `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` सेट करें।
 
 ---
 
@@ -691,6 +716,8 @@ confirm गेट से परे, हर write deterministic गार्ड �
 | Flow Designer raw write (G6) | `sys_hub_*` तालिकाओं पर raw `sn_write` जो flow snapshots को भ्रष्ट करता है; `manage_flow_designer` को बाध्य करता है। | - |
 | Publish-class (G7) | आकस्मिक publish/commit/push: एक दूसरे `confirm_publish='approve'` की आवश्यकता है। | - |
 | Cross-instance push | instance A से डाउनलोड किए गए लोकल source को instance B में push करना (origin `_settings.json` / `_manifest.json` से पढ़ा गया)। | सही instance से फिर से डाउनलोड करें |
+
+> **बिना प्रतीक्षा के फिर प्रयास करें:** रिकॉर्ड को केवल दोबारा पढ़ने से 10 मिनट की window समाप्त नहीं होती। जिन fields को बदलना है उनके साथ `sys_mod_count` पढ़ें और write में वही पूर्णांक `base_mod_count` के रूप में दें। write से ठीक पहले जाँच होती है: मान वही हो तो write होता है, बदल गया हो या जाँच न हो सके तो अस्वीकार होता है। यह write से पहले की जाँच है, atomic lock नहीं।
 
 पूरी परत को `SERVICENOW_WRITE_GUARDS=off` के साथ अक्षम करें। multi-instance मोड में, हर write प्रतिक्रिया एक `instance_target` field भी रखती है (और कहीं और रूट किए गए reads एक `instance_source`) ताकि कॉल जिस instance को छूता है वह हमेशा दृश्यमान रहे।
 
@@ -735,7 +762,7 @@ Pattern matching मोड:
 - **HTTP session pooling**: TCP keep-alive और gzip/deflate compression के साथ persistent session (बड़े JSON पर 60-80% payload कमी)। stock-`requests` opt-out path एक 20-connection `HTTPAdapter` mount करता है।
 - **Parallel pagination**: `sn_query_all` कुल गणना के लिए पहले पेज को sequentially fetch करता है, फिर शेष पेजों को `ThreadPoolExecutor` (4 workers तक) के माध्यम से concurrently retrieve करता है।
 - **डिबग ब्राउज़र का स्थायी कनेक्शन**: साझा डिबग विंडो अब हर tool call पर driver subprocess और नया websocket बनाने के बजाय एक लंबे समय तक चलने वाले worker thread से चलती है, जो Playwright driver और प्रति-endpoint CDP कनेक्शन रखता है। वास्तविक Chromium पर मापा गया: warm call ~2ms बनाम पुराने मॉडल का ~750ms। कैश्ड कनेक्शन हर पुन: उपयोग से पहले विंडो के अपने DevTools endpoint से सत्यापित होता है। बंद हो चुकी विंडो पुराने handle से उत्तर देने के बजाय फिर से कनेक्ट होती है।
-- **हर terminal की अपनी debug window**: हर MCP process (हर terminal का एक) पहली बार उपयोग पर अपना window number लेता है (अधिकतम चार), और हर window का अपना browser profile होता है, इसलिए दो terminal एक साथ दो अलग users का impersonation कर सकते हैं (एक में requester, दूसरे में approver)। Window 1 मौजूदा profile और उसका याद रखा गया MFA device रखती है; दूसरी window से badge पर `MCP DEBUG 2` जैसा number दिखता है। terminal खत्म होने पर उसकी window तभी बंद होती है जब उसमें कोई signed-in session न हो; signed-in window (जिसमें MFA लगा हो सकता है) अगले terminal के reuse के लिए खुली रहती है, और कोई न ले तो idle reaper उसे चार घंटे बाद ही बंद करता है (बिना session वाली window 30 मिनट बाद)। चल रहे terminal की window कभी अपने-आप बंद नहीं होती; चारों भरी हों तो पाँचवाँ terminal window 1 साझा करता है और यह बताता है।
+- **डिबग विंडो, संख्या की सीमा नहीं**: हर विंडो की अपनी browser प्रोफ़ाइल और अपना session होता है। terminal पहली बार उपयोग पर एक window number लेता है। एक साथ कई users (जैसे requester और approver) के लिए हर कॉल में `window=<n>` दें। हर विंडो लगभग 550MB लेती है। Window 1 मौजूदा प्रोफ़ाइल और याद रखा गया MFA device रखती है; दूसरी विंडो से badge पर `MCP DEBUG 2` जैसा number दिखता है। terminal समाप्त होने पर बिना लॉगिन वाली विंडो बंद हो जाती है और लॉगिन वाली अगले terminal के लिए खुली रहती है; उपयोग न होने पर वह एक घंटे बाद बंद होती है (बिना लॉगिन वाली 30 मिनट बाद)।
 - **Dynamic page sizing**: जब शेष रिकॉर्ड एक ही पेज में fit होते हैं (<=100), तो अतिरिक्त round-trips से बचने के लिए page size को बढ़ा दिया जाता है।
 - **Batch API**: `sn_batch` कई REST sub-requests को एक ही `/api/now/batch` POST में जोड़ता है, 150-request सीमा पर स्वचालित chunking के साथ।
 - **Parallel chunked M2M queries**: Widget-to-provider M2M lookups जो 100-ID chunks में विभाजित होते हैं, sequentially के बजाय concurrently execute किए जाते हैं।
@@ -881,9 +908,9 @@ installer इस repository की `skills/` डायरेक्टरी स�
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **local source audit**: cross-references, dead code, execution order, HTML रिपोर्ट |
-| `explore/` | 1 | **flow trigger tracing**: किसी table के बदलने पर कौन से workflows/flows चलते हैं |
-| `manage/` | 2 | **app source download**, **local sync** (diff → conflict detection के साथ push) |
+| `analyze/` | 3 | **लोकल source audit**, **query शर्तों की जाँच**, **data प्रश्न और bulk बदलाव** |
+| `explore/` | 3 | **table बदलने पर क्या चलता है**, **एक रिकॉर्ड का इतिहास**, **asset / CMDB / ITOM table map** |
+| `manage/` | 4 | **app source download**, **local sync** (diff, फिर conflict detection के साथ push), **Flow Designer build**, **UI test evidence** |
 
 ### Skill Metadata
 

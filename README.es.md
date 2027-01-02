@@ -413,11 +413,12 @@ El comando de [Configuración](https://github.com/jshsakura/mfa-servicenow-mcp#s
 | `--browser-username` | `SERVICENOW_USERNAME` | - | Pre-rellena el nombre de usuario del formulario de inicio de sesión |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | Pre-rellena la contraseña del formulario de inicio de sesión |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | Ejecuta el navegador sin GUI |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | Tiempo de espera de inicio de sesión en segundos |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | Tiempo de espera de inicio de sesión en segundos |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | TTL de sesión en minutos |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Sobrescribe la ruta del perfil de Chromium. Rara vez es necesario; consulta la nota sobre el sandbox de abajo antes de establecerlo. |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | búsqueda de `sys_user` específica del usuario cuando se conoce un nombre de usuario, de lo contrario `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Carpeta base para las sesiones y los perfiles del navegador. Rara vez es necesaria; consulta la nota de abajo antes de definirla. |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | Endpoint de validación de sesión (evita 401 en sesiones de no administrador) |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | URL de página de inicio de sesión personalizada |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | Usa Microsoft Edge (`msedge`) o Google Chrome (`chrome`) ya instalado en lugar del Chromium incluido, tanto para el inicio de sesión como para la ventana de depuración. Mientras esté definido no se descarga Chromium. Cada navegador tiene su propio perfil, así que tras cambiarlo habrá que iniciar sesión de nuevo. |
 
 #### Compartir el inicio de sesión entre hosts e instancias: cómo funciona realmente
 
@@ -428,14 +429,38 @@ Esa delimitación hace dos cosas por ti automáticamente, **sin configuración**
 - **Múltiples hosts comparten un inicio de sesión.** Claude Code y Codex en la misma máquina resuelven ambos a `~/.mfa_servicenow_mcp/`, así que el primero que inicie sesión escribe la sesión y el otro la reutiliza, sin un segundo aviso de MFA.
 - **Diferentes instancias / diferentes credenciales permanecen aisladas.** Cada instancia+usuario obtiene su propio archivo de perfil y de sesión, de modo que dev y test (o dos cuentas) nunca colisionan. Para múltiples instancias, configúralas en `SERVICENOW_INSTANCE_CONFIG` (JSON): cada alias obtiene su propia caché delimitada; **no** gestionas esto con una ruta de perfil.
 
-**No establezcas `SERVICENOW_BROWSER_USER_DATA_DIR` para "compartir" inicios de sesión.** Sobrescribe la ruta del perfil tal cual: la delimitación por instancia se omite, por lo que cada instancia que ejecutes se ve forzada a un único perfil de Chromium y sus cookies colisionan. El único uso legítimo es uno muy concreto: un host **en sandbox** (p. ej. Claude Desktop en macOS) que reasigna `HOME` a una ruta de contenedor, de modo que su `~/.mfa_servicenow_mcp/` ya no coincide con el del terminal. En ese caso de instancia única, apunta el host en sandbox a la ruta real del home:
+**No necesitas `SERVICENOW_BROWSER_USER_DATA_DIR` para compartir inicios de sesión.** Cambia la carpeta base donde se guardan estos archivos. Defínelo solo para un cliente **en sandbox** (p. ej. Claude Desktop en macOS) cuyo `HOME` sea distinto al del terminal, y apúntalo al home real:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-Si ejecutas más de una instancia, deja esto sin establecer y deja que la delimitación por instancia haga su trabajo.
+Dentro de esa carpeta los archivos siguen separados por instancia y usuario.
+
+### Inicio de sesión por la página SSO: `auth_type: "sso"`
+
+Usa `sso` cuando la instancia hace entrar a sus usuarios por la página "Login with SSO" (`login_locate_sso.do`) en lugar del formulario local. Si la página de inicio de sesión ya redirige sola a Okta, Entra ID u otro proveedor de identidad, deja `browser`.
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+En una configuración multi-instancia va en el alias: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. La ventana de inicio de sesión abre `login_locate_sso.do` de esa instancia.
+2. El servidor escribe el ID de usuario y pulsa Submit. El navegador de depuración hace lo mismo.
+3. Tú completas el inicio de sesión del proveedor de identidad (contraseña, MFA).
+
+| | `browser` | `sso` |
+|---|---|---|
+| Página que abre | la página de inicio de sesión de la instancia | `login_locate_sso.do` |
+| Datos que rellena | usuario y contraseña, si ambos están configurados | solo el usuario |
+| `password` | rellena el formulario | se ignora y no se escribe en ningún sitio |
+
+`sso` es autenticación por navegador con otra página de entrada: la sesión, su reutilización y las herramientas disponibles son las mismas que con `browser`. `SERVICENOW_BROWSER_LOGIN_URL` (o `login_url` en un alias) cambia la página. `servicenow-mcp setup` no ofrece `sso`: elige `browser` y cambia después `SERVICENOW_AUTH_TYPE` en la configuración generada.
 
 ### Autenticación Basic
 
@@ -560,7 +585,7 @@ Para la referencia completa (todos los paquetes, detalles de herencia, sintaxis 
 | Flag | Variable de entorno | Predeterminado | Descripción |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *requerido* | URL de la instancia de ServiceNow |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | Modo de autenticación: `basic`, `oauth`, `api_key`, `browser`, `sso` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | Modo de autenticación: `basic`, `oauth`, `api_key`, `browser`, `sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | Paquete de herramientas a cargar |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | Nombre del servidor MCP anunciado al cliente |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | Transporte MCP: `stdio` o `http` |
@@ -663,7 +688,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 Por eso los comandos de actualización de arriba ejecutan `playwright install chromium` cada vez.
 
-> **Por qué ya no auto-instalamos Chromium dentro del servidor MCP:** esa descarga solía ejecutarse durante la primera llamada a una herramienta. En una conexión lenta, el subproceso sobrevivía al plazo del handshake del host y el cliente reportaba "connection closed". v1.13.1 cambió esto: el servidor MCP ahora solo *avisa* si falta Chromium. Instálalo por adelantado (fuera de banda, sin temporizador de handshake).
+> **Qué hace el servidor si falta Chromium:** arranca igualmente y descarga en segundo plano la versión que corresponde, así que el handshake de MCP nunca se retrasa. Hasta que termina, el inicio de sesión por navegador falla con un mensaje que lo explica. Instalarlo por adelantado evita la espera. Desactiva la descarga con `SERVICENOW_AUTO_INSTALL_CHROMIUM=off`.
 
 ---
 
@@ -691,6 +716,8 @@ Más allá de la compuerta de confirmación, cada escritura pasa por guardas det
 | Escritura cruda de Flow Designer (G6) | `sn_write` cruda a tablas `sys_hub_*` que corrompen los snapshots de flujo; fuerza `manage_flow_designer`. | - |
 | Clase de publicación (G7) | Publicación/commit/push accidental; necesita un segundo `confirm_publish='approve'`. | - |
 | Push entre instancias | Empujar fuente local descargada de la instancia A hacia la instancia B (origen leído de `_settings.json` / `_manifest.json`). | vuelve a descargar desde la instancia correcta |
+
+> **Reintentar sin esperar:** volver a leer el registro no cierra por sí solo la ventana de 10 minutos. Lee `sys_mod_count` junto con los campos que vas a cambiar y pasa ese entero como `base_mod_count` en la escritura. Se comprueba justo antes de escribir: si coincide, se escribe; si cambió o no se puede comprobar, se rechaza. Es una comprobación previa, no un bloqueo atómico.
 
 Deshabilita toda la capa con `SERVICENOW_WRITE_GUARDS=off`. En modo multi-instancia, cada respuesta de escritura también lleva un campo `instance_target` (y las lecturas enrutadas a otro lugar un `instance_source`) para que la instancia que recibió una llamada sea siempre visible.
 
@@ -735,7 +762,7 @@ El servidor incluye varias capas de optimización de rendimiento para minimizar 
 - **Pooling de sesión HTTP**: Sesión persistente con keep-alive de TCP y compresión gzip/deflate (60-80% de reducción de payload en JSON grandes). La ruta de opt-out con `requests` estándar monta un `HTTPAdapter` de 20 conexiones.
 - **Paginación paralela**: `sn_query_all` obtiene la primera página secuencialmente para el recuento total, luego recupera las páginas restantes de forma concurrente vía `ThreadPoolExecutor` (hasta 4 workers).
 - **Conexión persistente del navegador de depuración**: la ventana compartida se controla desde un único hilo de trabajo de larga vida que posee el driver de Playwright y una conexión CDP por endpoint, en lugar de lanzar un subproceso del driver y un websocket nuevo en cada llamada. Medido contra un Chromium real: ~2 ms por llamada en caliente frente a ~750 ms del modelo anterior. La conexión en caché se revalida contra el propio endpoint DevTools de la ventana antes de cada reutilización: una ventana cerrada se reconecta en vez de responder desde un handle obsoleto.
-- **Una ventana de depuración por terminal**: cada proceso MCP (uno por terminal) reserva su propio número de ventana al usarla por primera vez, hasta cuatro, y cada ventana tiene su propio perfil de navegador, así que dos terminales pueden suplantar a dos usuarios distintos a la vez (solicitante en una, aprobador en la otra). La ventana 1 conserva el perfil existente y su dispositivo MFA recordado; desde la segunda ventana la insignia muestra `MCP DEBUG 2`. Al terminar una terminal, su ventana solo se cierra si no tiene una sesión iniciada; una ventana con sesión (que pudo costar un MFA) queda abierta para que la reutilice la siguiente terminal, y el recolector de inactivas solo la cierra tras cuatro horas sin uso (una ventana sin sesión, tras 30 minutos). Una ventana que tiene una terminal en ejecución nunca se cierra automáticamente; con las cuatro ocupadas, una quinta terminal comparte la ventana 1 y lo avisa.
+- **Ventanas de depuración, sin límite**: cada ventana tiene su propio perfil de navegador y su propia sesión. Una terminal reserva un número de ventana al usarla por primera vez; para trabajar con varios usuarios a la vez (solicitante y aprobador, por ejemplo), pasa `window=<n>` en cada llamada. Cada ventana ocupa unos 550MB. La ventana 1 conserva el perfil existente y su dispositivo MFA recordado; desde la segunda, la insignia muestra `MCP DEBUG 2`. Al terminar una terminal se cierra su ventana si no tiene sesión iniciada; si la tiene, queda abierta para la siguiente terminal y se cierra tras una hora sin uso (30 minutos si no hay sesión).
 - **Tamaño de página dinámico**: Cuando los registros restantes caben en una sola página (<=100), el tamaño de página se amplía para evitar viajes de ida y vuelta extra.
 - **API Batch**: `sn_batch` combina múltiples sub-solicitudes REST en un único POST a `/api/now/batch`, con fragmentación automática en el límite de 150 solicitudes.
 - **Consultas M2M fragmentadas en paralelo**: Las búsquedas M2M de widget-a-provider divididas en fragmentos de 100 IDs se ejecutan de forma concurrente en lugar de secuencial.
@@ -884,9 +911,9 @@ El instalador descarga los archivos de skill del directorio `skills/` de este re
 
 | Categoría | Skills | Propósito |
 |----------|--------|---------|
-| `analyze/` | 1 | **auditoría de fuentes locales**: referencias cruzadas, código muerto, orden de ejecución, informe HTML |
-| `explore/` | 1 | **trazado de disparadores de flujo**: qué workflows/flujos se activan cuando cambia una tabla |
-| `manage/` | 2 | **descarga de fuentes de app**, **sincronización local** (diff → push con detección de conflictos) |
+| `analyze/` | 3 | **auditoría de fuentes locales**, **verificación de condiciones de consulta**, **preguntas sobre datos y cambios masivos** |
+| `explore/` | 3 | **qué se ejecuta cuando cambia una tabla**, **historial de un registro**, **mapa de tablas de activos / CMDB / ITOM** |
+| `manage/` | 4 | **descarga de fuentes de app**, **sincronización local** (diff y push con detección de conflictos), **creación en Flow Designer**, **evidencias de pruebas de UI** |
 
 ### Metadatos de skill
 

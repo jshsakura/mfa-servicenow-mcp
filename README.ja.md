@@ -195,7 +195,7 @@ TLS インスペクションを行うプロキシ（Zscaler など）や PyPI �
 - MFA/SSO 環境向けの **ブラウザ認証**（Okta、Entra ID、SAML、MFA）
 - **4 つの認証モード**: Browser、Basic、OAuth、API Key
 - **83 個の登録済みツール** と **6 つのアクティブなパッケージプロファイル**、加えて無効化用の `none`（最小限の読み取り専用から幅広いバンドル CRUD まで）
-- 安全ゲート、サブエージェント委譲、検証済みパイプラインを備えた **4 個のワークフロースキル**
+- 安全ゲート、サブエージェント委譲、検証済みパイプラインを備えた **10 個のワークフロースキル**
 - **Streamable HTTP トランスポート**：デフォルトとして stdio を維持しつつ、HTTP 対応クライアントやブリッジ向けに `/mcp` を公開可能
 - HTML レポート、相互参照グラフ、デッドコード検出、自動生成されるドメイン知識を備えた **ローカルソース監査**
 - **ディスク上の信頼できる関係グラフ**：`_graph.json`（widget→Angular Provider、ライブ M2M 由来）と `_page_graph.json`（page→widget、`sp_instance` 由来）により、LLM はインスタンスへ再クエリすることなくオフラインで依存関係の質問に答えられます
@@ -413,11 +413,12 @@ ServiceNow 環境に応じて認証モードを選択してください。
 | `--browser-username` | `SERVICENOW_USERNAME` | - | ログインフォームのユーザー名を事前入力 |
 | `--browser-password` | `SERVICENOW_PASSWORD` | - | ログインフォームのパスワードを事前入力 |
 | `--browser-headless` | `SERVICENOW_BROWSER_HEADLESS` | `false` | GUI なしでブラウザを実行 |
-| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `120` | ログインのタイムアウト（秒） |
+| `--browser-timeout` | `SERVICENOW_BROWSER_TIMEOUT` | `90` | ログインのタイムアウト（秒） |
 | `--browser-session-ttl` | `SERVICENOW_BROWSER_SESSION_TTL` | `30` | セッションの TTL（分） |
-| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | Chromium プロファイルのパスを上書きします。ほとんど不要です。設定する前に下記のサンドボックスに関する注記を参照してください。 |
-| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | ユーザー名が判明している場合はユーザー固有の `sys_user` ルックアップ、そうでない場合は `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
+| `--browser-user-data-dir` | `SERVICENOW_BROWSER_USER_DATA_DIR` | - | セッションとブラウザプロファイルを保存する基準フォルダー。ほとんど不要です。設定する前に下記の説明を参照してください。 |
+| `--browser-probe-path` | `SERVICENOW_BROWSER_PROBE_PATH` | `/api/now/table/sys_user_preference?sysparm_limit=1&sysparm_fields=sys_id` | セッション検証エンドポイント（非管理者セッションでの 401 を回避） |
 | `--browser-login-url` | `SERVICENOW_BROWSER_LOGIN_URL` | - | カスタムログインページの URL |
+| - | `SERVICENOW_BROWSER_CHANNEL` | - | 同梱の Chromium の代わりに、インストール済みの Microsoft Edge（`msedge`）または Google Chrome（`chrome`）をログインとデバッグウィンドウに使います。設定中は Chromium をダウンロードしません。プロファイルはブラウザごとに別なので、切り替え後の最初のログインはやり直しになります。 |
 
 #### ホストとインスタンスをまたいだログイン共有の実際の仕組み
 
@@ -428,14 +429,38 @@ ServiceNow 環境に応じて認証モードを選択してください。
 - **複数のホストが 1 つのログインを共有する。** 同じマシン上の Claude Code と Codex はどちらも `~/.mfa_servicenow_mcp/` を解決するため、先にログインした方がセッションを書き込み、もう一方がそれを再利用します。2 度目の MFA プロンプトはありません。
 - **異なるインスタンス / 異なる認証情報は分離されたまま。** 各インスタンス + ユーザーは独自のプロファイルとセッションファイルを持つため、dev と test（または 2 つのアカウント）が衝突することはありません。複数のインスタンスの場合は `SERVICENOW_INSTANCE_CONFIG`（JSON）で設定してください。各エイリアスが独自のスコープ付きキャッシュを持ち、プロファイルパスで管理する必要は **ありません**。
 
-**ログインを「共有」するために `SERVICENOW_BROWSER_USER_DATA_DIR` を設定しないでください。** これはプロファイルパスをそのまま上書きします。インスタンスごとのスコープ付けがバイパスされ、実行するすべてのインスタンスが 1 つの Chromium プロファイルに強制され、それらのクッキーが衝突します。唯一の正当な用途は限定的なものです: `HOME` をコンテナパスに再マップする **サンドボックス化された** ホスト（例: macOS の Claude Desktop）で、その `~/.mfa_servicenow_mcp/` がターミナルのものと一致しなくなる場合です。その単一インスタンスのケースでは、サンドボックス化されたホストを実際のホームパスに向けてください:
+**ログインの共有に `SERVICENOW_BROWSER_USER_DATA_DIR` は必要ありません。** これは上記のファイルを置く基準フォルダーを変更します。`HOME` がターミナルと異なる **サンドボックス化された** クライアント（例: macOS の Claude Desktop）でのみ、実際のホームを指定してください:
 
 ```bash
-# Only when a sandbox remapped HOME, and only for a single-instance host
-export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp/profile_acme"
+# Only when a sandbox remapped HOME
+export SERVICENOW_BROWSER_USER_DATA_DIR="/Users/you/.mfa_servicenow_mcp"
 ```
 
-複数のインスタンスを実行する場合は、これを未設定のままにして、インスタンスごとのスコープ付けに仕事をさせてください。
+そのフォルダーの中でも、ファイルはインスタンスとユーザーごとに分かれます。
+
+### SSO ページからのログイン: `auth_type: "sso"`
+
+通常のログインフォームではなく「Login with SSO」ページ（`login_locate_sso.do`）からログインするインスタンスでは `sso` を使います。ログインページが Okta や Entra ID などへ自動で転送される場合は、`browser` のままで構いません。
+
+```json
+"SERVICENOW_INSTANCE_URL": "https://acme-qa.service-now.com",
+"SERVICENOW_AUTH_TYPE": "sso",
+"SERVICENOW_USERNAME": "alice"
+```
+
+マルチインスタンス設定ではエイリアスに書きます: `"qa": { "url": "https://acme-qa.service-now.com", "auth_type": "sso", "username": "alice" }`
+
+1. ログインウィンドウがそのインスタンスの `login_locate_sso.do` を開きます。
+2. サーバーがユーザー ID を入力して Submit を押します。デバッグブラウザも同じ動作をします。
+3. その後の ID プロバイダーでのサインイン（パスワード、MFA）はご自身で行います。
+
+| | `browser` | `sso` |
+|---|---|---|
+| 開くページ | インスタンスのログインページ | `login_locate_sso.do` |
+| 自動入力される値 | ユーザー名とパスワード（両方を設定した場合） | ユーザー名のみ |
+| `password` | フォームに事前入力 | 無視され、どこにも入力されない |
+
+`sso` は入口のページだけが異なるブラウザ認証です。セッションの維持と再利用、使えるツールは `browser` と同じです。ページを変えるには `SERVICENOW_BROWSER_LOGIN_URL`（エイリアスでは `login_url`）を指定します。`servicenow-mcp setup` のメニューに `sso` はないため、`browser` を選び、生成された設定の `SERVICENOW_AUTH_TYPE` を変更してください。
 
 ### Basic Auth
 
@@ -560,7 +585,7 @@ dev/test のドリフトチェックには `compare_instances` を使用して�
 | Flag | Env Variable | Default | Description |
 |------|-------------|---------|-------------|
 | `--instance-url` | `SERVICENOW_INSTANCE_URL` | *required* | ServiceNow インスタンス URL |
-| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `basic` | 認証モード: `basic`、`oauth`、`api_key`、`browser` |
+| `--auth-type` | `SERVICENOW_AUTH_TYPE` | `browser` | 認証モード: `basic`、`oauth`、`api_key`、`browser`、`sso` |
 | `--tool-package` | `MCP_TOOL_PACKAGE` | `standard` | ロードするツールパッケージ |
 | `--server-name` | `SERVICENOW_MCP_SERVER_NAME` | `ServiceNow` | クライアントに公表する MCP サーバー名 |
 | `--transport` | `SERVICENOW_MCP_TRANSPORT` | `stdio` | MCP トランスポート: `stdio` または `http` |
@@ -663,7 +688,7 @@ MCP startup failed: handshaking with MCP server failed: connection closed: initi
 
 上記のアップグレードコマンドが毎回 `playwright install chromium` を実行しているのはそのためです。
 
-> **なぜ MCP サーバー内で Chromium を自動インストールしなくなったのか:** そのダウンロードは以前、最初のツール呼び出し中に実行されていました。低速な回線ではサブプロセスがホストのハンドシェイク期限を超え、クライアントが「connection closed」と報告していました。v1.13.1 でこれが変更されました。MCP サーバーは Chromium がない場合に *警告するだけ* になりました。事前にインストールしてください（帯域外、ハンドシェイクタイマーなし）。
+> **Chromium がない場合のサーバーの動作:** サーバーはそのまま起動し、対応するビルドをバックグラウンドでダウンロードするため、MCP ハンドシェイクは遅れません。完了するまでブラウザログインは失敗し、その理由が表示されます。事前にインストールしておけば待つ必要はありません。自動ダウンロードは `SERVICENOW_AUTO_INSTALL_CHROMIUM=off` で無効にできます。
 
 ---
 
@@ -691,6 +716,8 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 | Flow Designer の生書き込み (G6) | フロースナップショットを破損させる `sys_hub_*` テーブルへの生の `sn_write`。代わりに `manage_flow_designer` を強制します。 | - |
 | Publish 系 (G7) | 偶発的な publish/commit/push。2 つ目の `confirm_publish='approve'` が必要です。 | - |
 | インスタンス横断プッシュ | インスタンス A からダウンロードしたローカルソースをインスタンス B にプッシュすること（origin は `_settings.json` / `_manifest.json` から読み取り）。 | 正しいインスタンスから再ダウンロードする |
+
+> **待たずに再試行する:** レコードを読み直すだけでは 10 分のウィンドウは解除されません。変更するフィールドと一緒に `sys_mod_count` を読み、その整数を書き込み時に `base_mod_count` として渡してください。直前の確認で値が同じなら書き込み、異なる場合や確認できない場合は拒否します。書き込み前の確認であり、アトミックなロックではありません。
 
 レイヤー全体を無効化するには `SERVICENOW_WRITE_GUARDS=off` を使用します。マルチインスタンスモードでは、すべての書き込みレスポンスに `instance_target` フィールドも付属し（他所にルーティングされた読み取りには `instance_source`）、呼び出しが当たったインスタンスが常に可視になります。
 
@@ -735,7 +762,7 @@ confirm ゲートに加えて、すべての書き込みは決定論的なガー
 - **HTTP セッションプーリング**: TCP keep-alive と gzip/deflate 圧縮を備えた永続セッション（大きな JSON でペイロードを 60〜80% 削減）。標準 `requests` のオプトアウトパスは 20 接続の `HTTPAdapter` をマウントします。
 - **並列ページネーション**: `sn_query_all` は合計件数のために最初のページを逐次的に取得し、残りのページを `ThreadPoolExecutor`（最大 4 ワーカー）で並行取得します。
 - **デバッグブラウザーの常時接続**: 共有デバッグウィンドウは、ツール呼び出しごとにドライバーのサブプロセスと新しい WebSocket を作るのではなく、Playwright ドライバーとエンドポイント別 CDP 接続を保持する 1 本の長寿命ワーカースレッドで駆動されます。実際の Chromium での実測で、ウォーム呼び出しは約 2ms（従来方式は約 750ms）。キャッシュされた接続は再利用のたびにウィンドウ自身の DevTools エンドポイントで検証されるため、閉じられたウィンドウは古いハンドルで応答せず再接続します。
-- **ターミナルごとにデバッグウィンドウ 1 つ**: 各 MCP プロセス（ターミナルごとに 1 つ）が初回使用時にウィンドウ番号を確保し（最大 4）、ウィンドウごとに専用のブラウザープロファイルを持ちます。2 つのターミナルが別々のユーザーとして同時に代理ログインできます（申請者と承認者など）。ウィンドウ 1 は既存のプロファイルと記憶済みの MFA デバイスをそのまま使い、2 つ目以降のバッジには `MCP DEBUG 2` のように番号が付きます。ターミナルが終了すると、ログイン済みセッションのないウィンドウだけが閉じられ、ログイン済みのウィンドウ（MFA を通ったかもしれないセッション）は次のターミナルが再利用できるよう残り、誰も使わなければ 4 時間後にアイドル回収が閉じます（セッションのないウィンドウは 30 分）。実行中のターミナルが確保したウィンドウは自動で閉じられず、4 つすべてが使用中なら 5 つ目のターミナルはウィンドウ 1 を共有し、その旨を伝えます。
+- **デバッグウィンドウ（数の上限なし）**: ウィンドウごとに専用のブラウザプロファイルとセッションを持ちます。ターミナルは初回使用時に番号を 1 つ確保します。申請者と承認者のように複数のユーザーを同時に使うには、呼び出しごとに `window=<n>` を指定します。1 つあたり約 550MB を使います。ウィンドウ 1 は既存のプロファイルと記憶済みの MFA デバイスを使い、2 つ目からはバッジに `MCP DEBUG 2` のような番号が付きます。ターミナルが終了すると、ログインしていないウィンドウは閉じ、ログイン済みのウィンドウは次のターミナルのために残ります。使われなければ 1 時間後（ログインしていないものは 30 分後）に閉じます。
 - **動的ページサイズ調整**: 残りのレコードが 1 ページ（<=100）に収まる場合、余分なラウンドトリップを避けるためにページサイズが拡大されます。
 - **バッチ API**: `sn_batch` は複数の REST サブリクエストを単一の `/api/now/batch` POST にまとめ、150 リクエストの上限で自動的にチャンク化します。
 - **並列チャンク化 M2M クエリ**: 100 ID チャンクに分割された Widget-to-provider の M2M ルックアップは、逐次ではなく並行に実行されます。
@@ -833,7 +860,7 @@ download_app_sources(scope="x_company_app", incremental=True)    # later: change
 
 ツールは生の API 呼び出しです。スキルこそが、あなたの LLM を実際に役立つものにします。安全ゲート、ロールバック、コンテキスト認識のサブエージェント委譲を備えた検証済みパイプラインです。**MCP サーバー + スキルが、** LLM 駆動の ServiceNow 自動化のための **完全なセットアップ** です。
 
-現在 4 スキル、リリースごとに増えていきます。
+現在 10 スキル、リリースごとに増えていきます。
 
 | | Tools Only | Tools + Skills |
 |---|---|---|
@@ -883,9 +910,9 @@ uvx --from mfa-servicenow-mcp servicenow-mcp-skills antigravity
 
 | Category | Skills | Purpose |
 |----------|--------|---------|
-| `analyze/` | 1 | **ローカルソース監査**：相互参照、デッドコード、実行順序、HTML レポート |
-| `explore/` | 1 | **フロートリガートレース**：テーブル変更時にどのワークフロー/フローが発火するか |
-| `manage/` | 2 | **アプリソースダウンロード**、**ローカル同期**（diff → 競合検出付きプッシュ） |
+| `analyze/` | 3 | **ローカルソース監査**、**クエリ条件の検証**、**データの照会と一括変更** |
+| `explore/` | 3 | **テーブル変更時に実行されるロジックの追跡**、**レコード 1 件の履歴の再構成**、**資産・CMDB・ITOM テーブルマップ** |
+| `manage/` | 4 | **アプリソースのダウンロード**、**ローカル同期**（diff と競合検出の後にプッシュ）、**Flow Designer の作成**、**UI テストの証跡** |
 
 ### Skill Metadata
 
